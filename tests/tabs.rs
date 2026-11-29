@@ -98,6 +98,40 @@ fn today_tabs_reorder_before_and_after_other_tabs() {
     assert_eq!(space.active, Some(TabId(4)));
 }
 
+fn opened_beside(active: Option<u64>) -> Vec<u64> {
+    let mut space = space();
+    space.active = active.map(TabId);
+    space.open(tab(7));
+    assert_eq!(outline(&space.pinned), "1 [2 [3]]");
+    today(&space)
+}
+
+#[test]
+fn new_tabs_open_right_after_the_active_tab_and_below_pinned_tabs() {
+    assert_eq!(opened_beside(Some(4)), [4, 7, 5, 6]);
+    assert_eq!(opened_beside(Some(5)), [4, 5, 7, 6]);
+    assert_eq!(opened_beside(Some(6)), [4, 5, 6, 7]);
+    assert_eq!(opened_beside(Some(1)), [7, 4, 5, 6]);
+    assert_eq!(opened_beside(Some(3)), [7, 4, 5, 6]);
+    assert_eq!(opened_beside(None), [7, 4, 5, 6]);
+
+    let mut empty = Space::new(SpaceId(1), "Work", "Work");
+    empty.open(tab(7));
+    assert_eq!(today(&empty), [7]);
+}
+
+#[test]
+fn a_reopened_tab_lands_after_the_active_tab_and_becomes_active() {
+    let mut space = space();
+    space.active = Some(TabId(5));
+
+    space.reopen(tab(7), START);
+    space.reopen(tab(8), START);
+
+    assert_eq!(today(&space), [4, 5, 7, 8, 6]);
+    assert_eq!(space.active, Some(TabId(8)));
+}
+
 #[test]
 fn tabs_move_between_today_pinned_and_folders() {
     let mut space = space();

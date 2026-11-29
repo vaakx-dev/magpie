@@ -249,7 +249,7 @@ impl Browser {
 
     pub(super) fn open_addresses(&mut self, addresses: &[String], cx: &mut Context<Self>) {
         let search = self.settings().general.search.clone();
-        for address in addresses.iter().rev() {
+        for address in addresses {
             self.open_in_new_tab(destination(address, &search).url(), cx);
         }
     }

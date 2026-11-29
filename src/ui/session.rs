@@ -253,9 +253,7 @@ impl Browser {
             url: url.to_string(),
             title: String::new(),
         };
-        self.current_mut()
-            .today
-            .insert(0, Tab::new(id, pane, Epoch::now()));
+        self.current_mut().open(Tab::new(id, pane, Epoch::now()));
         id
     }
 
@@ -570,7 +568,7 @@ impl Browser {
         else {
             return;
         };
-        self.current_mut().today.insert(0, copy);
+        self.current_mut().open(copy);
         self.activate(copy_id, cx);
     }
 
@@ -594,9 +592,7 @@ impl Browser {
             .get_mut(&active)
             .filter(|panes| panes.len() > 1)
             .map(|panes| panes.remove(1));
-        self.current_mut()
-            .today
-            .insert(0, Tab::new(id, stored, Epoch::now()));
+        self.current_mut().open(Tab::new(id, stored, Epoch::now()));
         if let Some(pane) = detached {
             self.live.insert(id, vec![pane]);
         }
