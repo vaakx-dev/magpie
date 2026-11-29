@@ -197,7 +197,9 @@ fn idle_today_tabs_are_archived_after_twelve_hours_and_can_be_restored() {
     assert_eq!(reopened.archive.list().count(), 0);
     let space = &reopened.session.spaces[0];
     assert_eq!(space.active, Some(TabId(5)));
-    assert_eq!(space.today.first().unwrap().last_active, later);
+    let today: Vec<TabId> = space.today.iter().map(|tab| tab.id).collect();
+    assert_eq!(today, [TabId(4), TabId(5), TabId(6)]);
+    assert_eq!(space.active_tab().unwrap().last_active, later);
     reopened.sweep(later, IDLE);
     assert!(
         reopened.session.spaces[0]

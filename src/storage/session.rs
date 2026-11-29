@@ -386,10 +386,22 @@ impl Space {
         true
     }
 
+    fn after_active(&self) -> usize {
+        self.active
+            .and_then(|active| self.today.iter().position(|tab| tab.id == active))
+            .map_or(0, |index| index + 1)
+    }
+
+    pub fn open(&mut self, tab: Tab) {
+        let index = self.after_active();
+        self.today.insert(index, tab);
+    }
+
     pub fn reopen(&mut self, mut tab: Tab, now: Epoch) -> SpaceId {
         tab.last_active = now;
-        self.active = Some(tab.id);
-        self.today.insert(0, tab);
+        let id = tab.id;
+        self.open(tab);
+        self.active = Some(id);
         self.id
     }
 }

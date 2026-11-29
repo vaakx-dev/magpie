@@ -96,7 +96,7 @@ class Browser(private val context: Context) {
     fun openPrivate(): Tab = open(Space.PRIVATE)
 
     fun adopt(space: Space): Tab = create(space).also {
-        tabs += it
+        tabs.insertAfter(selected[space.id], it)
         select(it)
     }
 
