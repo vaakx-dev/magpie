@@ -27,22 +27,22 @@ class JsonFileTest {
     @Test
     fun flushWritesTheLatestStateBeforeTheProcessDies() {
         val before = JsonFile(file(), killed)
-        before.write(note("first"))
-        before.write(note("second"))
+        before.write { note("first") }
+        before.write { note("second") }
         assertTrue(before.flush())
         assertEquals("second", JsonFile(file(), killed).note())
     }
 
     @Test
     fun aWriteThatNeverFlushedIsLostWhenTheProcessDies() {
-        JsonFile(file(), killed).write(note("unsaved"))
+        JsonFile(file(), killed).write { note("unsaved") }
         assertNull(JsonFile(file(), killed).note())
     }
 
     @Test
     fun aLaterFlushKeepsTheEarlierSavedState() {
         val store = JsonFile(file(), killed)
-        store.write(note("saved"))
+        store.write { note("saved") }
         store.flush()
         assertTrue(store.flush())
         assertEquals("saved", JsonFile(file(), killed).note())

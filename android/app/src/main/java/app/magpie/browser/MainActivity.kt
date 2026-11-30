@@ -1,5 +1,6 @@
 package app.magpie.browser
 
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -25,6 +26,7 @@ import app.magpie.browser.favicon.LocalFavicons
 import app.magpie.browser.space.Profile
 import app.magpie.browser.theme.MagpieTheme
 import app.magpie.browser.theme.dark
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val browser get() = (application as Magpie).browser
@@ -46,7 +48,12 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         browser.background()
-        browser.flush()
+        browser.scope.launch { browser.flush() }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) browser.forgetPreviews()
     }
 
     override fun onNewIntent(intent: Intent) {

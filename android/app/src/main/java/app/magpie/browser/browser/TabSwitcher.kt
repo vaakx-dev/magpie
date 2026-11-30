@@ -344,7 +344,7 @@ private class Switcher(val browser: Browser) {
 
     fun closeSelected() {
         val chosen = selection ?: return
-        browser.tabs.filter { it.id in chosen }.forEach(browser::close)
+        browser.close(browser.tabs.filter { it.id in chosen })
         selection = null
     }
 
@@ -458,7 +458,7 @@ private fun ConfirmCloseAll(switcher: Switcher) {
         "Closes ${tabCount(tabs.size)} in $place.",
         "Close all",
         onConfirm = {
-            tabs.forEach(switcher.browser::close)
+            switcher.browser.close(tabs)
             switcher.closingAll = false
         },
         onDismiss = { switcher.closingAll = false },
