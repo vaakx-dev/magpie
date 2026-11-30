@@ -1,4 +1,4 @@
-pub mod captcha;
+pub use magpie_shield::captcha;
 mod list;
 pub mod snapshot;
 
@@ -10,16 +10,15 @@ use std::{
     },
 };
 
-use adblock::{
-    Engine, FilterSet, engine::DeserializationError, lists::ParseOptions, request::Request,
-};
+use adblock::{Engine, engine::DeserializationError};
 use url::Url;
 
 pub use list::filter_list;
+pub use magpie_shield::{
+    Decision, DecodedDataUri, PageCosmetics, ProceduralOrActionFilter, decode_data_uri, stylesheet,
+};
 
 pub const YOUTUBE_SCRIPT: &str = include_str!("youtube.js");
-
-const BASELINE: &str = include_str!("baseline.txt");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resource {
@@ -65,13 +64,6 @@ pub fn site(url: &Url) -> Option<String> {
         .map(|host| host.trim_start_matches("www.").to_owned())
 }
 
-pub fn stylesheet(selectors: &[String]) -> String {
-    selectors
-        .iter()
-        .map(|selector| format!("{selector}{{display:none !important}}\n"))
-        .collect()
-}
-
 pub fn web_site(url: &Url) -> Option<String> {
     matches!(url.scheme(), "http" | "https")
         .then(|| site(url))
@@ -80,14 +72,18 @@ pub fn web_site(url: &Url) -> Option<String> {
 
 impl Default for Shield {
     fn default() -> Self {
-        Self::new([BASELINE.to_owned()])
+        Self {
+            engine: Arc::new(RwLock::new(magpie_shield::baseline_engine())),
+            paused: RwLock::default(),
+            enabled: AtomicBool::new(true),
+        }
     }
 }
 
 impl Shield {
     pub fn new(lists: impl IntoIterator<Item = String>) -> Self {
         Self {
-            engine: Arc::new(RwLock::new(engine(lists))),
+            engine: Arc::new(RwLock::new(magpie_shield::engine(lists))),
             paused: RwLock::default(),
             enabled: AtomicBool::new(true),
         }
@@ -144,23 +140,36 @@ impl Shield {
 
     pub fn load(&self, snapshot: &[u8]) -> Result<(), DeserializationError> {
         let mut fresh = Engine::default();
+        magpie_shield::attach_resources(&mut fresh);
         fresh.deserialize(snapshot)?;
         *self.engine.write().expect("shield lock poisoned") = fresh;
         Ok(())
     }
 
-    pub fn blocks(&self, url: &Url, page: &Url, resource: Resource) -> bool {
-        if !self.active_on(page) || captcha::exempt(url.as_str()) {
-            return false;
+    pub fn decide(&self, url: &Url, page: &Url, resource: Resource, method: &str) -> Decision {
+        if !self.active_on(page) {
+            return Decision::Allow;
         }
-        let Ok(request) = Request::new(url.as_str(), page.as_str(), resource.kind(), "get") else {
-            return false;
-        };
-        self.engine
-            .read()
-            .expect("shield lock poisoned")
-            .check_network_request(&request)
-            .should_block()
+        let engine = self.engine.read().expect("shield lock poisoned");
+        magpie_shield::check(
+            &engine,
+            url.as_str(),
+            page.as_str(),
+            resource.kind(),
+            method,
+        )
+    }
+
+    pub fn blocks(&self, url: &Url, page: &Url, resource: Resource) -> bool {
+        !matches!(self.decide(url, page, resource, "get"), Decision::Allow)
+    }
+
+    pub fn page_cosmetics(&self, page: &Url) -> PageCosmetics {
+        if !self.active_on(page) {
+            return PageCosmetics::default();
+        }
+        let engine = self.engine.read().expect("shield lock poisoned");
+        magpie_shield::page_cosmetics(&engine, page.as_str())
     }
 
     pub fn page_selectors(&self, page: &Url) -> Vec<String> {
@@ -168,8 +177,11 @@ impl Shield {
             return Vec::new();
         }
         let engine = self.engine.read().expect("shield lock poisoned");
-        let resources = engine.url_cosmetic_resources(page.as_str());
-        resources.hide_selectors.into_iter().collect()
+        engine
+            .url_cosmetic_resources(page.as_str())
+            .hide_selectors
+            .into_iter()
+            .collect()
     }
 
     pub fn class_id_selectors(
@@ -178,22 +190,10 @@ impl Shield {
         classes: &HashSet<String>,
         ids: &HashSet<String>,
     ) -> Vec<String> {
-        if !self.active_on(page) || captcha::exempt(page.as_str()) {
+        if !self.active_on(page) {
             return Vec::new();
         }
         let engine = self.engine.read().expect("shield lock poisoned");
-        let resources = engine.url_cosmetic_resources(page.as_str());
-        match resources.generichide {
-            true => Vec::new(),
-            false => engine.hidden_class_id_selectors(classes, ids, &resources.exceptions),
-        }
+        magpie_shield::class_id_selectors(&engine, page.as_str(), classes, ids)
     }
-}
-
-fn engine(lists: impl IntoIterator<Item = String>) -> Engine {
-    let mut filters = FilterSet::new(false);
-    for list in lists {
-        filters.add_filter_list(list, ParseOptions::default());
-    }
-    Engine::new_with_filter_set(filters)
 }

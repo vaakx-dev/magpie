@@ -3267,6 +3267,9 @@ name = "magpie-blocker-wasm"
 version = "0.1.2"
 dependencies = [
  "adblock",
+ "magpie-shield",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3281,6 +3284,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hkdf",
  "hmac",
+ "magpie-shield",
  "pbkdf2",
  "psl",
  "regex",
@@ -3293,6 +3297,16 @@ dependencies = [
  "url",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "magpie-shield"
+version = "0.1.2"
+dependencies = [
+ "adblock",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

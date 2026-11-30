@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use magpie_engine::blocker::{Resource, Shield, filter_list};
+use magpie_engine::blocker::{Decision, Resource, Shield, decode_data_uri, filter_list};
 use url::Url;
 
 fn url(text: &str) -> Url {
@@ -43,6 +43,27 @@ fn allows_first_party_content() {
 }
 
 #[test]
+fn allows_captcha_and_payment_scripts() {
+    let shield = Shield::default();
+    let page = url("https://shop.example/checkout");
+    let allowed = [
+        "https://challenges.cloudflare.com/turnstile/v0/api.js",
+        "https://www.google.com/recaptcha/api.js",
+        "https://www.gstatic.com/recaptcha/releases/abc/recaptcha__en.js",
+        "https://js.hcaptcha.com/1/api.js",
+        "https://client-api.arkoselabs.com/v2/api.js",
+        "https://js.stripe.com/v3/",
+    ];
+    for script in allowed {
+        assert_eq!(
+            shield.decide(&url(script), &page, Resource::Script, "get"),
+            Decision::Allow,
+            "{script}"
+        );
+    }
+}
+
+#[test]
 fn honours_exception_rules() {
     let shield = Shield::new(["||ads.example^\n@@||ads.example/allowed^".to_owned()]);
     let page = url("https://site.example/");
@@ -59,6 +80,75 @@ fn honours_exception_rules() {
 }
 
 #[test]
+fn serves_redirect_surrogates_and_decodes_data_uri() {
+    let shield = Shield::new([
+        "||pagead2.googlesyndication.com/pagead/js/adsbygoogle.js$script,redirect=googlesyndication_adsbygoogle.js"
+            .to_owned(),
+    ]);
+    let page = url("https://news.example/article");
+    let ad = url("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js");
+    let Decision::Redirect(uri) = shield.decide(&ad, &page, Resource::Script, "get") else {
+        panic!("expected redirect surrogate");
+    };
+    let decoded = decode_data_uri(&uri).expect("valid base64 data uri");
+    assert_eq!(decoded.mime, "application/javascript");
+    let body = String::from_utf8(decoded.body).expect("utf-8 script");
+    assert!(body.contains("adsbygoogle"));
+}
+
+#[test]
+fn emits_style_css_procedural_filters_and_scriptlets() {
+    let shield = Shield::new(["site.example##.ad-slot\n\
+         site.example##body:style(overflow: auto !important)\n\
+         site.example##article:has-text(Sponsored):remove()\n\
+         site.example##+js(set, canRunAds, true)"
+        .to_owned()]);
+    let cosmetics = shield.page_cosmetics(&url("https://site.example/post"));
+    assert!(cosmetics.css.contains(".ad-slot{display:none !important}"));
+    assert!(cosmetics.css.contains("body{overflow: auto !important}"));
+    assert_eq!(cosmetics.procedural.len(), 1);
+    assert!(cosmetics.script.contains("setConstant"));
+    assert!(cosmetics.script.contains("canRunAds"));
+}
+
+#[test]
+fn snapshot_load_preserves_resources_for_redirects_and_scriptlets() {
+    let serialized = magpie_shield::engine([
+        "||ads.example/gpt.js$script,redirect=googletagservices_gpt.js\n\
+         site.example##+js(aopr, adBlockDetected)"
+            .to_owned(),
+    ])
+    .serialize();
+    let shield = Shield::default();
+    shield.load(&serialized).expect("deserialize snapshot");
+
+    let page = url("https://site.example/");
+    let decision = shield.decide(
+        &url("https://ads.example/gpt.js"),
+        &page,
+        Resource::Script,
+        "get",
+    );
+    assert!(matches!(decision, Decision::Redirect(_)));
+
+    let cosmetics = shield.page_cosmetics(&page);
+    assert!(cosmetics.script.contains("abortOnPropertyRead"));
+    assert!(cosmetics.script.contains("adBlockDetected"));
+}
+
+#[test]
+fn generichide_suppresses_class_id_selectors() {
+    let shield = Shield::new(["##.adsbygoogle\n@@||site.example^$generichide".to_owned()]);
+    let classes = HashSet::from(["adsbygoogle".to_owned()]);
+    let suppressed =
+        shield.class_id_selectors(&url("https://site.example/"), &classes, &HashSet::new());
+    let active =
+        shield.class_id_selectors(&url("https://other.example/"), &classes, &HashSet::new());
+    assert!(suppressed.is_empty());
+    assert!(active.iter().any(|selector| selector == ".adsbygoogle"));
+}
+
+#[test]
 fn pausing_a_site_allows_its_requests_and_cosmetics_until_resumed() {
     let shield = Shield::default();
     let page = url("https://www.news.example/article");
@@ -72,6 +162,7 @@ fn pausing_a_site_allows_its_requests_and_cosmetics_until_resumed() {
             .class_id_selectors(&page, &classes, &HashSet::new())
             .is_empty()
     );
+    assert!(shield.page_cosmetics(&page).is_empty());
     assert!(shield.blocks(&ad, &other, Resource::Script));
     shield.resume("news.example");
     assert!(shield.blocks(&ad, &page, Resource::Script));

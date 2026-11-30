@@ -9,19 +9,35 @@ use ureq::Agent;
 
 use crate::file;
 
-const SUBSCRIPTIONS: [(&str, &str); 4] = [
+const SUBSCRIPTIONS: [(&str, &str); 8] = [
     ("easylist.txt", "https://easylist.to/easylist/easylist.txt"),
     (
         "easyprivacy.txt",
         "https://easylist.to/easylist/easyprivacy.txt",
     ),
     (
-        "ublock-filters.txt",
-        "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt",
+        "ublock-filters.min.txt",
+        "https://ublockorigin.github.io/uAssets/filters/filters.min.txt",
     ),
     (
-        "ublock-quick-fixes.txt",
-        "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt",
+        "ublock-badware.min.txt",
+        "https://ublockorigin.github.io/uAssets/filters/badware.min.txt",
+    ),
+    (
+        "ublock-privacy.min.txt",
+        "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt",
+    ),
+    (
+        "ublock-quick-fixes.min.txt",
+        "https://ublockorigin.github.io/uAssets/filters/quick-fixes.min.txt",
+    ),
+    (
+        "ublock-unbreak.min.txt",
+        "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt",
+    ),
+    (
+        "peter-lowe.txt",
+        "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext",
     ),
 ];
 const FRESH_FOR: Duration = Duration::from_secs(24 * 60 * 60);
