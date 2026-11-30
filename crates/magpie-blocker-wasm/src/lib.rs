@@ -1,3 +1,6 @@
+#[path = "../../magpie-engine/src/blocker/captcha.rs"]
+mod captcha;
+
 use std::cell::RefCell;
 
 use adblock::{Engine, FilterSet, lists::ParseOptions, request::Request};
@@ -23,6 +26,9 @@ fn blocks(fields: &str) -> bool {
     else {
         return false;
     };
+    if captcha::exempt(url) {
+        return false;
+    }
     let Ok(request) = Request::new(url, source, kind, method) else {
         return false;
     };
@@ -30,6 +36,9 @@ fn blocks(fields: &str) -> bool {
 }
 
 fn stylesheet(page: &str) -> String {
+    if captcha::exempt(page) {
+        return String::new();
+    }
     let resources = ENGINE.with_borrow(|engine| engine.url_cosmetic_resources(page));
     resources
         .hide_selectors

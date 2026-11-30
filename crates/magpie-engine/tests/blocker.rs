@@ -135,3 +135,156 @@ fn disabled_shield_blocks_nothing_until_enabled_again() {
     shield.enable();
     assert!(shield.blocks(&ad, &page, Resource::Script));
 }
+
+#[test]
+fn captcha_providers_are_never_blocked_or_hidden_even_by_aggressive_filter_lists() {
+    let aggressive_lists = ["||recaptcha.net^$important\n\
+         ||google.com/recaptcha/^$important\n\
+         ||gstatic.com/recaptcha/^$important\n\
+         ||a.hcaptcha.com^\n\
+         ||hcaptcha.com^$third-party\n\
+         ||challenges.cloudflare.com^$important\n\
+         /cdn-cgi/challenge-platform/$script\n\
+         ||arkoselabs.com/metrics/\n\
+         ||arkoselabs.com^$third-party\n\
+         ||funcaptcha.com^$third-party\n\
+         ||friendlycaptcha.com^$third-party\n\
+         ||friendlycaptcha.eu^$third-party\n\
+         ||frcapi.com^$third-party\n\
+         ||cdn.jsdelivr.net/npm/friendly-challenge\n\
+         ||geetest.com^$third-party\n\
+         ||datadome.co^$third-party\n\
+         ||captcha-delivery.com^$third-party\n\
+         ||awswaf.com^*/telemetry\n\
+         ||google.com/pagead/\n\
+         ||evil-hcaptcha.com^\n\
+         ||cloudflareinsights.com^\n\
+         recaptcha.net##.rc-anchor\n\
+         hcaptcha.com##.challenge\n\
+         challenges.cloudflare.com##.cf-turnstile"
+        .to_owned()];
+    let shields = [Shield::default(), Shield::new(aggressive_lists)];
+    let page = url("https://www.vintagestory.at/register/");
+
+    let captcha_requests = [
+        (
+            "https://www.recaptcha.net/recaptcha/api.js?hl=en_US&render=explicit",
+            Resource::Script,
+        ),
+        (
+            "https://www.recaptcha.net/recaptcha/api2/anchor?k=test",
+            Resource::Subdocument,
+        ),
+        (
+            "https://www.recaptcha.net/recaptcha/api2/reload?k=test",
+            Resource::Fetch,
+        ),
+        ("https://www.google.com/recaptcha/api.js", Resource::Script),
+        (
+            "https://www.google.com/recaptcha/enterprise.js",
+            Resource::Script,
+        ),
+        (
+            "https://www.gstatic.com/recaptcha/releases/abc/recaptcha__en.js",
+            Resource::Script,
+        ),
+        ("https://js.hcaptcha.com/1/api.js", Resource::Script),
+        (
+            "https://newassets.hcaptcha.com/captcha/v1/abc/static/hcaptcha.html",
+            Resource::Subdocument,
+        ),
+        ("https://a.hcaptcha.com/checksiteconfig", Resource::Fetch),
+        (
+            "https://challenges.cloudflare.com/turnstile/v0/api.js",
+            Resource::Script,
+        ),
+        (
+            "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2",
+            Resource::Subdocument,
+        ),
+        (
+            "https://www.vintagestory.at/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1",
+            Resource::Script,
+        ),
+        (
+            "https://client-api.arkoselabs.com/v2/test/api.js",
+            Resource::Script,
+        ),
+        (
+            "https://client-api.arkoselabs.com/metrics/event",
+            Resource::Fetch,
+        ),
+        (
+            "https://api.funcaptcha.com/fc/api/?onload=cb",
+            Resource::Script,
+        ),
+        (
+            "https://cdn.jsdelivr.net/npm/friendly-challenge@0.9.14/widget.module.min.js",
+            Resource::Script,
+        ),
+        (
+            "https://api.friendlycaptcha.com/api/v1/puzzle",
+            Resource::Fetch,
+        ),
+        (
+            "https://eu-api.friendlycaptcha.eu/api/v1/puzzle",
+            Resource::Fetch,
+        ),
+        ("https://global.frcapi.com/api/v2/captcha", Resource::Fetch),
+        ("https://static.geetest.com/v4/gt4.js", Resource::Script),
+        ("https://js.datadome.co/tags.js", Resource::Script),
+        (
+            "https://geo.captcha-delivery.com/captcha/?initialCid=abc",
+            Resource::Subdocument,
+        ),
+        ("https://edge.sdk.awswaf.com/abc/telemetry", Resource::Fetch),
+    ];
+
+    for shield in &shields {
+        for (request_url, kind) in captcha_requests {
+            assert!(
+                !shield.blocks(&url(request_url), &page, kind),
+                "CAPTCHA request should not be blocked: {request_url}"
+            );
+        }
+    }
+
+    let aggressive = &shields[1];
+    assert!(
+        aggressive
+            .page_selectors(&url(
+                "https://www.recaptcha.net/recaptcha/api2/anchor?k=test"
+            ))
+            .is_empty()
+    );
+    assert!(
+        aggressive
+            .page_selectors(&url(
+                "https://newassets.hcaptcha.com/captcha/v1/hcaptcha.html"
+            ))
+            .is_empty()
+    );
+    assert!(
+        aggressive
+            .page_selectors(&url(
+                "https://challenges.cloudflare.com/turnstile/v0/widget"
+            ))
+            .is_empty()
+    );
+
+    assert!(aggressive.blocks(
+        &url("https://www.google.com/pagead/js/test.js"),
+        &page,
+        Resource::Script,
+    ));
+    assert!(aggressive.blocks(
+        &url("https://evil-hcaptcha.com/ad.js"),
+        &page,
+        Resource::Script,
+    ));
+    assert!(aggressive.blocks(
+        &url("https://static.cloudflareinsights.com/beacon.min.js"),
+        &page,
+        Resource::Script,
+    ));
+}

@@ -58,7 +58,7 @@ private fun Tracking(settings: Settings) {
                     "Tracking protection",
                     checked = privacy.trackingProtection,
                     onChange = { settings.privacy = privacy.copy(trackingProtection = it) },
-                    detail = "Strict: blocks trackers, fingerprinters and cryptominers",
+                    detail = "Standard: blocks trackers, fingerprinters and cryptominers",
                 )
             },
             {

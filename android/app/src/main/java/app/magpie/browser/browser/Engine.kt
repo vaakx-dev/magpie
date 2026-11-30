@@ -40,16 +40,24 @@ private val COLOR_SCHEMES = mapOf(
     ThemeMode.Dark to GeckoRuntimeSettings.COLOR_SCHEME_DARK,
 )
 
-private fun antiTracking(privacy: Privacy): Int =
-    if (privacy.trackingProtection) ContentBlocking.AntiTracking.STRICT else ContentBlocking.AntiTracking.NONE
+private const val STANDARD_ANTI_TRACKING =
+    ContentBlocking.AntiTracking.DEFAULT or
+        ContentBlocking.AntiTracking.CRYPTOMINING or
+        ContentBlocking.AntiTracking.FINGERPRINTING
 
-private fun protectionLevel(privacy: Privacy): Int =
-    if (privacy.trackingProtection) ContentBlocking.EtpLevel.STRICT else ContentBlocking.EtpLevel.NONE
+internal fun antiTracking(privacy: Privacy): Int =
+    if (privacy.trackingProtection) STANDARD_ANTI_TRACKING else ContentBlocking.AntiTracking.NONE
+
+internal fun protectionLevel(privacy: Privacy): Int =
+    if (privacy.trackingProtection) ContentBlocking.EtpLevel.DEFAULT else ContentBlocking.EtpLevel.NONE
+
+internal fun allowBaselineExceptions(privacy: Privacy): Boolean = privacy.trackingProtection
 
 private fun contentBlocking(privacy: Privacy): ContentBlocking.Settings =
     ContentBlocking.Settings.Builder()
         .antiTracking(antiTracking(privacy))
         .enhancedTrackingProtectionLevel(protectionLevel(privacy))
+        .allowListBaselineTrackingProtection(allowBaselineExceptions(privacy))
         .cookieBehavior(COOKIES)
         .cookieBehaviorPrivateMode(COOKIES)
         .safeBrowsing(ContentBlocking.SafeBrowsing.DEFAULT)
@@ -119,6 +127,7 @@ class Engine(context: Context, private val settings: Settings, private val scope
         runtime.settings.contentBlocking
             .setAntiTracking(antiTracking(privacy))
             .setEnhancedTrackingProtectionLevel(protectionLevel(privacy))
+            .setAllowListBaselineTrackingProtection(allowBaselineExceptions(privacy))
         runtime.settings
             .setAllowInsecureConnections(insecureConnections(privacy))
             .setGlobalPrivacyControl(privacy.globalPrivacyControl)
