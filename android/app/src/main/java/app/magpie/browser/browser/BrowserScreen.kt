@@ -53,6 +53,7 @@ import app.magpie.browser.address.Typing
 import app.magpie.browser.context.ContextMenu
 import app.magpie.browser.download.DownloadBanner
 import app.magpie.browser.download.DownloadsSheet
+import app.magpie.browser.external.AppLinkPrompt
 import app.magpie.browser.favorite.BookmarksSheet
 import app.magpie.browser.find.FindBar
 import app.magpie.browser.history.HistorySheet
@@ -69,6 +70,7 @@ import org.mozilla.geckoview.GeckoView
 
 enum class Panel { Typing, Menu, Find, Site, History, Bookmarks, Downloads, Passwords, Settings }
 
+private val COVERS_PAGE = setOf(Panel.Typing, Panel.Settings)
 private const val WELCOME_ALPHA = 0.35f
 private val NOTICE_SPACING = 8.dp
 
@@ -87,12 +89,11 @@ fun BrowserScreen(browser: Browser) {
     val density = LocalDensity.current
     val hero = remember(browser) { Hero(browser, scope, density) }
     LaunchedEffect(tab?.id) { if (tab?.blank == true) panel = Panel.Typing }
-    if (panel == Panel.Settings) return SettingsScreen(browser, onBack = close, onPasswords = { panel = Panel.Passwords })
     val swipe = remember { Swipe() }
     val fullScreen = tab?.fullScreen == true
     var chrome by remember { mutableStateOf(0.dp) }
     val insets = if (fullScreen) Modifier else Modifier.statusBarsPadding()
-    val page = if (fullScreen) Modifier else Modifier.aboveKeyboard(chrome)
+    val page = if (fullScreen || panel in COVERS_PAGE) Modifier else Modifier.aboveKeyboard(chrome)
     BackHandler(enabled = tab?.canGoBack == true) { tab?.session?.goBack() }
     BackHandler(enabled = fullScreen) { tab?.session?.exitFullScreen() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(insets)) {
@@ -133,7 +134,8 @@ fun BrowserScreen(browser: Browser) {
         Panel.Bookmarks -> BookmarksSheet(browser, onDismiss = close)
         Panel.Downloads -> DownloadsSheet(browser.downloads, onDismiss = close)
         Panel.Passwords -> PasswordSheet(browser, onDismiss = close)
-        Panel.Menu, Panel.Find, Panel.Settings, null -> Unit
+        Panel.Settings -> SettingsScreen(browser, onBack = close, onPasswords = { panel = Panel.Passwords })
+        Panel.Menu, Panel.Find, null -> Unit
     }
     tab?.let { Asks(browser, it) }
 }
@@ -158,17 +160,19 @@ private fun Asks(browser: Browser, tab: Tab) {
     tab.permissions.site?.let { SitePrompt(it) }
     tab.permissions.system?.let { SystemPrompt(it) }
     tab.held?.let { ContextMenu(browser, tab, it) }
+    tab.appLink?.let { AppLinkPrompt(onOpen = tab::openAppLink, onDismiss = tab::dismissAppLink) }
 }
 
 @Composable
 private fun Page(tab: Tab, pullable: Boolean, onView: (GeckoView?) -> Unit) {
+    val backdrop = MaterialTheme.colorScheme.background.toArgb()
     val circle = MaterialTheme.colorScheme.surface.toArgb()
     val spinner = MaterialTheme.colorScheme.onSurface.toArgb()
     AndroidView(
-        factory = { context -> PageLayout(context).also { onView(it.page) } },
+        factory = { context -> PageLayout(context, backdrop).also { onView(it.page) } },
         update = { layout ->
             layout.isEnabled = pullable
-            layout.paint(circle, spinner)
+            layout.paint(backdrop, circle, spinner)
             layout.reloadOnPull(tab.session)
             if (tab.dormant) layout.hide() else layout.show(tab.session)
         },

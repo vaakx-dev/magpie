@@ -166,6 +166,9 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         port?.postMessage(message)
     }
 
+    private fun pageState(address: String): JSONObject =
+        browser.page(address, retention).put("zoom", zooms.of(address).factor)
+
     private fun sendZoom() = send(JSONObject().put("kind", "zoom").put("zoom", zoom.factor))
 
     private fun followSiteZoom() {
@@ -309,14 +312,12 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     override fun onConnect(port: WebExtension.Port) {
         this.port = port
         port.setDelegate(this)
+        port.postMessage(pageState(port.sender.url))
     }
 
     override fun onPortMessage(message: Any, port: WebExtension.Port) {
         val json = message as? JSONObject ?: return
-        when (json.optString("kind")) {
-            "page" -> port.postMessage(browser.page(json.getString("url"), retention).put("zoom", zoom.factor))
-            "icons" -> browser.favicons.learn(json.getString("page"), strings(json.getJSONArray("urls")), retention)
-        }
+        if (json.optString("kind") == "icons") browser.favicons.learn(json.getString("page"), strings(json.getJSONArray("urls")), retention)
     }
 
     override fun onDisconnect(port: WebExtension.Port) {

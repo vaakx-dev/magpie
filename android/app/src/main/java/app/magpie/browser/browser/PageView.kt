@@ -50,14 +50,18 @@ class PageView(context: Context) : GeckoView(context) {
     }
 }
 
-class PageLayout(context: Context) : SwipeRefreshLayout(context) {
+class PageLayout(context: Context, private var backdrop: Int) : SwipeRefreshLayout(context) {
     val page = PageView(context)
 
     init {
         addView(page)
     }
 
-    fun paint(circle: Int, spinner: Int) {
+    private fun cover() = page.coverUntilFirstPaint(backdrop)
+
+    fun paint(backdrop: Int, circle: Int, spinner: Int) {
+        this.backdrop = backdrop
+        if (page.session == null) cover()
         setProgressBackgroundColorSchemeColor(circle)
         setColorSchemeColors(spinner)
     }
@@ -65,11 +69,13 @@ class PageLayout(context: Context) : SwipeRefreshLayout(context) {
     fun show(session: GeckoSession) {
         if (page.session == session) return
         page.releaseSession()
+        cover()
         page.setSession(session)
     }
 
     fun hide() {
         page.releaseSession()
+        cover()
     }
 
     fun reloadOnPull(session: GeckoSession) = setOnRefreshListener {

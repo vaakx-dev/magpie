@@ -1,9 +1,11 @@
 (() => {
   const NATIVE_APP = "magpie";
-  const DARKEN = "invert(1) hue-rotate(180deg) contrast(0.85)";
-  const RESTORE = "contrast(1.18) hue-rotate(180deg) invert(1)";
-  const KEPT = "img, picture, video, canvas, iframe, embed, object, svg image, [style*='background-image']";
+  const DARKEN = "invert(1) hue-rotate(180deg) contrast(0.8)";
+  const RESTORE = "contrast(1.25) hue-rotate(180deg) invert(1)";
+  const KEPT = "img, picture, video, canvas, iframe, embed, object, svg image, [style*='background-image'], magpie-reader";
+  const ACTIVE = ":root:not(:has(:fullscreen))";
   const DARK_LIMIT = 0.5;
+  const BLANK_CANVAS = { red: 255, green: 255, blue: 255 };
   const READER = "magpie-reader";
   const MIN_PARAGRAPH = 25;
   const ANCESTOR_WEIGHTS = [1, 0.5, 0.25];
@@ -46,12 +48,13 @@
   const dark = document.createElement("style");
   dark.media = "not all";
   dark.textContent = `
-    :root { filter: ${DARKEN} !important; background: #fff; }
-    :root :is(${KEPT}) { filter: ${RESTORE} !important; }
-    :root :is(${KEPT}) :is(${KEPT}) { filter: none !important; }
+    ${ACTIVE} { filter: ${DARKEN} !important; }
+    ${ACTIVE} :is(${KEPT}) { filter: ${RESTORE} !important; }
+    ${ACTIVE} :is(${KEPT}) :is(${KEPT}) { filter: none !important; }
   `;
   const zoom = document.createElement("style");
   document.documentElement.append(dark, zoom);
+  const painter = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
 
   let forceDark = false;
   let pageDark = false;
@@ -74,10 +77,33 @@
     true,
   );
 
-  const brightness = (color) => {
-    const [red, green, blue, alpha = 1] = (color.match(/[\d.]+/g) ?? []).map(Number);
-    if (alpha === 0) return undefined;
-    return (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
+  const rgba = (color) => {
+    painter.clearRect(0, 0, 1, 1);
+    painter.fillStyle = color;
+    painter.fillRect(0, 0, 1, 1);
+    const [red, green, blue, alpha] = painter.getImageData(0, 0, 1, 1).data;
+    return { red, green, blue, alpha };
+  };
+
+  const brightness = ({ red, green, blue }) => (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
+
+  const backdrop = () =>
+    [document.body, document.documentElement]
+      .map((element) => rgba(getComputedStyle(element).backgroundColor))
+      .find(({ alpha }) => alpha > 0);
+
+  const darkScheme = () => {
+    const scheme = getComputedStyle(document.documentElement).colorScheme;
+    const prefersDark = matchMedia("(prefers-color-scheme: dark)").matches;
+    return scheme.includes("dark") && (!scheme.includes("light") || prefersDark);
+  };
+
+  const lightText = () => brightness(rgba(getComputedStyle(document.body).color)) > DARK_LIMIT;
+
+  const alreadyDark = (color) => (color ? brightness(color) < DARK_LIMIT : darkScheme() || lightText());
+
+  const paintCanvas = ({ red, green, blue }) => {
+    dark.sheet.cssRules[0].style.setProperty("background-color", `rgb(${red} ${green} ${blue})`, "important");
   };
 
   const renderDark = () => {
@@ -90,12 +116,15 @@
 
   const measure = () => {
     dark.media = "not all";
-    const backdrop = [document.body, document.documentElement]
-      .filter(Boolean)
-      .map((element) => brightness(getComputedStyle(element).backgroundColor))
-      .find((value) => value !== undefined);
-    pageDark = backdrop !== undefined && backdrop < DARK_LIMIT;
+    const color = backdrop();
+    pageDark = alreadyDark(color);
+    paintCanvas(color ?? BLANK_CANVAS);
     renderDark();
+  };
+
+  const measureOnceBodied = () => {
+    if (document.body) return measure();
+    if (document.readyState === "loading") requestAnimationFrame(measureOnceBodied);
   };
 
   const scores = () => {
@@ -188,7 +217,9 @@
     if (urls.length > 0) port.postMessage({ kind: "icons", page: location.href, urls });
   };
 
-  port.postMessage({ kind: "page", url: location.href });
-  document.addEventListener("DOMContentLoaded", measure);
+  paintCanvas(BLANK_CANVAS);
+  requestAnimationFrame(measureOnceBodied);
+  document.addEventListener("DOMContentLoaded", measureOnceBodied);
+  addEventListener("load", measureOnceBodied);
   document.addEventListener("DOMContentLoaded", reportIcons);
 })();
