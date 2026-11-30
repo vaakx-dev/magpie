@@ -1,9 +1,12 @@
 package app.magpie.browser
 
+import android.app.UiModeManager
 import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
@@ -13,33 +16,40 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.magpie.browser.address.link
 import app.magpie.browser.browser.BrowserScreen
-import app.magpie.browser.external.confirmAppLink
 import app.magpie.browser.favicon.LocalFavicons
+import app.magpie.browser.settings.ThemeMode
 import app.magpie.browser.space.Profile
 import app.magpie.browser.theme.MagpieTheme
 import app.magpie.browser.theme.dark
+import app.magpie.browser.theme.frame
 import kotlinx.coroutines.launch
+
+private val NIGHT_MODES = mapOf(
+    ThemeMode.System to UiModeManager.MODE_NIGHT_AUTO,
+    ThemeMode.Light to UiModeManager.MODE_NIGHT_NO,
+    ThemeMode.Dark to UiModeManager.MODE_NIGHT_YES,
+)
 
 class MainActivity : ComponentActivity() {
     private val browser get() = (application as Magpie).browser
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        paintWindow(browser.settings.theme.dark(systemDark()))
         if (savedInstanceState == null) openLink(intent)
         setContent {
             MagpieTheme(browser.settings.theme) {
                 SystemBars()
                 FullScreen()
                 PrivateScreen()
-                AppLinkPrompt()
                 CompositionLocalProvider(LocalFavicons provides browser.favicons) { BrowserScreen(browser) }
             }
         }
@@ -61,17 +71,30 @@ class MainActivity : ComponentActivity() {
         openLink(intent)
     }
 
+    private fun systemDark(): Boolean =
+        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    private fun paintWindow(dark: Boolean) {
+        val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        window.setBackgroundDrawable(ColorDrawable(frame(dark).toArgb()))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+    }
+
+    private fun startInTheme(mode: ThemeMode) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(NIGHT_MODES.getValue(mode))
+    }
+
     @Composable
     private fun SystemBars() {
-        val dark = browser.settings.theme.dark()
-        LaunchedEffect(dark) {
-            val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-            enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                window.isStatusBarContrastEnforced = false
-                window.isNavigationBarContrastEnforced = false
-            }
-        }
+        val mode = browser.settings.theme
+        val dark = mode.dark()
+        LaunchedEffect(dark) { paintWindow(dark) }
+        LaunchedEffect(mode) { startInTheme(mode) }
     }
 
     @Composable
@@ -92,16 +115,6 @@ class MainActivity : ComponentActivity() {
         val private = browser.space.profile == Profile.Private
         SideEffect {
             if (private) window.addFlags(FLAG_SECURE) else window.clearFlags(FLAG_SECURE)
-        }
-    }
-
-    @Composable
-    private fun AppLinkPrompt() {
-        val tab = browser.tab ?: return
-        val uri = tab.appLink ?: return
-        DisposableEffect(tab, uri) {
-            val dialog = confirmAppLink(this@MainActivity, open = tab::openAppLink, dismiss = tab::dismissAppLink)
-            onDispose { dialog.dismiss() }
         }
     }
 

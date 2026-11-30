@@ -81,17 +81,23 @@ private fun Palette.scheme(dark: Boolean): ColorScheme {
     )
 }
 
-@Composable
-fun ThemeMode.dark(): Boolean = when (this) {
-    ThemeMode.System -> isSystemInDarkTheme()
+private fun palette(dark: Boolean): Palette = if (dark) DARK else LIGHT
+
+fun ThemeMode.dark(systemDark: Boolean): Boolean = when (this) {
+    ThemeMode.System -> systemDark
     ThemeMode.Light -> false
     ThemeMode.Dark -> true
 }
 
 @Composable
+fun ThemeMode.dark(): Boolean = dark(isSystemInDarkTheme())
+
+fun frame(dark: Boolean): Color = palette(dark).frame
+
+@Composable
 fun MagpieTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     val dark = mode.dark()
-    val palette = if (dark) DARK else LIGHT
+    val palette = palette(dark)
     MaterialTheme(colorScheme = palette.scheme(dark)) {
         CompositionLocalProvider(LocalContentColor provides palette.text, content = content)
     }

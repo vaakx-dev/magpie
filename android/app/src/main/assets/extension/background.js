@@ -33,6 +33,7 @@ let filtering = false;
 let youtube = Promise.resolve();
 const filters = Promise.withResolvers();
 const configured = Promise.withResolvers();
+const incognitoByTab = new Map();
 
 const exchange = (length) => {
   const pointer = blocker.exchange(length);
@@ -43,8 +44,6 @@ const write = (text) => encoder.encodeInto(text, exchange(text.length * MAX_UTF8
 
 const read = (length) => (length > 0 ? decoder.decode(exchange(length)) : "");
 
-setTimeout(filters.resolve, STARTUP_TIMEOUT_MS);
-
 const instantiated = fetch(BLOCKER)
   .then((response) => response.arrayBuffer())
   .then((module) => WebAssembly.instantiate(module))
@@ -52,6 +51,9 @@ const instantiated = fetch(BLOCKER)
     blocker = instance.exports;
   })
   .catch(console.error);
+
+const startupTimeout = new Promise((resolve) => setTimeout(resolve, STARTUP_TIMEOUT_MS));
+Promise.all([instantiated, startupTimeout]).then(filters.resolve);
 
 const load = (snapshot) => {
   const { written } = exchange(Math.ceil(snapshot.length * BASE64_BYTES_PER_CHAR)).setFromBase64(snapshot);
@@ -61,6 +63,11 @@ const load = (snapshot) => {
 const site = (url) => (WEB_PAGE.test(url) ? new URL(url).hostname.replace(WWW, "") : undefined);
 
 const pausedIn = (incognito) => (incognito ? privatePaused : paused);
+
+const incognito = (tabId) => {
+  if (!incognitoByTab.has(tabId)) incognitoByTab.set(tabId, browser.tabs.get(tabId).then((tab) => tab.incognito));
+  return incognitoByTab.get(tabId);
+};
 
 const active = (page, incognito) => blocking && blocker !== undefined && !pausedIn(incognito).has(site(page));
 
@@ -113,8 +120,8 @@ const runScriptlet = (tabId, frameId, source) => {
 const hide = async (details) => {
   const { tabId, frameId, url } = details;
   if (!WEB_PAGE.test(url)) return;
-  const [page, { incognito }] = await Promise.all([framePage(details), browser.tabs.get(tabId)]);
-  if (!active(page, incognito)) return;
+  const [page, privateTab] = await Promise.all([framePage(details), incognito(tabId), filters.promise]);
+  if (!active(page, privateTab)) return;
   const cosmetics = pageCosmetics(url);
   if (cosmetics.css) {
     browser.tabs.insertCSS(tabId, { code: cosmetics.css, frameId, cssOrigin: "user", runAt: "document_start" });
@@ -204,7 +211,7 @@ browser.runtime.onMessage.addListener(async (message, sender) => {
   const tab = sender.tab;
   const url = sender.url;
   if (!tab || !url || !WEB_PAGE.test(url)) return;
-  if (!filtering) await filters.promise;
+  await filters.promise;
   const page = await framePage({ tabId: tab.id, frameId: sender.frameId ?? TOP_FRAME, url });
   if (!active(page, tab.incognito)) return { procedural: [], generichide: true };
   if (message.kind === "cosmetic:init") {
@@ -219,6 +226,8 @@ browser.runtime.onMessage.addListener(async (message, sender) => {
   }
 });
 
+browser.tabs.onCreated.addListener((tab) => incognitoByTab.set(tab.id, Promise.resolve(tab.incognito)));
+browser.tabs.onRemoved.addListener((tabId) => incognitoByTab.delete(tabId));
 browser.webNavigation.onCommitted.addListener(hide);
 browser.webNavigation.onCommitted.addListener((details) => inject(focus.script, details));
 browser.webNavigation.onCommitted.addListener((details) => inject(sponsorBlock, details));
