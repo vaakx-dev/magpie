@@ -1,3 +1,4 @@
+pub mod captcha;
 mod list;
 pub mod snapshot;
 
@@ -149,7 +150,7 @@ impl Shield {
     }
 
     pub fn blocks(&self, url: &Url, page: &Url, resource: Resource) -> bool {
-        if !self.active_on(page) {
+        if !self.active_on(page) || captcha::exempt(url.as_str()) {
             return false;
         }
         let Ok(request) = Request::new(url.as_str(), page.as_str(), resource.kind(), "get") else {
@@ -163,7 +164,7 @@ impl Shield {
     }
 
     pub fn page_selectors(&self, page: &Url) -> Vec<String> {
-        if !self.active_on(page) {
+        if !self.active_on(page) || captcha::exempt(page.as_str()) {
             return Vec::new();
         }
         let engine = self.engine.read().expect("shield lock poisoned");
@@ -177,7 +178,7 @@ impl Shield {
         classes: &HashSet<String>,
         ids: &HashSet<String>,
     ) -> Vec<String> {
-        if !self.active_on(page) {
+        if !self.active_on(page) || captcha::exempt(page.as_str()) {
             return Vec::new();
         }
         let engine = self.engine.read().expect("shield lock poisoned");

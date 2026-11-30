@@ -12,7 +12,10 @@ use super::{
     signal::{CurrentPage, address, text},
 };
 use crate::{config::Privacy, locale::Locale};
-use magpie_engine::{blocker::Resource, tracking::trimmed_referrer};
+use magpie_engine::{
+    blocker::{Resource, captcha},
+    tracking::trimmed_referrer,
+};
 
 const PRIVACY_HEADERS: [(PCWSTR, PCWSTR); 2] = [(w!("DNT"), w!("1")), (w!("Sec-GPC"), w!("1"))];
 const ACCEPT_LANGUAGE: PCWSTR = w!("Accept-Language");
@@ -139,7 +142,10 @@ impl Filter {
             return Ok(Some(Block::Speculation));
         }
         let context = context(args)?;
-        if privacy.block_pings.on() && context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING {
+        if privacy.block_pings.on()
+            && context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING
+            && !captcha::exempt(url.as_str())
+        {
             return Ok(Some(Block::Resource));
         }
         let Some(page) = self.page.borrow().clone() else {
