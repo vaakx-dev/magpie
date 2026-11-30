@@ -2,7 +2,7 @@ use serde::Serialize;
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 use windows::core::{HSTRING, Result};
 
-use super::script::Slot;
+use super::{native::Native, script::Slot};
 use crate::config::Switch;
 
 const SCRIPT: &str = include_str!("scrollbar.js");
@@ -32,12 +32,12 @@ fn restyle_open_page(webview: &ICoreWebView2, classic: Switch) -> Result<()> {
 }
 
 impl Scrollbars {
-    pub fn apply(&mut self, webview: &ICoreWebView2, classic: Switch) -> Result<()> {
+    pub fn apply(&mut self, native: &Native, classic: Switch) -> Result<()> {
         if self.applied.replace(classic) == Some(classic) {
             return Ok(());
         }
-        restyle_open_page(webview, classic)?;
+        restyle_open_page(&native.webview, classic)?;
         let source = format!("({SCRIPT})({});", slim(classic));
-        self.script.replace(webview, &source)
+        native.fill(&self.script, &source)
     }
 }

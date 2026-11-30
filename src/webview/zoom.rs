@@ -1,9 +1,9 @@
 use serde::Deserialize;
 use webview2_com::{
-    AddScriptToExecuteOnDocumentCreatedCompletedHandler, Microsoft::Web::WebView2::Win32::*,
-    WebMessageReceivedEventHandler, ZoomFactorChangedEventHandler,
+    Microsoft::Web::WebView2::Win32::*, WebMessageReceivedEventHandler,
+    ZoomFactorChangedEventHandler,
 };
-use windows::core::{HSTRING, Result};
+use windows::core::Result;
 
 use super::{
     native::{Native, report},
@@ -35,17 +35,22 @@ fn disable_native_zoom(webview: &ICoreWebView2) -> Result<()> {
     unsafe { webview.Settings()?.SetIsZoomControlEnabled(false) }
 }
 
-fn on_wheel(webview: &ICoreWebView2, signals: Signals) -> Result<()> {
-    let installed =
-        AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|result, _| result));
-    unsafe { webview.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(SCRIPT), &installed) }?;
+pub(super) fn set(controller: &ICoreWebView2Controller, wanted: f64) -> Result<()> {
+    if factor(controller)? == wanted {
+        return Ok(());
+    }
+    unsafe { controller.SetZoomFactor(wanted) }
+}
+
+fn on_wheel(native: &Native, signals: Signals) -> Result<()> {
+    native.install(SCRIPT)?;
     let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
         if let Some(step) = args.as_ref().map(step).transpose()?.flatten() {
             signals.send(Signal::Zoom(step));
         }
         Ok(())
     }));
-    unsafe { webview.add_WebMessageReceived(&handler, &mut 0) }
+    unsafe { native.webview.add_WebMessageReceived(&handler, &mut 0) }
 }
 
 fn on_drift(controller: &ICoreWebView2Controller, signals: Signals) -> Result<()> {
@@ -58,16 +63,12 @@ fn on_drift(controller: &ICoreWebView2Controller, signals: Signals) -> Result<()
 
 pub fn wire(native: &Native, signals: &Signals) -> Result<()> {
     disable_native_zoom(&native.webview)?;
-    on_wheel(&native.webview, signals.clone())?;
+    on_wheel(native, signals.clone())?;
     on_drift(&native.controller, signals.clone())
 }
 
 impl Native {
     pub fn zoom_to(&self, wanted: f64) {
-        match factor(&self.controller) {
-            Ok(current) if current == wanted => {}
-            Ok(_) => report(unsafe { self.controller.SetZoomFactor(wanted) }),
-            Err(error) => report(Err(error)),
-        }
+        report(set(&self.controller, wanted));
     }
 }

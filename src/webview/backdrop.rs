@@ -5,38 +5,31 @@ use windows::Win32::{
     UI::WindowsAndMessaging::{GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, SetWindowLongPtrW},
 };
 
+use crate::backdrop::Backdrop;
+
 const OPAQUE: u8 = 0xff;
 const ERASED: LRESULT = LRESULT(1);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Backdrop {
-    red: u8,
-    green: u8,
-    blue: u8,
+pub(super) fn page_color(backdrop: Backdrop) -> COREWEBVIEW2_COLOR {
+    COREWEBVIEW2_COLOR {
+        A: OPAQUE,
+        R: backdrop.red,
+        G: backdrop.green,
+        B: backdrop.blue,
+    }
 }
 
-impl Backdrop {
-    pub const fn from_rgba(rgba: u32) -> Self {
-        let [red, green, blue, _] = rgba.to_be_bytes();
-        Self { red, green, blue }
-    }
+fn colorref(backdrop: Backdrop) -> COLORREF {
+    COLORREF(u32::from_le_bytes([
+        backdrop.red,
+        backdrop.green,
+        backdrop.blue,
+        0,
+    ]))
+}
 
-    pub(super) fn page_color(self) -> COREWEBVIEW2_COLOR {
-        COREWEBVIEW2_COLOR {
-            A: OPAQUE,
-            R: self.red,
-            G: self.green,
-            B: self.blue,
-        }
-    }
-
-    fn colorref(self) -> COLORREF {
-        COLORREF(u32::from_le_bytes([self.red, self.green, self.blue, 0]))
-    }
-
-    pub(super) fn keep_for(self, window: HWND) {
-        unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, self.colorref().0 as isize) };
-    }
+pub(super) fn keep(backdrop: Backdrop, window: HWND) {
+    unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, colorref(backdrop).0 as isize) };
 }
 
 fn kept_color(window: HWND) -> COLORREF {

@@ -41,6 +41,7 @@ use super::{
 };
 use crate::{
     address::destination,
+    backdrop::{Backdrop, Surfaces},
     config::{Config, Layout, Scheme, Settings, Side, Sidebar, Startup, Switch},
     internal::{PAGES, Page, settings::Section as SettingsSection},
     locale::{Locale, Text},
@@ -51,7 +52,7 @@ use crate::{
         session::{Section, Space, TabId},
     },
     system_theme,
-    webview::{self, Backdrop, Cutouts, Runtime, Transfer, Visibility, WebView},
+    webview::{self, Cutouts, Runtime, Transfer, Visibility, WebView},
 };
 
 const PEEK_ZONE_PX: f32 = 10.0;
@@ -89,7 +90,7 @@ impl Popover {
     }
 }
 
-struct Palette {
+pub(super) struct Palette {
     bar: Entity<CommandBar>,
     _outcome: Subscription,
 }
@@ -106,7 +107,7 @@ pub struct Browser {
     pub(super) after_unlock: Option<AfterUnlock>,
     pub(super) peek: Peek,
     pub(super) thumbnails: Thumbnails,
-    palette: Option<Palette>,
+    pub(super) palette: Option<Palette>,
     pub(super) address_edit: Option<toolbar::Edit>,
     pub(super) site_anchor: site::Anchor,
     pub(super) find: Option<find::Card>,
@@ -287,14 +288,17 @@ impl Browser {
         }
     }
 
-    pub(super) fn backdrop(&self) -> Backdrop {
-        Backdrop::from_rgba(self.colors().surface)
+    pub(super) fn surfaces(&self) -> Surfaces {
+        Surfaces {
+            theme: Backdrop::from_rgba(self.colors().surface),
+            dark: Backdrop::from_rgba(colors(Scheme::Dark).surface),
+        }
     }
 
     fn paint_backdrops(&self, cx: &mut Context<Self>) {
-        let backdrop = self.backdrop();
+        let surfaces = self.surfaces();
         for pane in self.live.values().flatten() {
-            pane.view.update(cx, |view, _| view.set_backdrop(backdrop));
+            pane.view.update(cx, |view, _| view.set_surfaces(surfaces));
         }
     }
 
@@ -341,16 +345,15 @@ impl Browser {
         }
     }
 
-    fn overlaid(&self) -> bool {
-        self.palette.is_some() || self.reveal.is_some() || self.onboarding.is_some()
-    }
-
     fn floating(&self) -> bool {
-        self.find.is_some() || self.address_edit.is_some() || self.popover.is_some()
+        self.find.is_some()
+            || self.address_edit.is_some()
+            || self.popover.is_some()
+            || self.palette.is_some()
     }
 
     fn visibility(&self, tab: TabId, index: usize, view: EntityId) -> Visibility {
-        let shown = !self.overlaid() && self.fullscreen.shows(view);
+        let shown = self.onboarding.is_none() && self.fullscreen.shows(view);
         let Some(active) = self.current().active_tab().filter(|_| shown) else {
             return Visibility::Hidden;
         };
@@ -916,8 +919,12 @@ impl Browser {
             return None;
         }
         let revealed = self.reveal == Some(Reveal::Sidebar);
+        let base = match revealed {
+            true => self.cutouts.see_through(0.0),
+            false => div(),
+        };
         let edge = self
-            .below_top_bar(div())
+            .below_top_bar(base)
             .id("sidebar-edge")
             .on_hover(cx.listener(|browser, hovered: &bool, _, cx| {
                 browser.reveal(Reveal::Sidebar, *hovered, cx)
@@ -994,13 +1001,16 @@ impl Browser {
                 .justify_center()
                 .items_start()
                 .pt(px(COMMAND_BAR_TOP_PX))
-                .bg(rgba(self.colors().scrim))
                 .occlude()
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|browser, _, window, cx| browser.hide_palette(window, cx)),
                 )
-                .child(palette.bar.clone()),
+                .child(
+                    self.cutouts
+                        .see_through(PANEL_CORNER_PX)
+                        .child(palette.bar.clone()),
+                ),
         )
     }
 }

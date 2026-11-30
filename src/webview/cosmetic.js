@@ -7,7 +7,7 @@
   let proceduralQueued = false;
   let generichide = false;
   let proceduralRules = [];
-  const sheet = document.createElement("style");
+  let pageKnown = false;
 
   const toMatcher = (pattern) => {
     const match = typeof pattern === "string" && pattern.match(/^\/(.+)\/([gimsuy]*)$/);
@@ -162,8 +162,19 @@
 
   const appendCss = (css) => {
     if (!css) return;
-    sheet.textContent += css;
-    if (!sheet.isConnected) (document.head || document.documentElement)?.appendChild(sheet);
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  };
+
+  const learnPage = (page) => {
+    pageKnown = true;
+    generichide = Boolean(page.generichide);
+    appendCss(page.css);
+    if (Array.isArray(page.procedural) && page.procedural.length > 0) {
+      proceduralRules = page.procedural;
+      runProcedural();
+    }
   };
 
   const learn = (names, list, name) => {
@@ -202,15 +213,10 @@
       appendCss(message.css);
       return;
     }
-    if (message.kind === "cosmetic:page") {
-      generichide = Boolean(message.generichide);
-      appendCss(message.css);
-      if (Array.isArray(message.procedural) && message.procedural.length > 0) {
-        proceduralRules = message.procedural;
-        runProcedural();
-      }
-    }
+    if (message.kind === "cosmetic:page") learnPage(message);
   });
+
+  Object.defineProperty(window, Symbol.for("magpie.cosmeticPage"), { value: learnPage });
 
   new MutationObserver((records) => {
     records.forEach((record) => {
@@ -234,5 +240,7 @@
     if (document.documentElement) scan(document.documentElement);
     runProcedural();
   });
-  bridge.postMessage({ kind: "page" });
+  setTimeout(() => {
+    if (!pageKnown) bridge.postMessage({ kind: "page" });
+  });
 })();

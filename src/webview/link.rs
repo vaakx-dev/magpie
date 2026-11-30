@@ -5,7 +5,8 @@ use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebMessageReceivedEventHa
 use windows::core::Result;
 
 use super::{
-    Disposition, script,
+    Disposition,
+    native::Native,
     signal::{Signal, Signals, text},
 };
 
@@ -47,9 +48,9 @@ pub fn web(url: &Url) -> bool {
     WEB_SCHEMES.contains(&url.scheme())
 }
 
-pub fn wire(webview: &ICoreWebView2, signals: Signals) -> Result<()> {
+pub fn wire(native: &Native, signals: Signals) -> Result<()> {
     let token = Token::new();
-    script::install(webview, &token.script())?;
+    native.install(&token.script())?;
     let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
         let opened = args
             .and_then(|args| message(&args))
@@ -59,5 +60,5 @@ pub fn wire(webview: &ICoreWebView2, signals: Signals) -> Result<()> {
         }
         Ok(())
     }));
-    unsafe { webview.add_WebMessageReceived(&handler, &mut 0) }
+    unsafe { native.webview.add_WebMessageReceived(&handler, &mut 0) }
 }

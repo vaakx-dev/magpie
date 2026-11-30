@@ -15,7 +15,7 @@ use super::{
     media::Track,
     permission::Prompt as PermissionPrompt,
 };
-use crate::{find::Matches, internal, reader, zoom::Step};
+use crate::{backdrop::Backdrop, find::Matches, internal, reader, zoom::Step};
 use magpie_engine::sponsorblock::Request;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,7 +25,8 @@ pub struct History {
 }
 
 pub enum Signal {
-    Started,
+    Started(Url),
+    Backdrop { page: Url, backdrop: Backdrop },
     Rewritten(Url),
     Prompt(Prompt),
     Download(Transfer),

@@ -3,8 +3,7 @@ use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebMessageReceivedEventHa
 use windows::core::{HSTRING, Result};
 
 use super::{
-    native::report,
-    script,
+    native::{Native, report},
     signal::{Signal, Signals, text},
 };
 
@@ -58,13 +57,13 @@ fn receive(args: &ICoreWebView2WebMessageReceivedEventArgs, signals: &Signals) -
     Ok(())
 }
 
-pub fn wire(webview: &ICoreWebView2, signals: Signals) -> Result<()> {
-    script::install(webview, SCRIPT)?;
+pub fn wire(native: &Native, signals: Signals) -> Result<()> {
+    native.install(SCRIPT)?;
     let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| match args {
         Some(args) => receive(&args, &signals),
         None => Ok(()),
     }));
-    unsafe { webview.add_WebMessageReceived(&handler, &mut 0) }
+    unsafe { native.webview.add_WebMessageReceived(&handler, &mut 0) }
 }
 
 pub fn control(webview: &ICoreWebView2, control: Control) {

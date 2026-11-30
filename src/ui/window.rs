@@ -15,6 +15,7 @@ use super::{
     screen::screens, update::Updater,
 };
 use crate::{
+    backdrop::Backdrops,
     config::{Config, Settings},
     placement::{self, Placement, Rect, State},
     role::Role,
@@ -33,6 +34,7 @@ pub struct Shared {
     pub shield: Arc<Shield>,
     pub zooms: Rc<RefCell<Zooms>>,
     pub permissions: Rc<RefCell<Permissions>>,
+    pub backdrops: Rc<RefCell<Backdrops>>,
     pub keyring: Entity<Keyring>,
     pub updater: Entity<Updater>,
     pub config_folder: PathBuf,
@@ -155,6 +157,13 @@ fn permissions(store: &Store, shared: &Shared) -> Rc<RefCell<Permissions>> {
     }
 }
 
+fn backdrops(store: &Store, shared: &Shared) -> Rc<RefCell<Backdrops>> {
+    match store.role() {
+        Role::Private => Rc::new(RefCell::new(shared.backdrops.borrow().clone())),
+        Role::Primary | Role::Secondary => Rc::clone(&shared.backdrops),
+    }
+}
+
 fn shield(store: &Store, shared: &Shared) -> Arc<Shield> {
     match store.role() {
         Role::Private => Arc::new(shared.shield.private()),
@@ -169,6 +178,7 @@ fn setup(store: &Store, shared: &Shared) -> Setup {
         shortcuts: page_bindings(),
         zooms: zooms(store, shared),
         permissions: permissions(store, shared),
+        backdrops: backdrops(store, shared),
         role: store.role(),
     }
 }

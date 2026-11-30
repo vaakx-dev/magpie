@@ -290,6 +290,7 @@ pub fn open(addresses: &[String], instance: Option<Instance>, cx: &mut App) {
             store.writer().clone(),
         ))),
         permissions: Rc::new(RefCell::new(Permissions::open(&config_folder))),
+        backdrops: Rc::default(),
         keyring,
         updater,
         config_folder,

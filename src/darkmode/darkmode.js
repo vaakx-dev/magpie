@@ -6,17 +6,23 @@
   const ACTIVE = ":root:not(:has(:fullscreen))";
   const DARK_LIMIT = 0.5;
   const BLANK_CANVAS = { red: 255, green: 255, blue: 255 };
+  const MAX_FRAMES_WITHOUT_BODY = 120;
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
     ${ACTIVE} { filter: ${DARKEN} !important; }
     ${ACTIVE} :is(${KEPT}) { filter: ${RESTORE} !important; }
     ${ACTIVE} :is(${KEPT}) :is(${KEPT}) { filter: none !important; }
   `);
+  sheet.disabled = true;
   const site = location.hostname.replace(/^(www\.)+/, "");
   const web = location.protocol === "https:" || location.protocol === "http:";
+  const bridge = window.chrome?.webview;
   const painter = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
   let mode = "off";
-  let pageDark = false;
+  let pageDark = null;
+  let canvasColor = "";
+  let reported = "";
+  let framesWithoutBody = 0;
 
   const modeOf = ({ standard, sites }) => (web ? sites[site] ?? standard : "off");
 
@@ -28,10 +34,13 @@
     return { red, green, blue, alpha };
   };
 
+  const css = ({ red, green, blue }) => `rgb(${red} ${green} ${blue})`;
+
   const brightness = ({ red, green, blue }) => (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
 
   const backdrop = () =>
     [document.body, document.documentElement]
+      .filter(Boolean)
       .map((element) => rgba(getComputedStyle(element).backgroundColor))
       .find(({ alpha }) => alpha > 0);
 
@@ -41,25 +50,45 @@
     return scheme.includes("dark") && (!scheme.includes("light") || prefersDark);
   };
 
-  const lightText = () => brightness(rgba(getComputedStyle(document.body).color)) > DARK_LIMIT;
+  const lightText = () => {
+    const text = document.body ?? document.documentElement;
+    return brightness(rgba(getComputedStyle(text).color)) > DARK_LIMIT;
+  };
 
   const alreadyDark = (color) => (color ? brightness(color) < DARK_LIMIT : darkScheme() || lightText());
 
-  const paintCanvas = ({ red, green, blue }) => {
-    sheet.cssRules[0].style.setProperty("background-color", `rgb(${red} ${green} ${blue})`, "important");
+  const paintCanvas = (color) => {
+    const fill = css(color);
+    if (fill === canvasColor) return;
+    canvasColor = fill;
+    sheet.cssRules[0].style.setProperty("background-image", `linear-gradient(${fill}, ${fill})`, "important");
+  };
+
+  const report = ({ red, green, blue }) => {
+    const color = css({ red, green, blue });
+    if (!web || !bridge || color === reported) return;
+    reported = color;
+    bridge.postMessage({ kind: "backdrop", red, green, blue });
   };
 
   const render = () => {
-    sheet.disabled = mode === "off" || (mode === "auto" && pageDark);
+    const inverted = mode === "forced" || (mode === "auto" && pageDark === false);
+    if (sheet.disabled === inverted) sheet.disabled = !inverted;
   };
 
   const measure = () => {
-    if (!document.body) return requestAnimationFrame(measure);
-    sheet.disabled = true;
+    if (!document.documentElement) return;
     const color = backdrop();
     pageDark = alreadyDark(color);
     paintCanvas(color ?? BLANK_CANVAS);
+    if (color) report(color);
     render();
+  };
+
+  const measureOnceBodyExists = () => {
+    if (document.body) return measure();
+    framesWithoutBody += 1;
+    if (framesWithoutBody < MAX_FRAMES_WITHOUT_BODY) requestAnimationFrame(measureOnceBodyExists);
   };
 
   const follow = (next) => {
@@ -70,10 +99,10 @@
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   paintCanvas(BLANK_CANVAS);
   follow(rules);
-  requestAnimationFrame(measure);
+  requestAnimationFrame(measureOnceBodyExists);
   document.addEventListener("DOMContentLoaded", measure);
   addEventListener("load", measure);
-  window.chrome?.webview?.addEventListener("message", (event) => {
+  bridge?.addEventListener("message", (event) => {
     if (event.data?.kind === "dark_mode") follow(event.data.rules);
   });
 }
