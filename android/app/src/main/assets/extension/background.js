@@ -3,6 +3,8 @@ const BLOCKER = "magpie_blocker.wasm";
 const MAX_UTF8_BYTES_PER_CHAR = 3;
 const BASE64_BYTES_PER_CHAR = 3 / 4;
 const FIELD_SEPARATOR = "\n";
+const BLOCK_PREFIX = "B";
+const REDIRECT_PREFIX = "R";
 const WEB_PAGE = /^https?:/;
 const WWW = /^www\./;
 const TOP_FRAME = 0;
@@ -39,6 +41,8 @@ const exchange = (length) => {
 
 const write = (text) => encoder.encodeInto(text, exchange(text.length * MAX_UTF8_BYTES_PER_CHAR)).written;
 
+const read = (length) => (length > 0 ? decoder.decode(exchange(length)) : "");
+
 const instantiated = fetch(BLOCKER)
   .then((response) => response.arrayBuffer())
   .then((module) => WebAssembly.instantiate(module))
@@ -66,20 +70,57 @@ const framePage = ({ tabId, frameId, url }) =>
     ? Promise.resolve(url)
     : browser.webNavigation.getFrame({ tabId, frameId: TOP_FRAME }).then((frame) => frame?.url ?? url);
 
-const blocks = ({ url, documentUrl, originUrl, type, method }) => {
+const checkRequest = ({ url, documentUrl, originUrl, type, method }) => {
   const request = [url, documentUrl ?? originUrl ?? "", type, method].join(FIELD_SEPARATOR);
-  return blocker.should_block(write(request)) !== 0;
+  const result = read(blocker.check_request(write(request)));
+  if (result === BLOCK_PREFIX) return { cancel: true };
+  if (result.startsWith(REDIRECT_PREFIX)) return { redirectUrl: result.slice(REDIRECT_PREFIX.length) };
+  return {};
 };
 
-const cosmeticCss = (url) => decoder.decode(exchange(blocker.cosmetic_css(write(url))));
+const pageCosmetics = (url) => {
+  const raw = read(blocker.page_cosmetics(write(url)));
+  if (!raw) return { css: "", script: "", procedural: [], generichide: false };
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return { css: "", script: "", procedural: [], generichide: false };
+  }
+};
+
+const classIdCss = (page, classes, ids) => {
+  const payload = JSON.stringify({ page, classes, ids });
+  return read(blocker.class_id_css(write(payload)));
+};
+
+const runScriptlet = (tabId, frameId, source) => {
+  if (!source) return;
+  browser.scripting
+    .executeScript({
+      target: { tabId, frameIds: [frameId] },
+      world: "MAIN",
+      func: (code) => {
+        try {
+          (0, eval)(code);
+        } catch {}
+      },
+      args: [source],
+    })
+    .catch(() => {});
+};
 
 const hide = async (details) => {
   const { tabId, frameId, url } = details;
   if (!WEB_PAGE.test(url)) return;
   const [page, { incognito }] = await Promise.all([framePage(details), browser.tabs.get(tabId)]);
   if (!active(page, incognito)) return;
-  const code = cosmeticCss(url);
-  if (code) browser.tabs.insertCSS(tabId, { code, frameId, cssOrigin: "user", runAt: "document_start" });
+  const cosmetics = pageCosmetics(url);
+  if (cosmetics.css) {
+    browser.tabs.insertCSS(tabId, { code: cosmetics.css, frameId, cssOrigin: "user", runAt: "document_start" });
+  }
+  if (cosmetics.script) {
+    runScriptlet(tabId, frameId, cosmetics.script);
+  }
 };
 
 const inject = (code, { tabId, frameId, url }) => {
@@ -144,7 +185,8 @@ filters.promise.then(() => {
 });
 Promise.all([filters.promise, configured.promise]).then(() => port.postMessage({ kind: "ready" }));
 
-const decision = (details) => ({ cancel: active(requestPage(details), details.incognito) && blocks(details) });
+const decision = (details) =>
+  active(requestPage(details), details.incognito) ? checkRequest(details) : {};
 
 const decide = (details) => (filtering ? decision(details) : settled(filters.promise).then(() => decision(details)));
 
@@ -153,6 +195,25 @@ browser.webRequest.onBeforeRequest.addListener(
   { urls: ["<all_urls>"] },
   ["blocking"],
 );
+
+browser.runtime.onMessage.addListener(async (message, sender) => {
+  const tab = sender.tab;
+  const url = sender.url;
+  if (!tab || !url || !WEB_PAGE.test(url)) return;
+  if (!filtering) await settled(filters.promise);
+  const page = await framePage({ tabId: tab.id, frameId: sender.frameId ?? TOP_FRAME, url });
+  if (!active(page, tab.incognito)) return { procedural: [], generichide: true };
+  if (message.kind === "cosmetic:init") {
+    const cosmetics = pageCosmetics(url);
+    return { procedural: cosmetics.procedural, generichide: cosmetics.generichide };
+  }
+  if (message.kind === "cosmetic:names") {
+    const code = classIdCss(url, message.classes || [], message.ids || []);
+    if (code) {
+      browser.tabs.insertCSS(tab.id, { code, frameId: sender.frameId, cssOrigin: "user" });
+    }
+  }
+});
 
 browser.webNavigation.onCommitted.addListener(hide);
 browser.webNavigation.onCommitted.addListener((details) => inject(focus.script, details));

@@ -37,6 +37,15 @@
 ||smartadserver.com^
 ||yieldmo.com^
 ||media.net^
+||ads.pinterest.com^
+||ads.yahoo.com^
+||app-measurement.com^
+||privacymanager.io^
+||tiqcdn.com^
+||3lift.com^
+||bidswitch.net^
+||indexww.com^
+||sharethrough.com^
 /ads/banner/*
 ##.adsbygoogle
 ##.ad-banner

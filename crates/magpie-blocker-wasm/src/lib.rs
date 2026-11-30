@@ -1,50 +1,47 @@
-#[path = "../../magpie-engine/src/blocker/captcha.rs"]
-mod captcha;
+use std::{cell::RefCell, collections::HashSet};
 
-use std::cell::RefCell;
-
-use adblock::{Engine, FilterSet, lists::ParseOptions, request::Request};
+use adblock::Engine;
+use magpie_shield::{
+    Decision, attach_resources, baseline_engine, check, class_id_css as names_css,
+    page_cosmetics as cosmetics_for,
+};
+use serde::Deserialize;
 
 const FIELD_SEPARATOR: char = '\n';
-const BASELINE: &str = include_str!("../../magpie-engine/src/blocker/baseline.txt");
+const BLOCK_PREFIX: &str = "B";
+const REDIRECT_PREFIX: &str = "R";
 
 thread_local! {
-    static ENGINE: RefCell<Engine> = RefCell::new(baseline());
+    static ENGINE: RefCell<Engine> = RefCell::new(baseline_engine());
     static EXCHANGE: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
-fn baseline() -> Engine {
-    let mut filters = FilterSet::new(false);
-    filters.add_filter_list(BASELINE.to_owned(), ParseOptions::default());
-    Engine::new_with_filter_set(filters)
+#[derive(Deserialize)]
+struct NamesRequest {
+    page: String,
+    classes: HashSet<String>,
+    ids: HashSet<String>,
 }
 
-fn blocks(fields: &str) -> bool {
+fn reply(bytes: Vec<u8>) -> usize {
+    let length = bytes.len();
+    EXCHANGE.set(bytes);
+    length
+}
+
+fn decision_bytes(fields: &str) -> Vec<u8> {
     let mut fields = fields.split(FIELD_SEPARATOR);
     let (Some(url), Some(source), Some(kind), Some(method)) =
         (fields.next(), fields.next(), fields.next(), fields.next())
     else {
-        return false;
+        return Vec::new();
     };
-    if captcha::exempt(url) {
-        return false;
+    let decision = ENGINE.with_borrow(|engine| check(engine, url, source, kind, method));
+    match decision {
+        Decision::Allow => Vec::new(),
+        Decision::Block => BLOCK_PREFIX.as_bytes().to_vec(),
+        Decision::Redirect(uri) => format!("{REDIRECT_PREFIX}{uri}").into_bytes(),
     }
-    let Ok(request) = Request::new(url, source, kind, method) else {
-        return false;
-    };
-    ENGINE.with_borrow(|engine| engine.check_network_request(&request).should_block())
-}
-
-fn stylesheet(page: &str) -> String {
-    if captcha::exempt(page) {
-        return String::new();
-    }
-    let resources = ENGINE.with_borrow(|engine| engine.url_cosmetic_resources(page));
-    resources
-        .hide_selectors
-        .iter()
-        .map(|selector| format!("{selector}{{display:none !important}}\n"))
-        .collect()
 }
 
 #[unsafe(no_mangle)]
@@ -58,22 +55,50 @@ pub extern "C" fn exchange(length: usize) -> *mut u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn load_snapshot(length: usize) -> bool {
     let snapshot = EXCHANGE.take();
-    ENGINE.with_borrow_mut(|engine| engine.deserialize(&snapshot[..length]).is_ok())
+    let mut fresh = Engine::default();
+    attach_resources(&mut fresh);
+    if fresh.deserialize(&snapshot[..length]).is_err() {
+        return false;
+    }
+    ENGINE.set(fresh);
+    true
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn should_block(length: usize) -> bool {
-    EXCHANGE.with_borrow(|bytes| str::from_utf8(&bytes[..length]).is_ok_and(blocks))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cosmetic_css(length: usize) -> usize {
-    let css = EXCHANGE.with_borrow(|bytes| {
+pub extern "C" fn check_request(length: usize) -> usize {
+    let response = EXCHANGE.with_borrow(|bytes| {
         str::from_utf8(&bytes[..length])
-            .map(stylesheet)
+            .map(decision_bytes)
             .unwrap_or_default()
     });
-    let length = css.len();
-    EXCHANGE.set(css.into_bytes());
-    length
+    reply(response)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn page_cosmetics(length: usize) -> usize {
+    let payload = EXCHANGE.with_borrow(|bytes| {
+        str::from_utf8(&bytes[..length])
+            .ok()
+            .and_then(|page| {
+                let cosmetics = ENGINE.with_borrow(|engine| cosmetics_for(engine, page));
+                serde_json::to_vec(&cosmetics).ok()
+            })
+            .unwrap_or_default()
+    });
+    reply(payload)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn class_id_css(length: usize) -> usize {
+    let css = EXCHANGE.with_borrow(|bytes| {
+        serde_json::from_slice::<NamesRequest>(&bytes[..length])
+            .ok()
+            .map(|request| {
+                ENGINE.with_borrow(|engine| {
+                    names_css(engine, &request.page, &request.classes, &request.ids)
+                })
+            })
+            .unwrap_or_default()
+    });
+    reply(css.into_bytes())
 }

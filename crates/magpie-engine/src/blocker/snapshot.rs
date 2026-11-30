@@ -1,13 +1,11 @@
 use std::{fs, path::Path};
 
 use adblock::Engine;
+use magpie_shield::{BASELINE, engine};
 
-use super::{
-    BASELINE, engine,
-    list::{fresh, save, subscriptions},
-};
+use super::list::{fresh, save, subscriptions};
 
-const FILE: &str = "engine.dat";
+const FILE: &str = "engine-v2.dat";
 
 fn serialized(lists: impl IntoIterator<Item = String>) -> Vec<u8> {
     engine(lists).serialize()

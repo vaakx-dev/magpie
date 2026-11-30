@@ -3,7 +3,7 @@ use std::rc::Rc;
 use url::Url;
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler};
 use windows::{
-    Win32::System::Com::IStream,
+    Win32::{System::Com::IStream, UI::Shell::SHCreateMemStream},
     core::{BOOL, HSTRING, Interface, PCWSTR, Result, w},
 };
 
@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{config::Privacy, locale::Locale};
 use magpie_engine::{
-    blocker::{Resource, captcha},
+    blocker::{Decision, DecodedDataUri, Resource, captcha, decode_data_uri},
     tracking::trimmed_referrer,
 };
 
@@ -23,10 +23,10 @@ const REFERER: PCWSTR = w!("Referer");
 const PURPOSE_HEADERS: [PCWSTR; 2] = [w!("Sec-Purpose"), w!("Purpose")];
 const PREFETCH: &str = "prefetch";
 
-#[derive(Clone, Copy)]
-enum Block {
-    Resource,
-    Speculation,
+enum Action {
+    BlockResource,
+    BlockSpeculation,
+    Redirect(DecodedDataUri),
 }
 
 struct Response {
@@ -41,19 +41,20 @@ pub struct Filter {
     pub page: CurrentPage,
 }
 
-impl Block {
-    fn response(self) -> Response {
+impl Action {
+    fn response(&self) -> Option<Response> {
         match self {
-            Self::Resource => Response {
+            Self::BlockResource => Some(Response {
                 status: 204,
                 reason: w!("No Content"),
                 headers: w!(""),
-            },
-            Self::Speculation => Response {
+            }),
+            Self::BlockSpeculation => Some(Response {
                 status: 503,
                 reason: w!("Service Unavailable"),
                 headers: w!("Cache-Control: no-store"),
-            },
+            }),
+            Self::Redirect(_) => None,
         }
     }
 }
@@ -131,43 +132,66 @@ fn context(
 }
 
 impl Filter {
-    fn block(
+    fn decide(
         &self,
         args: &ICoreWebView2WebResourceRequestedEventArgs,
         headers: &ICoreWebView2HttpRequestHeaders,
         url: &Url,
+        method: &str,
         privacy: Privacy,
-    ) -> Result<Option<Block>> {
+    ) -> Result<Option<Action>> {
         if privacy.block_preloading.on() && speculative(headers)? {
-            return Ok(Some(Block::Speculation));
+            return Ok(Some(Action::BlockSpeculation));
         }
         let context = context(args)?;
         if privacy.block_pings.on()
             && context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING
             && !captcha::exempt(url.as_str())
         {
-            return Ok(Some(Block::Resource));
+            return Ok(Some(Action::BlockResource));
         }
         let Some(page) = self.page.borrow().clone() else {
             return Ok(None);
         };
-        let blocked = self
-            .runtime
-            .shield()
-            .blocks(url, &page, resource(context, url, &page));
-        Ok(blocked.then_some(Block::Resource))
+        let decision =
+            self.runtime
+                .shield()
+                .decide(url, &page, resource(context, url, &page), method);
+        Ok(match decision {
+            Decision::Allow => None,
+            Decision::Block => Some(Action::BlockResource),
+            Decision::Redirect(uri) => Some(match decode_data_uri(&uri) {
+                Some(decoded) => Action::Redirect(decoded),
+                None => Action::BlockResource,
+            }),
+        })
     }
 
-    fn refuse(
+    fn apply(
         &self,
         args: &ICoreWebView2WebResourceRequestedEventArgs,
-        block: Block,
+        action: Action,
     ) -> Result<()> {
-        let Response {
+        if let Action::Redirect(decoded) = action {
+            let headers = HSTRING::from(format!(
+                "Content-Type: {}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store",
+                decoded.mime
+            ));
+            let body = unsafe { SHCreateMemStream(Some(&decoded.body)) };
+            let response = unsafe {
+                self.environment
+                    .CreateWebResourceResponse(body.as_ref(), 200, w!("OK"), &headers)
+            }?;
+            return unsafe { args.SetResponse(&response) };
+        }
+        let Some(Response {
             status,
             reason,
             headers,
-        } = block.response();
+        }) = action.response()
+        else {
+            return Ok(());
+        };
         let response = unsafe {
             self.environment
                 .CreateWebResourceResponse(None::<&IStream>, status, reason, headers)
@@ -188,11 +212,12 @@ impl Filter {
         let Some(url) = address(|value| unsafe { request.Uri(value) })? else {
             return Ok(());
         };
+        let method = text(|value| unsafe { request.Method(value) })?;
         if privacy.trim_referrer.on() {
             trim_referrer(&headers, &url)?;
         }
-        match self.block(args, &headers, &url, privacy)? {
-            Some(block) => self.refuse(args, block),
+        match self.decide(args, &headers, &url, &method, privacy)? {
+            Some(action) => self.apply(args, action),
             None => Ok(()),
         }
     }
