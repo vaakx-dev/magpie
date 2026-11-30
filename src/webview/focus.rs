@@ -1,7 +1,6 @@
-use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 use windows::core::{HSTRING, Result};
 
-use super::script::Slot;
+use super::{native::Native, script::Slot};
 use magpie_engine::focus::Focus as Rules;
 
 #[derive(Default)]
@@ -11,12 +10,16 @@ pub struct Focus {
 }
 
 impl Focus {
-    pub fn apply(&mut self, webview: &ICoreWebView2, rules: &Rules) -> Result<()> {
+    pub fn apply(&mut self, native: &Native, rules: &Rules) -> Result<()> {
         if self.applied.as_ref() == Some(rules) {
             return Ok(());
         }
         self.applied = Some(rules.clone());
-        unsafe { webview.ExecuteScript(&HSTRING::from(rules.update()), None) }?;
-        self.script.replace(webview, &rules.script())
+        unsafe {
+            native
+                .webview
+                .ExecuteScript(&HSTRING::from(rules.update()), None)
+        }?;
+        native.fill(&self.script, &rules.script())
     }
 }

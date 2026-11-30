@@ -40,9 +40,11 @@ use super::{
     native::{Container, Native, report},
     profile::Profile,
     scheme,
+    script::Registrations,
     signal::Requested,
 };
 use crate::{
+    backdrop::{Backdrop, Backdrops, Surfaces},
     config::{Language, Privacy, Settings, Switch},
     darkmode, reader,
     role::Role,
@@ -113,6 +115,7 @@ pub struct Setup {
     pub shortcuts: Vec<KeyBinding>,
     pub zooms: Rc<RefCell<Zooms>>,
     pub permissions: Rc<RefCell<Permissions>>,
+    pub backdrops: Rc<RefCell<Backdrops>>,
     pub role: Role,
 }
 
@@ -130,6 +133,7 @@ pub struct Runtime {
     escape: Cell<Escape>,
     zooms: Rc<RefCell<Zooms>>,
     permissions: Rc<RefCell<Permissions>>,
+    backdrops: Rc<RefCell<Backdrops>>,
 }
 
 unsafe extern "system" fn container_procedure(
@@ -332,6 +336,7 @@ async fn native(parent: HWND, browser: Environment, partition: Partition) -> Res
         webview,
         container,
         requested: Requested::default(),
+        registrations: Registrations::default(),
     };
     Ok(Created {
         native,
@@ -356,6 +361,7 @@ impl Runtime {
             escape: Cell::default(),
             zooms: setup.zooms,
             permissions: setup.permissions,
+            backdrops: setup.backdrops,
         };
         runtime.configure_shield();
         Ok(Rc::new(runtime))
@@ -472,6 +478,15 @@ impl Runtime {
         self.dark_overrides
             .borrow_mut()
             .toggle(&settings.dark_mode, page);
+    }
+
+    pub(super) fn backdrop(&self, page: &Url, surfaces: Surfaces) -> Backdrop {
+        let dark_mode = self.dark_mode().mode(page);
+        self.backdrops.borrow().choose(page, dark_mode, surfaces)
+    }
+
+    pub(super) fn remember_backdrop(&self, page: &Url, measured: Backdrop) {
+        self.backdrops.borrow_mut().remember(page, measured);
     }
 
     pub(super) fn focus(&self) -> Ref<'_, Focus> {

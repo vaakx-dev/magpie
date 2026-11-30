@@ -95,7 +95,7 @@ impl Browser {
         let opening = Opening {
             profile: profile.clone(),
             url: Url::parse(&stored.url).ok(),
-            backdrop: self.backdrop(),
+            surfaces: self.surfaces(),
         };
         let view = cx.new(|cx| WebView::new(runtime, opening, cx));
         let redraw = cx.observe(&view, |_, _, cx| cx.notify());
@@ -140,6 +140,7 @@ impl Browser {
 
     fn focused(&mut self, view: &Entity<WebView>, cx: &mut Context<Self>) {
         self.popover = None;
+        self.palette = None;
         self.stop_editing_address(cx);
         let Some((id, index)) = self.locate(view) else {
             return;

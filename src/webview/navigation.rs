@@ -18,6 +18,7 @@ use super::{
     permission,
     runtime::Runtime,
     signal::{CurrentPage, History, Requested, Signal, Signals, address, text},
+    zoom,
 };
 use crate::{
     address::upgraded,
@@ -142,8 +143,8 @@ fn on_starting(
             signals.send(Signal::Rewritten(rewritten));
             return Ok(());
         }
-        *page.borrow_mut() = Some(url);
-        signals.send(Signal::Started);
+        *page.borrow_mut() = Some(url.clone());
+        signals.send(Signal::Started(url));
         Ok(())
     }));
     unsafe { webview.add_NavigationStarting(&handler, &mut 0) }
@@ -163,7 +164,8 @@ fn on_frame_starting(webview: &ICoreWebView2) -> Result<()> {
     unsafe { webview.add_FrameNavigationStarting(&handler, &mut 0) }
 }
 
-fn on_source(webview: &ICoreWebView2, runtime: Rc<Runtime>, signals: Signals) -> Result<()> {
+fn on_source(native: &Native, runtime: Rc<Runtime>, signals: Signals) -> Result<()> {
+    let controller = native.controller.clone();
     let handler = SourceChangedEventHandler::create(Box::new(move |sender, _| {
         let Some(sender) = sender else {
             return Ok(());
@@ -172,10 +174,11 @@ fn on_source(webview: &ICoreWebView2, runtime: Rc<Runtime>, signals: Signals) ->
             return Ok(());
         };
         leave_shorts(&sender, &runtime, &url)?;
+        let factor = runtime.zoom(&url).factor();
         signals.send(Signal::Source(url));
-        Ok(())
+        zoom::set(&controller, factor)
     }));
-    unsafe { webview.add_SourceChanged(&handler, &mut 0) }
+    unsafe { native.webview.add_SourceChanged(&handler, &mut 0) }
 }
 
 fn on_title(webview: &ICoreWebView2, signals: Signals) -> Result<()> {
@@ -324,7 +327,7 @@ pub fn wire(
         signals.clone(),
     )?;
     on_frame_starting(webview)?;
-    on_source(webview, Rc::clone(&runtime), signals.clone())?;
+    on_source(native, Rc::clone(&runtime), signals.clone())?;
     on_title(webview, signals.clone())?;
     on_history(webview, signals.clone())?;
     on_completed(webview, signals.clone())?;

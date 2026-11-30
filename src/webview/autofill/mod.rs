@@ -7,8 +7,7 @@ use zeroize::Zeroizing;
 
 use super::{
     link,
-    native::report,
-    script,
+    native::{Native, report},
     signal::{Signal, Signals, address, text},
 };
 
@@ -165,8 +164,8 @@ fn receive(args: &ICoreWebView2WebMessageReceivedEventArgs) -> Result<Option<Sig
     Ok(message.map(|message| signal(message, page)))
 }
 
-pub fn wire(webview: &ICoreWebView2, signals: Signals) -> Result<()> {
-    script::install(webview, &format!("{{\n{FORM}\n{DETECT}\n}}"))?;
+pub fn wire(native: &Native, signals: Signals) -> Result<()> {
+    native.install(&format!("{{\n{FORM}\n{DETECT}\n}}"))?;
     let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
         let Some(args) = args else {
             return Ok(());
@@ -176,7 +175,7 @@ pub fn wire(webview: &ICoreWebView2, signals: Signals) -> Result<()> {
         }
         Ok(())
     }));
-    unsafe { webview.add_WebMessageReceived(&handler, &mut 0) }
+    unsafe { native.webview.add_WebMessageReceived(&handler, &mut 0) }
 }
 
 pub fn fill(webview: &ICoreWebView2, page: &Url, fill: &Fill) {

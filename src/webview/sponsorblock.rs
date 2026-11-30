@@ -2,7 +2,7 @@ use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebMessageReceivedEventHa
 use windows::core::Result;
 
 use super::{
-    script,
+    native::Native,
     signal::{Signal, Signals, text},
 };
 use magpie_engine::sponsorblock::{Bridge, Request};
@@ -12,8 +12,8 @@ fn request(args: &ICoreWebView2WebMessageReceivedEventArgs) -> Result<Option<Req
     Ok(Request::parse(&json))
 }
 
-pub fn wire(webview: &ICoreWebView2, signals: Signals) -> Result<()> {
-    script::install(webview, Bridge::WebView2.script())?;
+pub fn wire(native: &Native, signals: Signals) -> Result<()> {
+    native.install(Bridge::WebView2.script())?;
     let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
         let Some(args) = args else {
             return Ok(());
@@ -23,5 +23,5 @@ pub fn wire(webview: &ICoreWebView2, signals: Signals) -> Result<()> {
         }
         Ok(())
     }));
-    unsafe { webview.add_WebMessageReceived(&handler, &mut 0) }
+    unsafe { native.webview.add_WebMessageReceived(&handler, &mut 0) }
 }

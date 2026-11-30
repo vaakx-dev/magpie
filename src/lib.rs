@@ -1,5 +1,6 @@
 pub mod address;
 pub mod autocomplete;
+pub mod backdrop;
 pub mod backup;
 pub mod config;
 pub mod darkmode;

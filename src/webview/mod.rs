@@ -45,7 +45,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use futures::StreamExt;
+use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
 use gpui::{
     Bounds, ClipboardItem, Context, Entity, EventEmitter, Pixels, SharedString, Task, canvas,
     prelude::*, px,
@@ -54,7 +54,6 @@ use url::Url;
 use windows::{Win32::Foundation::RECT, core::Result};
 
 pub use audio::Audio;
-pub use backdrop::Backdrop;
 pub use cutout::Cutouts;
 pub use download::Transfer;
 pub use memory::{FrameId, Memory};
@@ -65,6 +64,7 @@ pub use runtime::{Environment, Escape, Runtime, Setup};
 pub use snapshot::{HEIGHT_PX as SNAPSHOT_HEIGHT_PX, WIDTH_PX as SNAPSHOT_WIDTH_PX};
 
 use crate::{
+    backdrop::{Backdrop, Surfaces},
     find::Matches,
     internal,
     reader::Config as ReaderStyle,
@@ -113,7 +113,7 @@ pub enum Disposition {
 pub struct Opening {
     pub profile: ProfileId,
     pub url: Option<Url>,
-    pub backdrop: Backdrop,
+    pub surfaces: Surfaces,
 }
 
 pub enum Event {
@@ -157,10 +157,11 @@ pub struct WebView {
     title: String,
     history: History,
     loading: bool,
-    backdrop: Backdrop,
+    surfaces: Surfaces,
     matches: Option<Matches>,
     placement: Option<Placement>,
     visibility: Visibility,
+    revealed: Visibility,
     shown_or_hidden: Instant,
     audio: Audio,
     track: Option<Track>,
@@ -175,6 +176,12 @@ pub struct WebView {
     asked: BTreeSet<Kind>,
     login: Login,
     pump: Task<()>,
+}
+
+struct Prepared {
+    native: Native,
+    generation: Generation,
+    signals: UnboundedReceiver<Signal>,
 }
 
 fn frame(bounds: Bounds<Pixels>, scale: f32, corner_px: f32) -> Rounded {
@@ -218,22 +225,23 @@ fn wire(created: &Created, runtime: &Rc<Runtime>, signals: &Signals) -> Result<(
     navigation::wire(native, Rc::clone(runtime), Rc::clone(&page), signals)?;
     input::wire(&native.controller, Rc::clone(runtime), signals)?;
     audio::wire(&native.webview, signals)?;
-    link::wire(&native.webview, signals.clone())?;
+    darkmode::wire(&native.webview, signals.clone())?;
+    link::wire(native, signals.clone())?;
     context_menu::wire(native, environment, signals.clone())?;
     devtools::wire(&native.webview)?;
     zoom::wire(native, signals)?;
     find::wire(&native.webview, signals)?;
-    media::wire(&native.webview, signals.clone())?;
+    media::wire(native, signals.clone())?;
     fullscreen::wire(&native.webview, signals.clone())?;
     crash::wire(&native.webview, signals.clone())?;
     permission::wire(&native.webview, Rc::clone(runtime), signals.clone())?;
     scheme::wire(&native.webview, signals.clone())?;
     download::wire(&native.webview, Rc::clone(runtime), signals.clone())?;
-    cosmetic::wire(&native.webview, Arc::clone(runtime.shield()))?;
-    sponsorblock::wire(&native.webview, signals.clone())?;
+    cosmetic::wire(native, Arc::clone(runtime.shield()))?;
+    sponsorblock::wire(native, signals.clone())?;
     reader::wire(&native.webview, signals.clone())?;
-    autofill::wire(&native.webview, signals.clone())?;
-    youtube::wire(&native.webview, Rc::clone(runtime))?;
+    autofill::wire(native, signals.clone())?;
+    youtube::wire(native, Rc::clone(runtime))?;
     filter::wire(
         &native.webview,
         Filter {
@@ -246,17 +254,16 @@ fn wire(created: &Created, runtime: &Rc<Runtime>, signals: &Signals) -> Result<(
 
 impl PageScripts {
     fn apply(&mut self, native: &Native, runtime: &Runtime) {
-        let webview = &native.webview;
-        report(self.scrollbars.apply(webview, runtime.classic_scrollbars()));
-        report(self.dark_mode.apply(webview, &runtime.dark_mode()));
-        report(self.focus.apply(webview, &runtime.focus()));
+        report(self.scrollbars.apply(native, runtime.classic_scrollbars()));
+        report(self.dark_mode.apply(native, &runtime.dark_mode()));
+        report(self.focus.apply(native, &runtime.focus()));
         report(
             self.preloading
-                .apply(webview, runtime.privacy().block_preloading),
+                .apply(native, runtime.privacy().block_preloading),
         );
         report(
             self.background_play
-                .apply(webview, runtime.background_play()),
+                .apply(native, runtime.background_play()),
         );
     }
 }
@@ -312,7 +319,7 @@ impl WebView {
         let Opening {
             profile,
             url,
-            backdrop,
+            surfaces,
         } = opening;
         let mut view = Self {
             runtime,
@@ -322,10 +329,11 @@ impl WebView {
             title: String::new(),
             history: History::default(),
             loading: false,
-            backdrop,
+            surfaces,
             matches: None,
             placement: None,
             visibility: Visibility::Hidden,
+            revealed: Visibility::Hidden,
             shown_or_hidden: Instant::now(),
             audio: Audio::default(),
             track: None,
@@ -350,17 +358,40 @@ impl WebView {
         let profile = self.profile.clone();
         self.creating = cx.spawn(async move |view, cx| {
             let created = runtime.native(&profile).await;
-            view.update(cx, |view, cx| view.finish_creating(created, cx))
-                .ok();
+            let prepared = view.update(cx, |view, cx| view.prepare(created, cx));
+            let Ok(Some(prepared)) = prepared else {
+                return;
+            };
+            prepared.native.registrations.settled().await;
+            view.update(cx, |view, cx| view.attach(prepared, cx)).ok();
         });
     }
 
-    fn finish_creating(&mut self, created: Result<Created>, cx: &mut Context<Self>) {
-        if let Err(error) = created.and_then(|created| self.attach(created, cx)) {
-            eprintln!("magpie: could not create a WebView2: {error}");
-            self.end(cx);
-            cx.notify();
+    fn prepare(&mut self, created: Result<Created>, cx: &mut Context<Self>) -> Option<Prepared> {
+        match created.and_then(|created| self.connect(created)) {
+            Ok(prepared) => Some(prepared),
+            Err(error) => {
+                eprintln!("magpie: could not create a WebView2: {error}");
+                self.end(cx);
+                cx.notify();
+                None
+            }
         }
+    }
+
+    fn connect(&mut self, created: Created) -> Result<Prepared> {
+        let (signals, receiver) = signal::channel();
+        wire(&created, &self.runtime, &signals)?;
+        let Created {
+            native, generation, ..
+        } = created;
+        self.scripts = PageScripts::default();
+        self.scripts.apply(&native, &self.runtime);
+        Ok(Prepared {
+            native,
+            generation,
+            signals: receiver,
+        })
     }
 
     pub fn url(&self) -> Option<&Url> {
@@ -486,14 +517,12 @@ impl WebView {
     }
 
     pub fn find(&mut self, query: &str, cx: &mut Context<Self>) {
-        self.matches = None;
-        if let Some(native) = &self.native {
-            match query.is_empty() {
-                true => native.stop_find(),
-                false => native.find(query),
-            }
+        if query.is_empty() {
+            return self.stop_find(cx);
         }
-        cx.notify();
+        if let Some(native) = &self.native {
+            native.find(query);
+        }
     }
 
     pub fn find_next(&mut self, _: &mut Context<Self>) {
@@ -544,13 +573,27 @@ impl WebView {
         }
     }
 
-    pub fn set_backdrop(&mut self, backdrop: Backdrop) {
-        if self.backdrop == backdrop {
-            return;
-        }
-        self.backdrop = backdrop;
+    pub fn set_surfaces(&mut self, surfaces: Surfaces) {
+        self.surfaces = surfaces;
+        self.paint(self.backdrop(self.url.as_ref()));
+    }
+
+    fn backdrop(&self, page: Option<&Url>) -> Backdrop {
+        page.map_or(self.surfaces.theme, |page| {
+            self.runtime.backdrop(page, self.surfaces)
+        })
+    }
+
+    fn paint(&self, backdrop: Backdrop) {
         if let Some(native) = &self.native {
             native.paint(backdrop);
+        }
+    }
+
+    fn remember_backdrop(&self, page: &Url, measured: Backdrop) {
+        self.runtime.remember_backdrop(page, measured);
+        if self.url.as_ref() == Some(page) {
+            self.paint(self.backdrop(Some(page)));
         }
     }
 
@@ -658,13 +701,15 @@ impl WebView {
         if visibility != Visibility::Hidden && mem::take(&mut self.asleep) {
             native.resume();
         }
-        reveal(native, &self.runtime, self.presented());
+        if visibility == Visibility::Hidden {
+            self.present();
+        }
     }
 
     fn presented(&self) -> Visibility {
-        match self.crashed {
-            true => Visibility::Hidden,
-            false => self.visibility,
+        match (self.crashed, &self.placement) {
+            (false, Some(_)) => self.visibility,
+            (true, _) | (_, None) => Visibility::Hidden,
         }
     }
 
@@ -697,9 +742,13 @@ impl WebView {
         }
     }
 
-    fn present(&self) {
-        if let Some(native) = &self.native {
-            reveal(native, &self.runtime, self.presented());
+    fn present(&mut self) {
+        let presented = self.presented();
+        let Some(native) = &self.native else {
+            return;
+        };
+        if replace(&mut self.revealed, presented) {
+            reveal(native, &self.runtime, presented);
         }
     }
 
@@ -735,23 +784,21 @@ impl WebView {
     }
 
     fn place(&mut self, placement: Placement) {
-        if self.placement.as_ref() == Some(&placement) {
-            return;
-        }
-        if let Some(native) = &self.native {
+        let moved = self.placement.as_ref() != Some(&placement);
+        if let Some(native) = self.native.as_ref().filter(|_| moved) {
             native.place(&placement);
         }
         self.placement = Some(placement);
+        self.present();
     }
 
-    fn attach(&mut self, created: Created, cx: &mut Context<Self>) -> Result<()> {
-        let (signals, mut receiver) = signal::channel();
-        wire(&created, &self.runtime, &signals)?;
-        let Created {
-            native, generation, ..
-        } = created;
-        native.paint(self.backdrop);
-        self.scripts.apply(&native, &self.runtime);
+    fn attach(&mut self, prepared: Prepared, cx: &mut Context<Self>) {
+        let Prepared {
+            native,
+            generation,
+            signals: mut receiver,
+        } = prepared;
+        native.paint(self.backdrop(self.url.as_ref()));
         if let Some(placement) = &self.placement {
             native.place(placement);
         }
@@ -761,6 +808,7 @@ impl WebView {
         self.native = Some(native);
         self.generation = generation;
         self.crashed = false;
+        self.revealed = Visibility::Hidden;
         self.present();
         self.pump = cx.spawn(async move |view, cx| {
             while let Some(signal) = receiver.next().await {
@@ -774,7 +822,6 @@ impl WebView {
                 }
             }
         });
-        Ok(())
     }
 
     fn visit(&self) -> Option<Visit> {
@@ -784,7 +831,8 @@ impl WebView {
         })
     }
 
-    fn start_loading(&mut self) {
+    fn start_loading(&mut self, page: &Url) {
+        self.paint(self.backdrop(Some(page)));
         self.revive();
         self.loading = true;
         self.track = None;
@@ -794,7 +842,6 @@ impl WebView {
     fn follow_source(&mut self, url: Url, cx: &mut Context<Self>) {
         self.leave_origin(&url, cx);
         self.url = Some(url);
-        self.apply_zoom();
         self.emit_visit(Event::Updated, cx);
     }
 
@@ -825,8 +872,8 @@ impl WebView {
             Signal::Audio(audio) => replace(&mut self.audio, audio),
             Signal::Track(track) => replace(&mut self.track, Some(track)),
             Signal::Title(title) => self.retitle(title, cx),
-            Signal::Started => {
-                self.start_loading();
+            Signal::Started(page) => {
+                self.start_loading(&page);
                 true
             }
             Signal::Source(url) => {
@@ -858,6 +905,7 @@ impl WebView {
 
     fn relay(&mut self, signal: Signal, cx: &mut Context<Self>) {
         match signal {
+            Signal::Backdrop { page, backdrop } => self.remember_backdrop(&page, backdrop),
             Signal::Rewritten(url) => self.open(url, cx),
             Signal::Prompt(prompt) => ask_where_to_save(prompt, cx),
             Signal::Download(transfer) => cx.emit(Event::Download(transfer)),
@@ -879,7 +927,7 @@ impl WebView {
             | Signal::Audio(_)
             | Signal::Track(_)
             | Signal::Title(_)
-            | Signal::Started
+            | Signal::Started(_)
             | Signal::Source(_)
             | Signal::Finished
             | Signal::Permission(_)

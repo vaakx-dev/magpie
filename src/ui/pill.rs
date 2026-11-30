@@ -64,10 +64,11 @@ impl Browser {
                 corner.w(px(HOT_ZONE_WIDTH_PX)).h(px(HOT_ZONE_HEIGHT_PX))
             })
             .when(shown, |corner| {
-                corner
-                    .p(px(INSET_PX))
-                    .occlude()
-                    .child(self.pill(window, cx))
+                corner.p(px(INSET_PX)).occlude().child(
+                    self.cutouts
+                        .see_through(PANEL_CORNER_PX)
+                        .child(self.pill(window, cx)),
+                )
             })
     }
 }

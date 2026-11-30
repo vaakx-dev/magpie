@@ -29,8 +29,8 @@ use windows::{
     core::{Error, HSTRING, Interface, Result},
 };
 
-use super::{backdrop::Backdrop, signal::Requested};
-use crate::storage::permissions::Origin;
+use super::{backdrop, script::Registrations, signal::Requested};
+use crate::{backdrop::Backdrop, storage::permissions::Origin};
 
 const CLEAR_DATA_METHOD: &str = "Storage.clearDataForOrigin";
 
@@ -57,6 +57,7 @@ pub struct Native {
     pub webview: ICoreWebView2,
     pub container: Container,
     pub requested: Requested,
+    pub registrations: Registrations,
 }
 
 pub fn report(result: Result<()>) {
@@ -186,11 +187,11 @@ impl Native {
 
     pub fn paint(&self, backdrop: Backdrop) {
         let container = self.container.0;
-        backdrop.keep_for(container);
+        backdrop::keep(backdrop, container);
         let _invalidated = unsafe { InvalidateRect(Some(container), None, true) };
         let controller = self.controller.cast::<ICoreWebView2Controller2>();
         report(controller.and_then(|controller| unsafe {
-            controller.SetDefaultBackgroundColor(backdrop.page_color())
+            controller.SetDefaultBackgroundColor(backdrop::page_color(backdrop))
         }));
     }
 
