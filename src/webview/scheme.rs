@@ -1,6 +1,7 @@
+use url::Url;
 use webview2_com::{
     CoreWebView2CustomSchemeRegistration, Microsoft::Web::WebView2::Win32::*,
-    WebMessageReceivedEventHandler, WebResourceRequestedEventHandler,
+    WebMessageReceivedEventHandler,
 };
 use windows::{
     Win32::{System::Com::IStream, UI::Shell::SHCreateMemStream},
@@ -50,18 +51,12 @@ fn response(
     }
 }
 
-fn serve(
+pub(super) fn serve(
     environment: &ICoreWebView2Environment,
     args: &ICoreWebView2WebResourceRequestedEventArgs,
+    url: &Url,
 ) -> Result<()> {
-    let request = unsafe { args.Request() }?;
-    let Some(url) = address(|value| unsafe { request.Uri(value) })? else {
-        return Ok(());
-    };
-    if url.scheme() != internal::SCHEME {
-        return Ok(());
-    }
-    let response = response(environment, internal::resource(&url))?;
+    let response = response(environment, internal::resource(url))?;
     unsafe { args.SetResponse(&response) }
 }
 
@@ -74,20 +69,11 @@ fn message(args: &ICoreWebView2WebMessageReceivedEventArgs) -> Result<Option<int
     Ok(page.message(&json))
 }
 
-pub fn wire(
-    webview: &ICoreWebView2,
-    environment: ICoreWebView2Environment,
-    signals: Signals,
-) -> Result<()> {
+pub fn wire(webview: &ICoreWebView2, signals: Signals) -> Result<()> {
     let filter = HSTRING::from(format!("{}://*", internal::SCHEME));
     unsafe {
         webview.AddWebResourceRequestedFilter(&filter, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
     }?;
-    let requested = WebResourceRequestedEventHandler::create(Box::new(move |_, args| match args {
-        Some(args) => serve(&environment, &args),
-        None => Ok(()),
-    }));
-    unsafe { webview.add_WebResourceRequested(&requested, &mut 0) }?;
     let received = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
         let Some(args) = args else {
             return Ok(());

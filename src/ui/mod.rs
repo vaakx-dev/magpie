@@ -63,6 +63,7 @@ use crate::{
         permissions::Permissions,
         recovery::{Exit, Sentinel},
         session::Position,
+        writer::Writer,
     },
     webview::Environment,
     zoom::Zooms,
@@ -177,16 +178,27 @@ fn bindings() -> Vec<KeyBinding> {
 
 fn load_filter_lists(shield: Arc<Shield>, folder: PathBuf, cx: &mut App) {
     cx.background_spawn(async move {
-        let snapshots = [snapshot::cached, snapshot::refreshed]
-            .into_iter()
-            .filter_map(|snapshot| snapshot(&folder));
-        for filters in snapshots {
-            if let Err(error) = shield.load(&filters) {
-                eprintln!("magpie: could not load the ad filters: {error}");
-            }
+        load_cached_filters(&shield, &folder);
+        if let Some(filters) = snapshot::refreshed(&folder) {
+            load_filters(&shield, &filters);
         }
     })
     .detach();
+}
+
+fn load_cached_filters(shield: &Shield, folder: &Path) {
+    let Some(filters) = snapshot::cached(folder) else {
+        return;
+    };
+    if shield.load(&filters).is_err() {
+        snapshot::discard(folder).ok();
+    }
+}
+
+fn load_filters(shield: &Shield, filters: &[u8]) {
+    if let Err(error) = shield.load(filters) {
+        eprintln!("magpie: could not load the ad filters: {error}");
+    }
 }
 
 fn keyring(config_folder: &Path, cx: &mut App) -> Entity<Keyring> {
@@ -210,6 +222,16 @@ fn shield(store: &Store) -> Shield {
         Err(error) => eprintln!("magpie: could not read paused sites: {error}"),
     }
     shield
+}
+
+fn flush_on_quit(writer: Writer, cx: &mut App) {
+    cx.on_app_quit(move |_| {
+        if let Err(error) = writer.flush() {
+            eprintln!("magpie: could not save on exit: {error}");
+        }
+        async {}
+    })
+    .detach();
 }
 
 fn watch_for_crashes(folder: &Path, cx: &mut App) -> Exit {
@@ -249,6 +271,7 @@ pub fn open(addresses: &[String], instance: Option<Instance>, cx: &mut App) {
     let shield = Arc::new(shield(&store));
     load_filter_lists(Arc::clone(&shield), store.folder().join(FILTERS_FOLDER), cx);
     let config_folder = config::default_folder().unwrap_or_else(|| store.folder().to_owned());
+    flush_on_quit(store.writer().clone(), cx);
     let previous_exit = watch_for_crashes(&config_folder, cx);
     let settings = Config::load(&config_folder).settings;
     let keyring = keyring(&config_folder, cx);
@@ -262,7 +285,10 @@ pub fn open(addresses: &[String], instance: Option<Instance>, cx: &mut App) {
             settings.general.language,
         ),
         shield,
-        zooms: Rc::new(RefCell::new(Zooms::open(store.folder()))),
+        zooms: Rc::new(RefCell::new(Zooms::open(
+            store.folder(),
+            store.writer().clone(),
+        ))),
         permissions: Rc::new(RefCell::new(Permissions::open(&config_folder))),
         keyring,
         updater,

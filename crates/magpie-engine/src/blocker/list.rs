@@ -9,7 +9,9 @@ use ureq::Agent;
 
 use crate::file;
 
-const SUBSCRIPTIONS: [(&str, &str); 8] = [
+pub(super) type Source = (&'static str, &'static str);
+
+pub(super) const SUBSCRIPTIONS: [Source; 8] = [
     ("easylist.txt", "https://easylist.to/easylist/easylist.txt"),
     (
         "easyprivacy.txt",
@@ -46,15 +48,39 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const MARKUP_START: char = '<';
 
+pub(super) struct Subscriptions {
+    pub lists: Vec<String>,
+    pub complete: bool,
+}
+
+enum Fetched {
+    Current(String),
+    Stale(String),
+    Missing,
+}
+
+impl Fetched {
+    fn current(&self) -> bool {
+        matches!(self, Fetched::Current(_))
+    }
+
+    fn list(self) -> Option<String> {
+        match self {
+            Fetched::Current(list) | Fetched::Stale(list) => Some(list),
+            Fetched::Missing => None,
+        }
+    }
+}
+
 pub fn filter_list(text: &str) -> bool {
     let start = text.trim_start_matches('\u{feff}').trim_start();
     !start.is_empty() && !start.starts_with(MARKUP_START)
 }
 
-pub(super) fn subscriptions(folder: &Path) -> Vec<String> {
+pub(super) fn subscriptions(folder: &Path, sources: &[Source]) -> Subscriptions {
     let agent = agent();
-    thread::scope(|scope| {
-        let loading: Vec<_> = SUBSCRIPTIONS
+    let fetched: Vec<Fetched> = thread::scope(|scope| {
+        let loading: Vec<_> = sources
             .iter()
             .map(|(file, address)| {
                 let path = folder.join(file);
@@ -64,9 +90,13 @@ pub(super) fn subscriptions(folder: &Path) -> Vec<String> {
             .collect();
         loading
             .into_iter()
-            .filter_map(|load| load.join().ok().flatten())
+            .map(|load| load.join().unwrap_or(Fetched::Missing))
             .collect()
-    })
+    });
+    Subscriptions {
+        complete: fetched.iter().all(Fetched::current),
+        lists: fetched.into_iter().filter_map(Fetched::list).collect(),
+    }
 }
 
 fn agent() -> Agent {
@@ -77,16 +107,26 @@ fn agent() -> Agent {
         .new_agent()
 }
 
-fn subscription(agent: &Agent, path: &Path, address: &str) -> Option<String> {
+fn subscription(agent: &Agent, path: &Path, address: &str) -> Fetched {
     let cached = fs::read_to_string(path)
         .ok()
         .filter(|list| filter_list(list));
-    if cached.is_some() && fresh(path) {
-        return cached;
+    match cached {
+        Some(list) if fresh(path) => Fetched::Current(list),
+        cached => refetched(downloaded(agent, path, address), cached),
     }
-    download(agent, address)
-        .inspect(|list| save(path, list))
-        .or(cached)
+}
+
+fn downloaded(agent: &Agent, path: &Path, address: &str) -> Option<String> {
+    download(agent, address).inspect(|list| save(path, list))
+}
+
+fn refetched(downloaded: Option<String>, cached: Option<String>) -> Fetched {
+    match (downloaded, cached) {
+        (Some(list), _) => Fetched::Current(list),
+        (None, Some(list)) => Fetched::Stale(list),
+        (None, None) => Fetched::Missing,
+    }
 }
 
 pub(super) fn fresh(path: &Path) -> bool {

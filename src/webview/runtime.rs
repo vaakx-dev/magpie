@@ -396,7 +396,7 @@ impl Runtime {
         let page = native(self.parent, self.environment.clone(), partition);
         let settings = Rc::clone(&self.settings);
         async move {
-            let profile = Profile::new(page.await?.native)?;
+            let profile = Profile::anchored(page.await?.native)?;
             report(profile.apply(&settings.borrow()));
             Ok(Rc::new(profile))
         }
@@ -511,10 +511,7 @@ impl Runtime {
     }
 
     fn set_site_zoom(&self, site: &str, zoom: Zoom) {
-        let saved = self.zooms.borrow_mut().set(site, zoom, self.default_zoom());
-        if let Err(error) = saved {
-            eprintln!("magpie: could not save the zoom levels: {error}");
-        }
+        self.zooms.borrow_mut().set(site, zoom, self.default_zoom());
     }
 
     pub fn reset_zoom(&self, site: &str) {
@@ -566,13 +563,24 @@ impl Runtime {
         }
     }
 
+    fn adopt_profile(&self, partition: Partition, created: &Created) -> Result<()> {
+        let mut profiles = self.profiles.borrow_mut();
+        let anchors = profiles.of(created.generation);
+        if anchors.contains_key(&partition) {
+            return Ok(());
+        }
+        let profile = Profile::of(&created.native.webview)?;
+        profile.apply(&self.settings.borrow())?;
+        let ready = future::ready(Ok(Rc::new(profile))).boxed_local().shared();
+        anchors.insert(partition, ready);
+        Ok(())
+    }
+
     pub(super) async fn native(&self, profile: &ProfileId) -> Result<Created> {
         let partition = self.partition(profile);
-        let anchor = self.profile(&partition);
-        let page = native(self.parent, self.environment.clone(), partition);
-        let (created, profile) = futures::join!(page, anchor);
-        report(profile.map(drop));
-        created
+        let created = native(self.parent, self.environment.clone(), partition.clone()).await?;
+        report(self.adopt_profile(partition, &created));
+        Ok(created)
     }
 
     pub(super) fn focus_shell(&self) {

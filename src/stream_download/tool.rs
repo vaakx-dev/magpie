@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Mutex, PoisonError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +38,7 @@ const WINDOWS_TAR: &str = r"System32\tar.exe";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const CHUNK_BYTES: usize = 64 * 1024;
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 static FETCHING: Mutex<()> = Mutex::new(());
 
@@ -67,14 +68,19 @@ fn save(
     let mut file = fs::File::create(destination)?;
     let mut buffer = vec![0; CHUNK_BYTES];
     let mut received_bytes = 0;
+    let mut reported = Instant::now();
     loop {
         let read = reader.read(&mut buffer)?;
         if read == 0 {
+            on_fetch(received_bytes, total_bytes);
             return file.sync_all();
         }
         file.write_all(&buffer[..read])?;
         received_bytes += read as u64;
-        on_fetch(received_bytes, total_bytes);
+        if reported.elapsed() >= PROGRESS_INTERVAL {
+            reported = Instant::now();
+            on_fetch(received_bytes, total_bytes);
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 use std::{fs, path::PathBuf};
 
+use magpie::storage::writer::Writer;
 use magpie::{
     reader::{self, Font, TextSize},
     zoom::Zoom,
@@ -86,7 +87,9 @@ fn settings_survive_a_save_and_load() {
     let folder = tempfile::tempdir().unwrap();
     let mut config = Config::load(folder.path());
     config.settings = custom_settings();
-    config.save().unwrap();
+    let writer = Writer::spawn().unwrap();
+    config.save(&writer);
+    writer.flush().unwrap();
 
     assert_eq!(Config::load(folder.path()).settings, custom_settings());
 }
@@ -162,7 +165,9 @@ fn layout_conf_carries_over_and_later_saves_win() {
     let mut config = Config::load(folder.path());
     let migrated = config.settings.clone();
     config.settings.theme = Theme::Light;
-    config.save().unwrap();
+    let writer = Writer::spawn().unwrap();
+    config.save(&writer);
+    writer.flush().unwrap();
     let reloaded = Config::load(folder.path()).settings;
 
     assert_eq!(migrated.layout.top_bar, Switch::On);

@@ -1,13 +1,13 @@
 use std::{
     borrow::Cow,
     collections::BTreeMap,
-    fmt, io,
+    fmt,
     path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::Choosable;
+use crate::{config::Choosable, storage::writer::Writer};
 use magpie_engine::file;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -22,8 +22,14 @@ pub enum Step {
 }
 
 #[derive(Clone)]
+struct Disk {
+    path: PathBuf,
+    writer: Writer,
+}
+
+#[derive(Clone)]
 pub struct Zooms {
-    path: Option<PathBuf>,
+    disk: Option<Disk>,
     sites: BTreeMap<String, Zoom>,
 }
 
@@ -86,21 +92,21 @@ impl fmt::Display for Zoom {
 }
 
 impl Zooms {
-    pub fn open(folder: &Path) -> Self {
+    pub fn open(folder: &Path, writer: Writer) -> Self {
         let path = folder.join(FILE);
         let sites = file::load(&path).unwrap_or_else(|error| {
             eprintln!("magpie: could not read the zoom levels: {error}");
             BTreeMap::new()
         });
         Self {
-            path: Some(path),
+            disk: Some(Disk { path, writer }),
             sites,
         }
     }
 
     pub fn in_memory(&self) -> Self {
         Self {
-            path: None,
+            disk: None,
             ..self.clone()
         }
     }
@@ -113,14 +119,22 @@ impl Zooms {
         self.sites.get(site).copied().unwrap_or(default)
     }
 
-    pub fn set(&mut self, site: &str, zoom: Zoom, default: Zoom) -> io::Result<()> {
+    pub fn set(&mut self, site: &str, zoom: Zoom, default: Zoom) {
         let changed = match zoom == default {
             true => self.sites.remove(site).is_some(),
             false => self.sites.insert(site.to_owned(), zoom) != Some(zoom),
         };
-        match (&self.path, changed) {
-            (Some(path), true) => file::save(path, &self.sites),
-            _ => Ok(()),
+        if changed {
+            self.save();
         }
+    }
+
+    fn save(&self) {
+        let Some(disk) = &self.disk else {
+            return;
+        };
+        let sites = self.sites.clone();
+        disk.writer
+            .save(disk.path.clone(), move |path| file::save(path, &sites));
     }
 }

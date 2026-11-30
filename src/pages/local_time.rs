@@ -1,4 +1,8 @@
-use std::ffi::c_void;
+use std::{
+    ffi::c_void,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 use windows::{
     Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW},
@@ -6,6 +10,11 @@ use windows::{
 };
 
 use crate::storage::clock::Epoch;
+
+struct Offset {
+    secs: i64,
+    read_at: Instant,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LocalTime {
@@ -18,6 +27,9 @@ const ACTIVE_BIAS: PCWSTR = w!("ActiveTimeBias");
 const DWORD_BYTES: u32 = 4;
 const SECS_PER_MINUTE: i64 = 60;
 const SECS_PER_DAY: i64 = 24 * 60 * 60;
+const OFFSET_FRESH_FOR: Duration = Duration::from_secs(10 * 60);
+
+static OFFSET: Mutex<Option<Offset>> = Mutex::new(None);
 
 fn bias_minutes() -> i64 {
     let mut bias = 0u32;
@@ -39,11 +51,26 @@ fn bias_minutes() -> i64 {
     }
 }
 
+fn utc_offset_secs() -> i64 {
+    let mut cached = OFFSET.lock().expect("time zone lock poisoned");
+    match &*cached {
+        Some(offset) if offset.read_at.elapsed() < OFFSET_FRESH_FOR => offset.secs,
+        _ => {
+            let secs = -bias_minutes() * SECS_PER_MINUTE;
+            *cached = Some(Offset {
+                secs,
+                read_at: Instant::now(),
+            });
+            secs
+        }
+    }
+}
+
 impl LocalTime {
     pub fn current() -> Self {
         Self {
             now: Epoch::now(),
-            utc_offset_secs: -bias_minutes() * SECS_PER_MINUTE,
+            utc_offset_secs: utc_offset_secs(),
         }
     }
 

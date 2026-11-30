@@ -165,3 +165,23 @@ pub fn search(query: &str, sources: &Sources) -> Vec<SearchResult> {
     results.truncate(MAX_RESULTS);
     results
 }
+
+#[derive(Default)]
+pub struct Memo {
+    text: Option<String>,
+    results: Vec<SearchResult>,
+}
+
+impl Memo {
+    pub fn results(
+        &mut self,
+        text: &str,
+        search: impl FnOnce(&str) -> Vec<SearchResult>,
+    ) -> &[SearchResult] {
+        if self.text.as_deref() != Some(text) {
+            self.results = search(text);
+            self.text = Some(text.to_owned());
+        }
+        &self.results
+    }
+}

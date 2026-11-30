@@ -1,6 +1,7 @@
 use std::fs;
 
 use magpie::config::{Config, Switch, Theme};
+use magpie::storage::writer::Writer;
 
 #[test]
 fn a_fresh_profile_onboards_until_it_finishes() {
@@ -9,12 +10,16 @@ fn a_fresh_profile_onboards_until_it_finishes() {
     assert_eq!(config.settings.onboarding_done, Switch::Off);
 
     config.settings.theme = Theme::Dark;
-    config.save().unwrap();
+    let writer = Writer::spawn().unwrap();
+    config.save(&writer);
+    writer.flush().unwrap();
     let mut config = Config::load(folder.path());
     assert_eq!(config.settings.onboarding_done, Switch::Off);
 
     config.settings.onboarding_done = Switch::On;
-    config.save().unwrap();
+    let writer = Writer::spawn().unwrap();
+    config.save(&writer);
+    writer.flush().unwrap();
     assert_eq!(
         Config::load(folder.path()).settings.onboarding_done,
         Switch::On

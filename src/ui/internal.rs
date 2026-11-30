@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{path::Path, sync::RwLock, time::Duration};
 
 use gpui::{App, AsyncApp, Context, Entity, PathPromptOptions, WeakEntity, prelude::*};
 use url::Url;
@@ -13,6 +13,7 @@ use super::{
 };
 use crate::{
     address::destination,
+    config::Scheme,
     import::{Imported, detect},
     internal::{
         Message, Page,
@@ -22,12 +23,14 @@ use crate::{
     pages::{self, LocalTime, PageAction, bookmarks_payload, history_payload, newtab_payload},
     storage::{
         clock::Epoch,
+        history::History,
         session::{Space, TabId},
     },
     webview::{WebView, default_downloads},
 };
 
 const MISSING_PROFILE: &str = "That browser profile is no longer there";
+const HISTORY_REFRESH_DELAY: Duration = Duration::from_millis(300);
 
 fn shows(page: Page, address: &str) -> bool {
     Url::parse(address).ok().as_ref().and_then(Page::of) == Some(page)
@@ -62,9 +65,12 @@ pub(super) fn reply(view: &WeakEntity<WebView>, reply: &Reply, cx: &mut AsyncApp
 }
 
 pub(super) fn history_changed(cx: &mut App) {
-    window::each_browser(cx, |browser, cx| {
-        browser.refresh_pages(&[Page::History], cx)
-    });
+    window::each_browser(cx, Browser::refresh_history);
+}
+
+fn history_state(history: &RwLock<History>, scheme: Scheme) -> String {
+    let snapshot = history.read().expect("history lock poisoned").clone();
+    pages::update(scheme, history_payload(&snapshot, LocalTime::current()))
 }
 
 pub(super) fn updates_changed(cx: &mut App) {
@@ -137,10 +143,7 @@ impl Browser {
         let scheme = self.scheme();
         match page {
             Page::Settings => self.settings_state(cx).json(),
-            Page::History => {
-                let history = history_payload(&self.store.history(), LocalTime::current());
-                pages::update(scheme, history)
-            }
+            Page::History => history_state(&self.store.shared_history(), scheme),
             Page::Bookmarks => pages::update(scheme, bookmarks_payload(&self.store.session)),
             Page::Downloads => pages::update(scheme, self.downloads.read(cx).payload()),
             Page::NewTab => pages::update(scheme, newtab_payload(self.current())),
@@ -158,14 +161,36 @@ impl Browser {
     }
 
     fn refresh_page(&self, page: Page, cx: &App) {
-        let views = self.views_showing(page, cx);
-        if views.is_empty() {
+        if self.views_showing(page, cx).is_empty() {
             return;
         }
-        let json = self.page_state(page, cx);
-        for view in views {
-            view.read(cx).post(&json);
+        self.post_to_pages(page, &self.page_state(page, cx), cx);
+    }
+
+    fn post_to_pages(&self, page: Page, json: &str, cx: &App) {
+        for view in self.views_showing(page, cx) {
+            view.read(cx).post(json);
         }
+    }
+
+    fn refresh_history(&mut self, cx: &mut Context<Self>) {
+        if self.history_refresh.is_some() || self.views_showing(Page::History, cx).is_empty() {
+            return;
+        }
+        let history = self.store.shared_history();
+        let scheme = self.scheme();
+        self.history_refresh = Some(cx.spawn(async move |browser, cx| {
+            cx.background_executor().timer(HISTORY_REFRESH_DELAY).await;
+            let json = cx
+                .background_spawn(async move { history_state(&history, scheme) })
+                .await;
+            browser
+                .update(cx, |browser, cx| {
+                    browser.history_refresh = None;
+                    browser.post_to_pages(Page::History, &json, cx);
+                })
+                .ok();
+        }));
     }
 
     pub(super) fn refresh_pages(&self, pages: &[Page], cx: &App) {

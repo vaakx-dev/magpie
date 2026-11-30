@@ -24,6 +24,7 @@ use crate::{
     darkmode::{self, Mode},
     locale::Locale,
     reader,
+    storage::writer::Writer,
     zoom::Zoom,
 };
 use magpie_engine::{
@@ -343,6 +344,16 @@ fn remove_legacy(folder: &Path) -> io::Result<()> {
     }
 }
 
+fn write(folder: &Path, settings: &Settings) -> io::Result<()> {
+    fs::create_dir_all(folder)?;
+    file::replace(&folder.join(FILE), settings.text().as_bytes())?;
+    file::replace(
+        &folder.join(SPONSORBLOCK_FILE),
+        settings.sponsorblock.text().as_bytes(),
+    )?;
+    remove_legacy(folder)
+}
+
 impl Config {
     pub fn load(folder: &Path) -> Self {
         let read = |name: &&str| fs::read_to_string(folder.join(name)).ok();
@@ -360,13 +371,9 @@ impl Config {
         }
     }
 
-    pub fn save(&self) -> io::Result<()> {
-        fs::create_dir_all(&self.folder)?;
-        file::replace(&self.folder.join(FILE), self.settings.text().as_bytes())?;
-        file::replace(
-            &self.folder.join(SPONSORBLOCK_FILE),
-            self.settings.sponsorblock.text().as_bytes(),
-        )?;
-        remove_legacy(&self.folder)
+    pub fn save(&self, writer: &Writer) {
+        let folder = self.folder.clone();
+        let settings = self.settings.clone();
+        writer.save(self.folder.join(FILE), move |_| write(&folder, &settings));
     }
 }

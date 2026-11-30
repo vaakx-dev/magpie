@@ -54,17 +54,40 @@ impl Thumbnails {
             .is_some_and(|taken| taken.elapsed() < FRESH_FOR)
     }
 
-    pub fn load(&mut self, page: &str) {
+    pub fn load(&self, page: &str, cx: &mut Context<Browser>) {
         if self.shots.contains_key(page) {
             return;
         }
-        if let Some(jpeg) = self.cache.read(page) {
-            let shot = Shot {
-                image: image(jpeg),
-                taken: None,
+        let cache = self.cache.clone();
+        let page = page.to_owned();
+        cx.spawn(async move |browser, cx| {
+            let (page, jpeg) = cx
+                .background_executor()
+                .spawn(async move {
+                    let jpeg = cache.read(&page);
+                    (page, jpeg)
+                })
+                .await;
+            let Some(jpeg) = jpeg else {
+                return;
             };
-            self.shots.insert(page.to_owned(), shot);
+            browser
+                .update(cx, |browser, cx| browser.thumbnails.loaded(page, jpeg, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn loaded(&mut self, page: String, jpeg: Vec<u8>, cx: &mut Context<Browser>) {
+        if self.shots.contains_key(&page) {
+            return;
         }
+        let shot = Shot {
+            image: image(jpeg),
+            taken: None,
+        };
+        self.shots.insert(page, shot);
+        cx.notify();
     }
 
     pub fn keep(&mut self, page: &str, jpeg: Vec<u8>, cx: &App) {

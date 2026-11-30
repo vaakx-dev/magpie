@@ -1,5 +1,9 @@
 use std::{
-    borrow::Borrow, os::windows::process::CommandExt, path::Path, process::Command, time::Instant,
+    borrow::Borrow,
+    os::windows::process::CommandExt,
+    path::Path,
+    process::Command,
+    time::{Duration, Instant},
 };
 
 use futures::{
@@ -52,6 +56,7 @@ pub struct Downloads {
 }
 
 const PROGRESS_HEIGHT_PX: f32 = 4.0;
+const REFRESH_INTERVAL: Duration = Duration::from_millis(150);
 
 fn launch(command: &mut Command) {
     if let Err(error) = command.spawn() {
@@ -101,6 +106,8 @@ impl Downloads {
         let (changes, mut received) = unbounded();
         let pump = cx.spawn(async move |downloads, cx| {
             while received.next().await.is_some() {
+                cx.background_executor().timer(REFRESH_INTERVAL).await;
+                while received.try_recv().is_ok() {}
                 if downloads.update(cx, Self::refresh).is_err() {
                     return;
                 }

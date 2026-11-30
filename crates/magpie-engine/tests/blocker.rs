@@ -379,3 +379,28 @@ fn captcha_providers_are_never_blocked_or_hidden_even_by_aggressive_filter_lists
         Resource::Script,
     ));
 }
+
+#[test]
+fn loading_a_snapshot_swaps_the_engine_for_every_shield_sharing_it() {
+    let shield = Shield::default();
+    let private = shield.private();
+    let ad = url("https://ads.example/banner.js");
+    let page = url("https://site.example/");
+    assert_eq!(
+        private.decide(&ad, &page, Resource::Script, "get"),
+        Decision::Allow
+    );
+
+    let snapshot = magpie_shield::engine(["||ads.example^".to_owned()]).serialize();
+    shield.load(&snapshot).expect("deserialize snapshot");
+    assert_eq!(
+        private.decide(&ad, &page, Resource::Script, "get"),
+        Decision::Block
+    );
+
+    assert!(shield.load(b"not a snapshot").is_err());
+    assert_eq!(
+        shield.decide(&ad, &page, Resource::Script, "get"),
+        Decision::Block
+    );
+}

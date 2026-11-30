@@ -33,7 +33,8 @@ fn profiles_and_their_spaces_survive_a_reopen() {
     let mut space = Space::new(SpaceId(1), "Office", "Work");
     space.profile = work.clone();
     store.session.spaces.push(space);
-    store.save_session().unwrap();
+    store.save_session();
+    store.flush().unwrap();
 
     let reopened = Store::open(folder.path()).unwrap();
 
@@ -51,7 +52,8 @@ fn a_session_pointing_at_a_missing_profile_falls_back_to_default() {
     let mut space = Space::new(SpaceId(1), "Office", "Work");
     space.profile = Profiles::default().create("Gone").unwrap();
     store.session.spaces.push(space);
-    store.save_session().unwrap();
+    store.save_session();
+    store.flush().unwrap();
 
     let reopened = Store::open(folder.path()).unwrap();
 
