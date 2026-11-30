@@ -22,7 +22,7 @@ const CLEARED_DATA: COREWEBVIEW2_BROWSING_DATA_KINDS = COREWEBVIEW2_BROWSING_DAT
 
 pub struct Profile {
     profile: ICoreWebView2Profile,
-    _anchor: Native,
+    _anchor: Option<Native>,
 }
 
 fn color_scheme(theme: Theme) -> COREWEBVIEW2_PREFERRED_COLOR_SCHEME {
@@ -47,11 +47,19 @@ pub fn default_downloads() -> Option<PathBuf> {
 }
 
 impl Profile {
-    pub fn new(anchor: Native) -> Result<Self> {
-        let profile = unsafe { anchor.webview.cast::<ICoreWebView2_13>()?.Profile() }?;
+    pub fn of(webview: &ICoreWebView2) -> Result<Self> {
+        let profile = unsafe { webview.cast::<ICoreWebView2_13>()?.Profile() }?;
         Ok(Self {
             profile,
-            _anchor: anchor,
+            _anchor: None,
+        })
+    }
+
+    pub fn anchored(anchor: Native) -> Result<Self> {
+        let profile = Self::of(&anchor.webview)?;
+        Ok(Self {
+            _anchor: Some(anchor),
+            ..profile
         })
     }
 

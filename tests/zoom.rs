@@ -1,5 +1,6 @@
 use std::fs;
 
+use magpie::storage::writer::Writer;
 use magpie::zoom::{Step, Zoom, Zooms};
 
 const DEFAULT: Zoom = Zoom(80);
@@ -28,13 +29,15 @@ fn reset_returns_to_the_default_zoom() {
 #[test]
 fn zoom_levels_persist_per_site_and_only_overrides_are_stored() {
     let folder = tempfile::tempdir().unwrap();
-    let mut zooms = Zooms::open(folder.path());
-    zooms.set("example.com", Zoom(150), DEFAULT).unwrap();
-    zooms.set("docs.example.com", Zoom(100), DEFAULT).unwrap();
-    zooms.set("docs.example.com", DEFAULT, DEFAULT).unwrap();
-    zooms.set("other.org", DEFAULT, DEFAULT).unwrap();
+    let writer = Writer::spawn().unwrap();
+    let mut zooms = Zooms::open(folder.path(), writer.clone());
+    zooms.set("example.com", Zoom(150), DEFAULT);
+    zooms.set("docs.example.com", Zoom(100), DEFAULT);
+    zooms.set("docs.example.com", DEFAULT, DEFAULT);
+    zooms.set("other.org", DEFAULT, DEFAULT);
 
-    let reopened = Zooms::open(folder.path());
+    writer.flush().unwrap();
+    let reopened = Zooms::open(folder.path(), writer);
     assert_eq!(reopened.of("example.com", DEFAULT), Zoom(150));
     assert_eq!(reopened.of("docs.example.com", DEFAULT), DEFAULT);
     assert_eq!(reopened.of("other.org", Zoom(110)), Zoom(110));

@@ -38,27 +38,61 @@ impl Favicons {
         }
     }
 
-    pub fn icon(&mut self, page: &str) -> Option<Arc<Image>> {
+    pub fn icon(&mut self, page: &str, cx: &mut Context<Self>) -> Option<Arc<Image>> {
         let page = Url::parse(page).ok()?;
         match Page::of(&page) {
             Some(_) => Some(magpie()),
-            None => self.site_icon(&page),
+            None => self.site_icon(&page, cx),
         }
     }
 
-    fn site_icon(&mut self, page: &Url) -> Option<Arc<Image>> {
+    fn site_icon(&mut self, page: &Url, cx: &mut Context<Self>) -> Option<Arc<Image>> {
         let site = web_site(page)?;
-        let cache = &self.cache;
-        self.sites
-            .entry(site)
-            .or_insert_with_key(|site| cache.read(site).map(image))
-            .clone()
+        if let Some(known) = self.sites.get(&site) {
+            return known.clone();
+        }
+        self.sites.insert(site.clone(), None);
+        self.read(site, cx);
+        None
     }
 
-    fn save(&self, site: &str, png: &[u8]) {
-        if let Err(error) = self.cache.write(site, png) {
-            eprintln!("magpie: could not cache the favicon of {site}: {error}");
+    fn read(&self, site: String, cx: &mut Context<Self>) {
+        let cache = self.cache.clone();
+        cx.spawn(async move |favicons, cx| {
+            let (site, png) = cx
+                .background_executor()
+                .spawn(async move {
+                    let png = cache.read(&site);
+                    (site, png)
+                })
+                .await;
+            let Some(png) = png else {
+                return;
+            };
+            favicons
+                .update(cx, |favicons, cx| favicons.loaded(site, png, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn loaded(&mut self, site: String, png: Vec<u8>, cx: &mut Context<Self>) {
+        let unknown = self.sites.get(&site).is_some_and(Option::is_none);
+        if unknown {
+            self.sites.insert(site, Some(image(png)));
+            cx.notify();
         }
+    }
+
+    fn save(&self, site: &str, png: &[u8], cx: &App) {
+        let cache = self.cache.clone();
+        let (site, png) = (site.to_owned(), png.to_vec());
+        cx.background_spawn(async move {
+            if let Err(error) = cache.write(&site, &png) {
+                eprintln!("magpie: could not cache the favicon of {site}: {error}");
+            }
+        })
+        .detach();
     }
 
     pub fn store(&mut self, page: &Url, png: Vec<u8>, cx: &mut Context<Self>) {
@@ -74,7 +108,7 @@ impl Favicons {
         if known {
             return;
         }
-        self.save(&site, fresh.bytes());
+        self.save(&site, fresh.bytes(), cx);
         self.sites.insert(site, Some(fresh));
         cx.notify();
     }
@@ -97,6 +131,6 @@ pub fn site_icon(
     fallback: impl Into<Hsla>,
     cx: &mut App,
 ) -> AnyElement {
-    let image = favicons.update(cx, |favicons, _| favicons.icon(page));
+    let image = favicons.update(cx, |favicons, cx| favicons.icon(page, cx));
     favicon(image, fallback.into())
 }

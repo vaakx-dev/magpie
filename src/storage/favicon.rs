@@ -4,6 +4,7 @@ use crate::role::Role;
 
 const EXTENSION: &str = ".png";
 
+#[derive(Clone)]
 pub struct Cache {
     folder: PathBuf,
     role: Role,

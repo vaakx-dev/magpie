@@ -177,7 +177,7 @@ impl Browser {
             return;
         };
         if self.current_mut().arrange(dragged.payload, hint.spot) {
-            self.save_session(cx);
+            self.bookmarks_changed(cx);
         }
         cx.notify();
     }
@@ -215,7 +215,7 @@ impl Browser {
             .current_mut()
             .move_favorite(dragged.payload, hint.slot())
         {
-            self.save_session(cx);
+            self.bookmarks_changed(cx);
         }
         cx.notify();
     }

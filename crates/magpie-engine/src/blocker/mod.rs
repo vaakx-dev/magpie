@@ -134,6 +134,10 @@ impl Shield {
         })
     }
 
+    fn engine_mut(&self) -> RwLockWriteGuard<'_, Engine> {
+        self.engine.write().expect("shield lock poisoned")
+    }
+
     fn paused_mut(&self) -> RwLockWriteGuard<'_, BTreeSet<String>> {
         self.paused.write().expect("shield lock poisoned")
     }
@@ -142,7 +146,8 @@ impl Shield {
         let mut fresh = Engine::default();
         magpie_shield::attach_resources(&mut fresh);
         fresh.deserialize(snapshot)?;
-        *self.engine.write().expect("shield lock poisoned") = fresh;
+        let replaced = std::mem::replace(&mut *self.engine_mut(), fresh);
+        drop(replaced);
         Ok(())
     }
 

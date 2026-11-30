@@ -28,6 +28,7 @@ use history::History;
 use magpie_engine::file;
 use profile::Profiles;
 use search::{OpenTab, SearchResult, Sources};
+use serde::Serialize;
 use session::{Session, TabId};
 use writer::Writer;
 
@@ -46,7 +47,7 @@ pub struct Store {
     role: Role,
     pub session: Session,
     history: Arc<RwLock<History>>,
-    history_file: Rc<Writer>,
+    writer: Writer,
     profiles: Rc<RefCell<Profiles>>,
     pub archive: Archive,
 }
@@ -66,14 +67,13 @@ impl Store {
             &folder.join(SESSION_BACKUP_FILE),
         )?;
         session.keep_profiles(&profiles);
-        let history_path = folder.join(HISTORY_FILE);
-        let history = Arc::new(RwLock::new(file::load(&history_path)?));
+        let history = file::load(&folder.join(HISTORY_FILE))?;
         Ok(Self {
             folder: folder.to_owned(),
             role: Role::Primary,
             session,
-            history_file: Rc::new(Writer::spawn(history_path, Arc::clone(&history))?),
-            history,
+            writer: Writer::spawn()?,
+            history: Arc::new(RwLock::new(history)),
             profiles: Rc::new(RefCell::new(profiles)),
             archive: file::load(&folder.join(ARCHIVE_FILE))?,
         })
@@ -85,7 +85,7 @@ impl Store {
             role,
             session: Session::default(),
             history: Arc::clone(&self.history),
-            history_file: Rc::clone(&self.history_file),
+            writer: self.writer.clone(),
             profiles: Rc::clone(&self.profiles),
             archive: Archive::default(),
         }
@@ -111,8 +111,16 @@ impl Store {
         &self.folder
     }
 
+    pub fn writer(&self) -> &Writer {
+        &self.writer
+    }
+
     pub fn history(&self) -> RwLockReadGuard<'_, History> {
         self.history.read().expect("history lock poisoned")
+    }
+
+    pub fn shared_history(&self) -> Arc<RwLock<History>> {
+        Arc::clone(&self.history)
     }
 
     pub fn history_mut(&self) -> RwLockWriteGuard<'_, History> {
@@ -144,17 +152,17 @@ impl Store {
             return;
         }
         self.history_mut().record(url, title, now);
-        self.history_file.save();
+        self.save_history();
     }
 
     pub fn forget_visit(&self, url: &str) {
         self.history_mut().forget(url);
-        self.history_file.save();
+        self.save_history();
     }
 
     pub fn clear_history(&self) {
         self.history_mut().clear();
-        self.history_file.save();
+        self.save_history();
     }
 
     pub fn clear_browsing_data(&self) -> io::Result<()> {
@@ -162,28 +170,41 @@ impl Store {
         self.thumbnails().clear()
     }
 
-    pub fn save_session(&self) -> io::Result<()> {
-        if !self.role.keeps_session() {
-            return Ok(());
-        }
-        file::save(&self.folder.join(SESSION_FILE), &self.session)
+    fn save_json<T: Serialize + Send + 'static>(&self, name: &str, value: T) {
+        self.writer
+            .save(self.folder.join(name), move |path| file::save(path, &value));
     }
 
-    pub fn save_history(&self) -> io::Result<()> {
-        self.history_file.save_now()
+    pub fn save_session(&self) {
+        if self.role.keeps_session() {
+            self.save_json(SESSION_FILE, self.session.clone());
+        }
     }
 
-    pub fn save_archive(&self) -> io::Result<()> {
-        if !self.role.keeps_session() {
-            return Ok(());
+    fn save_history(&self) {
+        let history = Arc::clone(&self.history);
+        self.writer
+            .save(self.folder.join(HISTORY_FILE), move |path| {
+                let snapshot = history.read().expect("history lock poisoned").clone();
+                file::save(path, &snapshot)
+            });
+    }
+
+    pub fn save_archive(&self) {
+        if self.role.keeps_session() {
+            self.save_json(ARCHIVE_FILE, self.archive.clone());
         }
-        file::save(&self.folder.join(ARCHIVE_FILE), &self.archive)
+    }
+
+    pub fn flush(&self) -> io::Result<()> {
+        self.writer.flush()
     }
 
     pub fn save(&self) -> io::Result<()> {
-        self.save_session()?;
-        self.save_history()?;
-        self.save_archive()
+        self.save_session();
+        self.save_history();
+        self.save_archive();
+        self.flush()
     }
 
     pub fn paused_sites(&self) -> io::Result<BTreeSet<String>> {

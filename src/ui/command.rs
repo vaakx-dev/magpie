@@ -21,7 +21,7 @@ use crate::{
     download::{Download, State},
     locale::{Locale, Text},
     storage::{
-        search::{SearchResult, Source},
+        search::{Memo, SearchResult, Source},
         session::TabId,
     },
 };
@@ -122,6 +122,7 @@ pub struct CommandBar {
     options: Options,
     sources: Sources,
     selected: usize,
+    remembered: Memo,
     _subscriptions: [Subscription; 3],
 }
 
@@ -290,6 +291,7 @@ impl CommandBar {
             options,
             sources,
             selected: 0,
+            remembered: Memo::default(),
             _subscriptions: [changes, favicon_updates, download_updates],
         }
     }
@@ -303,7 +305,7 @@ impl CommandBar {
         shelf.into_iter().map(download_item).collect()
     }
 
-    fn everything(&self, text: &str, target: Target, cx: &App) -> Vec<Item> {
+    fn everything(&mut self, text: &str, target: Target, cx: &App) -> Vec<Item> {
         let query = text.to_lowercase();
         let searching = !text.is_empty();
         let locale = self.options.locale;
@@ -312,7 +314,11 @@ impl CommandBar {
             Some(Destination::Address(url)) => Some(url.as_str()),
             _ => None,
         };
-        let results = (self.sources.lookup)(text, cx);
+        let lookup = &self.sources.lookup;
+        let results = self
+            .remembered
+            .results(text, |text| lookup(text, cx))
+            .to_vec();
         let known = results.iter().map(|result| result.url.as_str());
         let sites = suggestions(text, known.chain(address));
         let addressed = address.is_some();
@@ -335,7 +341,7 @@ impl CommandBar {
             .collect()
     }
 
-    fn items(&self, cx: &App) -> Vec<Item> {
+    fn items(&mut self, cx: &App) -> Vec<Item> {
         let text = self.field.read(cx).text().trim().to_owned();
         let mut items = match self.options.mode {
             Mode::Everything(target) => self.everything(&text, target, cx),

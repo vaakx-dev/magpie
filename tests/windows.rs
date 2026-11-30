@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use magpie::storage::Store;
 use magpie::storage::clock::Epoch;
 use magpie::storage::session::{Pane, Space, SpaceId, Tab, TabId};
+use magpie::storage::writer::Writer;
 use magpie::zoom::{Zoom, Zooms};
 use magpie_engine::blocker::Shield;
 
@@ -27,7 +28,8 @@ fn only_the_primary_window_saves_its_session() {
         .session
         .spaces
         .push(space(1, "Work", "https://work.example.com/"));
-    primary.save_session().unwrap();
+    primary.save_session();
+    primary.flush().unwrap();
     let mut secondary = primary.new_window();
     let mut private = primary.new_private_window();
 
@@ -69,7 +71,7 @@ fn private_windows_record_no_history_while_other_windows_share_it() {
             .visit("https://news.example.com/")
             .is_some()
     );
-    primary.save_history().unwrap();
+    primary.flush().unwrap();
     let reopened = Store::open(folder.path()).unwrap();
     let urls: Vec<String> = reopened
         .history()
@@ -117,21 +119,17 @@ fn private_windows_keep_shield_pauses_in_memory() {
 #[test]
 fn private_windows_zoom_from_saved_levels_without_saving_their_own() {
     let folder = tempfile::tempdir().unwrap();
-    let mut zooms = Zooms::open(folder.path());
-    zooms
-        .set("news.example.com", Zoom(125), Zoom::default())
-        .unwrap();
+    let writer = Writer::spawn().unwrap();
+    let mut zooms = Zooms::open(folder.path(), writer.clone());
+    zooms.set("news.example.com", Zoom(125), Zoom::default());
     let mut private = zooms.in_memory();
 
-    private
-        .set("secret.example.com", Zoom(150), Zoom::default())
-        .unwrap();
-    private
-        .set("news.example.com", Zoom::default(), Zoom::default())
-        .unwrap();
+    private.set("secret.example.com", Zoom(150), Zoom::default());
+    private.set("news.example.com", Zoom::default(), Zoom::default());
 
     assert_eq!(private.of("secret.example.com", Zoom::default()), Zoom(150));
-    let reopened = Zooms::open(folder.path());
+    writer.flush().unwrap();
+    let reopened = Zooms::open(folder.path(), writer);
     assert_eq!(reopened.of("news.example.com", Zoom::default()), Zoom(125));
     assert_eq!(
         reopened.of("secret.example.com", Zoom::default()),

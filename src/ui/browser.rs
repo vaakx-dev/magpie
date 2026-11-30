@@ -126,6 +126,7 @@ pub struct Browser {
     pub(super) onboarding: Option<Tour>,
     pub(super) focus: FocusHandle,
     pub(super) leaving: Option<Task<()>>,
+    pub(super) history_refresh: Option<Task<()>>,
     _sweeper: Task<()>,
     _rester: Task<()>,
     _favicon_updates: Subscription,
@@ -211,6 +212,7 @@ impl Browser {
             onboarding: None,
             focus: cx.focus_handle(),
             leaving: None,
+            history_refresh: None,
             _sweeper: every(SWEEP_INTERVAL, Browser::sweep, cx),
             _rester: every(REST_INTERVAL, Browser::rest, cx),
             _favicon_updates: favicon_updates,
@@ -519,9 +521,7 @@ impl Browser {
     ) {
         change(&mut self.config.settings);
         self.reveal = None;
-        if let Err(error) = self.config.save() {
-            eprintln!("magpie: could not save the settings: {error}");
-        }
+        self.config.save(self.store.writer());
         self.apply_settings(cx);
         window::share_settings(self.settings(), cx);
     }

@@ -9,9 +9,10 @@ use windows::{
 
 use super::{
     runtime::Runtime,
+    scheme,
     signal::{CurrentPage, address, text},
 };
-use crate::{config::Privacy, locale::Locale};
+use crate::{config::Privacy, internal, locale::Locale};
 use magpie_engine::{
     blocker::{Decision, DecodedDataUri, Resource, captcha, decode_data_uri},
     tracking::trimmed_referrer,
@@ -150,13 +151,14 @@ impl Filter {
         {
             return Ok(Some(Action::BlockResource));
         }
-        let Some(page) = self.page.borrow().clone() else {
+        let page = self.page.borrow();
+        let Some(page) = page.as_ref() else {
             return Ok(None);
         };
         let decision =
             self.runtime
                 .shield()
-                .decide(url, &page, resource(context, url, &page), method);
+                .decide(url, page, resource(context, url, page), method);
         Ok(match decision {
             Decision::Allow => None,
             Decision::Block => Some(Action::BlockResource),
@@ -199,26 +201,38 @@ impl Filter {
         unsafe { args.SetResponse(&response) }
     }
 
-    fn check(&self, args: &ICoreWebView2WebResourceRequestedEventArgs) -> Result<()> {
-        let request = unsafe { args.Request() }?;
-        let headers = unsafe { request.Headers() }?;
-        let privacy = self.runtime.privacy();
+    fn dress(
+        &self,
+        headers: &ICoreWebView2HttpRequestHeaders,
+        url: &Url,
+        privacy: Privacy,
+    ) -> Result<()> {
         if privacy.do_not_track.on() {
-            send_privacy_signals(&headers)?;
+            send_privacy_signals(headers)?;
         }
         if let Some(locale) = self.runtime.language().chosen() {
-            send_language(&headers, locale)?;
+            send_language(headers, locale)?;
         }
+        if privacy.trim_referrer.on() {
+            trim_referrer(headers, url)?;
+        }
+        Ok(())
+    }
+
+    fn check(&self, args: &ICoreWebView2WebResourceRequestedEventArgs) -> Result<()> {
+        let request = unsafe { args.Request() }?;
         let Some(url) = address(|value| unsafe { request.Uri(value) })? else {
             return Ok(());
         };
-        let method = text(|value| unsafe { request.Method(value) })?;
-        if privacy.trim_referrer.on() {
-            trim_referrer(&headers, &url)?;
+        if url.scheme() == internal::SCHEME {
+            return scheme::serve(&self.environment, args, &url);
         }
+        let headers = unsafe { request.Headers() }?;
+        let method = text(|value| unsafe { request.Method(value) })?;
+        let privacy = self.runtime.privacy();
         match self.decide(args, &headers, &url, &method, privacy)? {
             Some(action) => self.apply(args, action),
-            None => Ok(()),
+            None => self.dress(&headers, &url, privacy),
         }
     }
 }

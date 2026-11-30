@@ -132,7 +132,8 @@ fn corrupted_session_falls_back_to_empty_and_keeps_the_bad_file() {
         b"{\"spaces\": [{\"id\": 1, \"na"
     );
     reopened.session.spaces.push(work_space());
-    reopened.save_session().unwrap();
+    reopened.save_session();
+    reopened.flush().unwrap();
     assert_eq!(Store::open(folder.path()).unwrap().session.spaces.len(), 1);
 }
 

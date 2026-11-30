@@ -32,7 +32,8 @@ fn a_session_broken_mid_write_comes_back_from_the_last_good_copy() {
     let folder = tempfile::tempdir().unwrap();
     let mut store = Store::open(folder.path()).unwrap();
     store.session.spaces.push(space(1, "Work"));
-    store.save_session().unwrap();
+    store.save_session();
+    store.flush().unwrap();
     let last_good = Store::open(folder.path()).unwrap().session;
     fs::write(folder.path().join("session.json"), b"{\"spaces\": [{\"id\"").unwrap();
 
@@ -47,10 +48,12 @@ fn private_windows_leave_nothing_to_recover() {
     let folder = tempfile::tempdir().unwrap();
     let mut store = Store::open(folder.path()).unwrap();
     store.session.spaces.push(space(1, "Work"));
-    store.save_session().unwrap();
+    store.save_session();
+    store.flush().unwrap();
     let mut private = store.new_private_window();
     private.session.spaces.push(space(2, "Secret"));
-    private.save_session().unwrap();
+    private.save_session();
+    private.flush().unwrap();
 
     Store::open(folder.path()).unwrap();
     fs::remove_file(folder.path().join("session.json")).unwrap();

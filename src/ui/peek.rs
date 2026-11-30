@@ -152,7 +152,7 @@ impl Browser {
         let Some(page) = self.current().tab(id).map(|tab| tab.url().to_owned()) else {
             return;
         };
-        self.thumbnails.load(&page);
+        self.thumbnails.load(&page, cx);
         if self.thumbnails.fresh(&page) {
             return;
         }

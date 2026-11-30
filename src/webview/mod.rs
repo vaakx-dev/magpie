@@ -200,6 +200,14 @@ fn visible(bounds: Bounds<Pixels>, mask: Bounds<Pixels>, scale: f32) -> RECT {
     }
 }
 
+fn replace<T: PartialEq>(slot: &mut T, value: T) -> bool {
+    if *slot == value {
+        return false;
+    }
+    *slot = value;
+    true
+}
+
 fn wire(created: &Created, runtime: &Rc<Runtime>, signals: &Signals) -> Result<()> {
     let Created {
         native,
@@ -219,7 +227,7 @@ fn wire(created: &Created, runtime: &Rc<Runtime>, signals: &Signals) -> Result<(
     fullscreen::wire(&native.webview, signals.clone())?;
     crash::wire(&native.webview, signals.clone())?;
     permission::wire(&native.webview, Rc::clone(runtime), signals.clone())?;
-    scheme::wire(&native.webview, environment.clone(), signals.clone())?;
+    scheme::wire(&native.webview, signals.clone())?;
     download::wire(&native.webview, Rc::clone(runtime), signals.clone())?;
     cosmetic::wire(&native.webview, Arc::clone(runtime.shield()))?;
     sponsorblock::wire(&native.webview, signals.clone())?;
@@ -756,10 +764,12 @@ impl WebView {
         self.present();
         self.pump = cx.spawn(async move |view, cx| {
             while let Some(signal) = receiver.next().await {
-                if view
-                    .update(cx, |view, cx| view.receive(signal, cx))
-                    .is_err()
-                {
+                let received = view.update(cx, |view, cx| {
+                    if view.receive(signal, cx) {
+                        cx.notify();
+                    }
+                });
+                if received.is_err() {
                     return;
                 }
             }
@@ -774,58 +784,108 @@ impl WebView {
         })
     }
 
-    fn receive(&mut self, signal: Signal, cx: &mut Context<Self>) {
+    fn start_loading(&mut self) {
+        self.revive();
+        self.loading = true;
+        self.track = None;
+        self.login = Login::default();
+    }
+
+    fn follow_source(&mut self, url: Url, cx: &mut Context<Self>) {
+        self.leave_origin(&url, cx);
+        self.url = Some(url);
+        self.apply_zoom();
+        self.emit_visit(Event::Updated, cx);
+    }
+
+    fn retitle(&mut self, title: String, cx: &mut Context<Self>) -> bool {
+        if !replace(&mut self.title, title) {
+            return false;
+        }
+        self.emit_visit(Event::Updated, cx);
+        true
+    }
+
+    fn finish_loading(&mut self, cx: &mut Context<Self>) {
+        self.loading = false;
+        self.capture_once_painted(cx);
+        self.emit_visit(Event::Visited, cx);
+    }
+
+    fn emit_favicon(&self, png: Vec<u8>, cx: &mut Context<Self>) {
+        if let Some(page) = self.url.clone() {
+            cx.emit(Event::Favicon { page, png });
+        }
+    }
+
+    fn receive(&mut self, signal: Signal, cx: &mut Context<Self>) -> bool {
+        match signal {
+            Signal::Matches(matches) => replace(&mut self.matches, Some(matches)),
+            Signal::History(history) => replace(&mut self.history, history),
+            Signal::Audio(audio) => replace(&mut self.audio, audio),
+            Signal::Track(track) => replace(&mut self.track, Some(track)),
+            Signal::Title(title) => self.retitle(title, cx),
+            Signal::Started => {
+                self.start_loading();
+                true
+            }
+            Signal::Source(url) => {
+                self.follow_source(url, cx);
+                true
+            }
+            Signal::Finished => {
+                self.finish_loading(cx);
+                true
+            }
+            Signal::Permission(prompt) => {
+                self.ask(prompt);
+                true
+            }
+            Signal::Login(sighting) => {
+                self.login.see(sighting);
+                true
+            }
+            Signal::Crashed(failure) => {
+                self.crash(failure, cx);
+                true
+            }
+            relayed => {
+                self.relay(relayed, cx);
+                false
+            }
+        }
+    }
+
+    fn relay(&mut self, signal: Signal, cx: &mut Context<Self>) {
         match signal {
             Signal::Rewritten(url) => self.open(url, cx),
             Signal::Prompt(prompt) => ask_where_to_save(prompt, cx),
             Signal::Download(transfer) => cx.emit(Event::Download(transfer)),
             Signal::Zoom(step) => self.step_zoom(step, cx),
             Signal::ZoomDrifted => self.apply_zoom(),
-            Signal::Matches(matches) => self.matches = Some(matches),
-            Signal::Started => {
-                self.revive();
-                self.loading = true;
-                self.track = None;
-                self.login = Login::default();
-            }
-            Signal::Source(url) => {
-                self.leave_origin(&url, cx);
-                self.url = Some(url);
-                self.apply_zoom();
-                self.emit_visit(Event::Updated, cx);
-            }
-            Signal::Title(title) => {
-                self.title = title;
-                self.emit_visit(Event::Updated, cx);
-            }
-            Signal::History(history) => self.history = history,
-            Signal::Finished => {
-                self.loading = false;
-                self.capture_once_painted(cx);
-                self.emit_visit(Event::Visited, cx);
-            }
-            Signal::Favicon(png) => {
-                if let Some(page) = self.url.clone() {
-                    cx.emit(Event::Favicon { page, png });
-                }
-            }
+            Signal::Favicon(png) => self.emit_favicon(png, cx),
             Signal::Opened(url, disposition) => cx.emit(Event::Opened(url, disposition)),
             Signal::Copied(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             Signal::DownloadVideo(url) => cx.emit(Event::DownloadVideo(url)),
-            Signal::Audio(audio) => self.audio = audio,
-            Signal::Track(track) => self.track = Some(track),
             Signal::Shortcut(keystroke) => self.runtime.press(keystroke, cx),
             Signal::Focused => cx.emit(Event::Focused),
             Signal::SponsorBlock(request) => self.answer(request, cx),
             Signal::Reader(style) => cx.emit(Event::ReaderStyle(style)),
             Signal::Fullscreen(contains) => cx.emit(Event::Fullscreen(contains)),
             Signal::Internal(message) => cx.emit(Event::Internal(message)),
-            Signal::Permission(prompt) => self.ask(prompt),
-            Signal::Login(sighting) => self.login.see(sighting),
             Signal::Submitted(submission) => cx.emit(Event::Submitted(submission)),
-            Signal::Crashed(failure) => self.crash(failure, cx),
+            Signal::Matches(_)
+            | Signal::History(_)
+            | Signal::Audio(_)
+            | Signal::Track(_)
+            | Signal::Title(_)
+            | Signal::Started
+            | Signal::Source(_)
+            | Signal::Finished
+            | Signal::Permission(_)
+            | Signal::Login(_)
+            | Signal::Crashed(_) => {}
         }
-        cx.notify();
     }
 
     pub fn origin(&self) -> Option<Origin> {

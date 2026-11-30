@@ -1,4 +1,5 @@
 use magpie::config::{Config, Settings};
+use magpie::storage::writer::Writer;
 use magpie_engine::focus::{Focus, Rule, Site};
 use url::Url;
 
@@ -130,7 +131,9 @@ fn distraction_toggles_survive_a_save_and_load() {
     config.settings.focus.allow(Rule::YouTubeShorts);
     config.settings.focus.block(Rule::InstagramReels);
     config.settings.focus.block(Rule::RedditPopular);
-    config.save().unwrap();
+    let writer = Writer::spawn().unwrap();
+    config.save(&writer);
+    writer.flush().unwrap();
 
     let loaded = Config::load(folder.path()).settings.focus;
 

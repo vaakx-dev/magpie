@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use uuid::Uuid;
 
 const TEMP_EXTENSION: &str = "tmp";
 const CORRUPT_EXTENSION: &str = "corrupt";
@@ -21,10 +22,18 @@ fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
+fn temporary(path: &Path) -> PathBuf {
+    let unique = format!("{}.{TEMP_EXTENSION}", Uuid::new_v4().simple());
+    sibling(path, &unique)
+}
+
 pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let temp = sibling(path, TEMP_EXTENSION);
-    write_synced(&temp, bytes)?;
-    fs::rename(&temp, path)
+    let temp = temporary(path);
+    let replaced = write_synced(&temp, bytes).and_then(|()| fs::rename(&temp, path));
+    if replaced.is_err() {
+        fs::remove_file(&temp).ok();
+    }
+    replaced
 }
 
 pub fn save<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {

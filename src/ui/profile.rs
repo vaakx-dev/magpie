@@ -58,7 +58,7 @@ impl Browser {
         }
         if self.store.session.assign_profile(space, profile) {
             self.rehome(cx);
-            self.save_session(cx);
+            self.save_session();
             self.refresh_pages(&[Page::Settings], cx);
         }
     }
@@ -82,7 +82,7 @@ impl Browser {
         let profiles = self.store.profiles().clone();
         if self.store.session.keep_profiles(&profiles) {
             self.rehome(cx);
-            self.save_session(cx);
+            self.save_session();
         }
         self.runtime.forget_profile(id);
     }

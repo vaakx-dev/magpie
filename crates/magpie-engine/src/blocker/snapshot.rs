@@ -1,9 +1,8 @@
-use std::{fs, path::Path};
+use std::{fs, io, path::Path};
 
-use adblock::Engine;
 use magpie_shield::{BASELINE, engine};
 
-use super::list::{fresh, save, subscriptions};
+use super::list::{SUBSCRIPTIONS, Source, fresh, save, subscriptions};
 
 const FILE: &str = "engine-v2.dat";
 
@@ -11,24 +10,61 @@ fn serialized(lists: impl IntoIterator<Item = String>) -> Vec<u8> {
     engine(lists).serialize()
 }
 
-fn readable(path: &Path) -> bool {
-    fs::read(path).is_ok_and(|snapshot| Engine::default().deserialize(&snapshot).is_ok())
-}
-
 pub fn cached(folder: &Path) -> Option<Vec<u8>> {
     fs::read(folder.join(FILE)).ok()
 }
 
+pub fn discard(folder: &Path) -> io::Result<()> {
+    fs::remove_file(folder.join(FILE))
+}
+
 pub fn refreshed(folder: &Path) -> Option<Vec<u8>> {
+    refreshed_from(folder, &SUBSCRIPTIONS)
+}
+
+fn refreshed_from(folder: &Path, sources: &[Source]) -> Option<Vec<u8>> {
     let path = folder.join(FILE);
-    if fresh(&path) && readable(&path) {
+    if fresh(&path) {
         return None;
     }
-    let lists = subscriptions(folder);
-    if lists.is_empty() {
+    let subscriptions = subscriptions(folder, sources);
+    if subscriptions.lists.is_empty() {
         return Some(serialized([BASELINE.to_owned()]));
     }
-    let snapshot = serialized(lists);
-    save(&path, &snapshot);
+    let snapshot = serialized(subscriptions.lists);
+    if subscriptions.complete {
+        save(&path, &snapshot);
+    }
     Some(snapshot)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::{FILE, refreshed_from};
+
+    const CACHED: (&str, &str) = ("cached.txt", "http://127.0.0.1:9/cached.txt");
+    const UNREACHABLE: (&str, &str) = ("unreachable.txt", "http://127.0.0.1:9/unreachable.txt");
+
+    fn folder_with_cached_list() -> tempfile::TempDir {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(folder.path().join(CACHED.0), "||ads.example^\n").unwrap();
+        folder
+    }
+
+    #[test]
+    fn a_complete_set_of_lists_is_saved_as_the_snapshot() {
+        let folder = folder_with_cached_list();
+        assert!(refreshed_from(folder.path(), &[CACHED]).is_some());
+        assert!(folder.path().join(FILE).exists());
+    }
+
+    #[test]
+    fn a_partial_download_is_used_but_never_saved_as_fresh() {
+        let folder = folder_with_cached_list();
+        assert!(refreshed_from(folder.path(), &[CACHED, UNREACHABLE]).is_some());
+        assert!(!folder.path().join(FILE).exists());
+        assert!(refreshed_from(folder.path(), &[CACHED, UNREACHABLE]).is_some());
+    }
 }

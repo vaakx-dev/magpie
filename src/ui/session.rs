@@ -57,8 +57,12 @@ pub fn pane_label(pane: &session::Pane) -> String {
 }
 
 impl Browser {
-    pub(super) fn save_session(&self, cx: &App) {
-        report(self.store.save_session());
+    pub(super) fn save_session(&self) {
+        self.store.save_session();
+    }
+
+    pub(super) fn bookmarks_changed(&self, cx: &App) {
+        self.save_session();
         self.refresh_pages(&[Page::Bookmarks, Page::NewTab], cx);
     }
 
@@ -68,9 +72,17 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         if edit(&mut self.store.session) {
-            self.save_session(cx);
+            self.bookmarks_changed(cx);
             cx.notify();
         }
+    }
+
+    fn pinned(&self, id: TabId) -> bool {
+        let session = &self.store.session;
+        session
+            .space_of(id)
+            .and_then(|space| session.space(space))
+            .is_some_and(|space| space.section(id) == Some(Section::Pinned))
     }
 
     fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
@@ -152,7 +164,10 @@ impl Browser {
             return;
         }
         *stored = pane;
-        self.save_session(cx);
+        match self.pinned(id) {
+            true => self.bookmarks_changed(cx),
+            false => self.save_session(),
+        }
         cx.notify();
     }
 
@@ -220,7 +235,7 @@ impl Browser {
         self.current_mut().activate(id, Epoch::now());
         self.player.activated(id);
         self.wake(id, cx);
-        self.save_session(cx);
+        self.save_session();
         cx.notify();
     }
 
@@ -265,7 +280,7 @@ impl Browser {
     fn open_in_background(&mut self, url: Url, cx: &mut Context<Self>) {
         let id = self.add_tab(url);
         self.wake(id, cx);
-        self.save_session(cx);
+        self.save_session();
         cx.notify();
     }
 
@@ -291,7 +306,7 @@ impl Browser {
         match self.current().active {
             Some(tab) => self.activate(tab, cx),
             None => {
-                self.save_session(cx);
+                self.save_session();
                 cx.notify();
             }
         }
@@ -300,6 +315,7 @@ impl Browser {
     pub(super) fn switch_space(&mut self, id: SpaceId, cx: &mut Context<Self>) {
         self.store.session.active = Some(id);
         self.show_active(cx);
+        self.refresh_pages(&[Page::Bookmarks, Page::NewTab], cx);
     }
 
     pub(super) fn new_space(&mut self, cx: &mut Context<Self>) {
@@ -348,6 +364,7 @@ impl Browser {
             .and_then(|space| space.remove(id));
         if removed.is_some() {
             self.drop_tab(space, id, cx);
+            self.refresh_pages(&[Page::Bookmarks], cx);
         }
     }
 
@@ -400,7 +417,7 @@ impl Browser {
             return;
         }
         if space.arrange(Item::Tab(id), Spot::Top(to)) {
-            self.save_session(cx);
+            self.bookmarks_changed(cx);
             cx.notify();
         }
     }
@@ -415,7 +432,7 @@ impl Browser {
         let mut folder = Folder::new(folder_id, name);
         folder.items.push(Pinned::Tab(tab));
         space.pinned.push(Pinned::Folder(folder));
-        self.save_session(cx);
+        self.bookmarks_changed(cx);
         cx.notify();
     }
 
@@ -424,7 +441,7 @@ impl Browser {
             return;
         };
         folder.collapsed = !folder.collapsed;
-        self.save_session(cx);
+        self.bookmarks_changed(cx);
         cx.notify();
     }
 
@@ -457,7 +474,7 @@ impl Browser {
                 url: pane.url,
             }),
         }
-        self.save_session(cx);
+        self.bookmarks_changed(cx);
         cx.notify();
     }
 
@@ -465,7 +482,7 @@ impl Browser {
         let favorites = &mut self.current_mut().favorites;
         if index < favorites.len() {
             favorites.remove(index);
-            self.save_session(cx);
+            self.bookmarks_changed(cx);
             cx.notify();
         }
     }
@@ -475,7 +492,7 @@ impl Browser {
             return;
         };
         space.favorites.retain(|link| link.url != url);
-        self.save_session(cx);
+        self.bookmarks_changed(cx);
         cx.notify();
     }
 
@@ -547,7 +564,7 @@ impl Browser {
         if let Some(panes) = self.live.get_mut(&active) {
             panes.extend(live);
         }
-        self.save_session(cx);
+        self.save_session();
         cx.notify();
     }
 
@@ -576,6 +593,7 @@ impl Browser {
         if self.store.session.move_to_space(item, space) {
             self.rehome(cx);
             self.show_active(cx);
+            self.refresh_pages(&[Page::Bookmarks, Page::NewTab], cx);
         }
     }
 
@@ -596,7 +614,7 @@ impl Browser {
         if let Some(pane) = detached {
             self.live.insert(id, vec![pane]);
         }
-        self.save_session(cx);
+        self.save_session();
         cx.notify();
     }
 
@@ -605,7 +623,7 @@ impl Browser {
             return;
         };
         if self.tab_mut(active).is_some_and(|tab| tab.focus(index)) {
-            self.save_session(cx);
+            self.save_session();
         }
         cx.notify();
     }
@@ -620,15 +638,15 @@ impl Browser {
         {
             return;
         }
-        report(self.store.save_archive());
+        self.store.save_archive();
         self.activate(id, cx);
     }
 
     fn drop_closed_panes(&mut self, cx: &mut Context<Self>) {
         let session = &self.store.session;
         self.live.retain(|id, _| session.space_of(*id).is_some());
-        self.save_session(cx);
-        report(self.store.save_archive());
+        self.bookmarks_changed(cx);
+        self.store.save_archive();
         cx.notify();
     }
 
