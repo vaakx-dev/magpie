@@ -91,7 +91,7 @@ class Engine(context: Context, private val settings: Settings, private val scope
 
     private val dataDir = context.filesDir
     private var blocker: WebExtension.Port? = null
-    val ready = Gate(scope, STARTUP_TIMEOUT_MS)
+    val ready = Gate().apply { openWithin(scope, STARTUP_TIMEOUT_MS) }
 
     val runtime: GeckoRuntime = GeckoRuntime.create(
         context,
@@ -150,9 +150,18 @@ class Engine(context: Context, private val settings: Settings, private val scope
         runtime.storageController.clearDataFromHost(site.name, StorageController.ClearFlags.ALL)
     }
 
-    private suspend fun sendSnapshot(load: (File) -> ByteArray?) {
-        val message = withContext(Dispatchers.IO) { load(dataDir)?.let(::snapshotMessage) } ?: return
+    private suspend fun snapshot(load: (File) -> ByteArray?): ByteArray? = withContext(Dispatchers.IO) { load(dataDir) }
+
+    private suspend fun send(snapshot: ByteArray) {
+        val message = withContext(Dispatchers.Default) { snapshotMessage(snapshot) }
         blocker?.postMessage(message)
+    }
+
+    private suspend fun sendFilters() {
+        val cached = snapshot(Filter::cachedSnapshot)
+        cached?.let { send(it) }
+        val refreshed = snapshot(Filter::refreshedSnapshot) ?: return
+        if (!refreshed.contentEquals(cached)) send(refreshed)
     }
 
     override fun onConnect(port: WebExtension.Port) {
@@ -161,10 +170,7 @@ class Engine(context: Context, private val settings: Settings, private val scope
         port.postMessage(blockingMessage(settings.privacy))
         port.postMessage(focusMessage(settings.focus))
         port.postMessage(sponsorBlockMessage())
-        scope.launch {
-            sendSnapshot(Filter::cachedSnapshot)
-            sendSnapshot(Filter::refreshedSnapshot)
-        }
+        scope.launch { sendFilters() }
     }
 
     override fun onPortMessage(message: Any, port: WebExtension.Port) {

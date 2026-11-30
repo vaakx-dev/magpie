@@ -18,7 +18,9 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.mozilla.geckoview.GeckoView
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -26,6 +28,7 @@ import kotlin.math.roundToInt
 enum class Side(val progress: Float) { Page(0f), Tabs(1f) }
 
 private const val ZOOM_MS = 140
+private const val CAPTURE_TIMEOUT_MS = 120L
 private const val MIN_ZOOM_FRACTION = 0.45f
 private const val PULL_COMMIT = 0.3f
 private val EXPO_OUT = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
@@ -48,6 +51,7 @@ class Hero(private val browser: Browser, private val scope: CoroutineScope, dens
     private val pullRangePx = with(density) { PULL_RANGE.toPx() }
     private val flingPxPerSecond = with(density) { FLING_PER_SECOND.toPx() }
     private val shiftPx = with(density) { CHROME_SHIFT.toPx() }
+    private var opening: Job? = null
     var view: GeckoView? = null
     var page by mutableStateOf(Rect.Zero)
 
@@ -70,7 +74,8 @@ class Hero(private val browser: Browser, private val scope: CoroutineScope, dens
     fun flight(tab: Tab): Rect = lerp(page, cards[tab.id] ?: page, progress)
 
     fun open() {
-        scope.launch {
+        if (opening?.isActive == true) return
+        opening = scope.launch {
             capture()
             animate(Side.Tabs)
         }
@@ -103,7 +108,8 @@ class Hero(private val browser: Browser, private val scope: CoroutineScope, dens
     private fun fraction(total: Offset): Float = (-total.y / pullRangePx).coerceIn(0f, 1f)
 
     private suspend fun capture() {
-        view?.let { browser.tab?.capture(it) }
+        val view = view ?: return
+        withTimeoutOrNull(CAPTURE_TIMEOUT_MS) { browser.tab?.capture(view) }
     }
 
     private suspend fun animate(side: Side) {

@@ -130,6 +130,10 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         preview = snapshot(view) ?: return
     }
 
+    fun forgetPreview() {
+        preview = null
+    }
+
     fun connect(extension: WebExtension) = session.webExtensionController.setMessageDelegate(extension, this, NATIVE_APP)
 
     fun toggleReader() = send(JSONObject().put("kind", "reader"))

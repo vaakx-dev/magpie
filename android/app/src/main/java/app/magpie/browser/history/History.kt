@@ -3,7 +3,10 @@ package app.magpie.browser.history
 import android.content.SharedPreferences
 import androidx.compose.runtime.mutableStateListOf
 import androidx.core.content.edit
+import app.magpie.browser.browser.Gate
 import app.magpie.browser.storage.JsonFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -62,10 +65,17 @@ fun grouped(visits: List<Visit>, now: Long, zone: ZoneId = ZoneId.systemDefault(
     return visits.groupBy { day(it, today, zone) }.map { (day, visits) -> Group(day, visits) }
 }
 
-class History(private val file: JsonFile, preferences: SharedPreferences) {
-    val visits = mutableStateListOf<Visit>().apply { addAll(file.read(::decode) ?: migrate(preferences)) }
+class History(private val file: JsonFile, private val preferences: SharedPreferences) {
+    val visits = mutableStateListOf<Visit>()
+    private val loaded = Gate()
 
-    fun record(url: String) {
+    suspend fun load() {
+        val saved = withContext(Dispatchers.IO) { file.read(::decode) ?: migrate() }
+        visits.addAll(saved)
+        loaded.open()
+    }
+
+    fun record(url: String) = loaded.then {
         val title = visits.find { it.url == url }?.title.orEmpty()
         visits.removeAll { it.url == url }
         visits.add(0, Visit(url, title, System.currentTimeMillis()))
@@ -73,18 +83,18 @@ class History(private val file: JsonFile, preferences: SharedPreferences) {
         save()
     }
 
-    fun title(url: String, title: String) {
+    fun title(url: String, title: String) = loaded.then {
         val index = visits.indexOfFirst { it.url == url }
-        if (index < 0) return
+        if (index < 0) return@then
         visits[index] = visits[index].copy(title = title)
         save()
     }
 
-    fun forget(url: String) {
+    fun forget(url: String) = loaded.then {
         if (visits.removeAll { it.url == url }) save()
     }
 
-    fun clear() {
+    fun clear() = loaded.then {
         visits.clear()
         save()
     }
@@ -93,15 +103,16 @@ class History(private val file: JsonFile, preferences: SharedPreferences) {
         file.flush()
     }
 
-    private fun migrate(preferences: SharedPreferences): List<Visit> {
+    private fun migrate(): List<Visit> {
         if (!preferences.contains(LEGACY_KEY)) return emptyList()
         val migrated = legacy(preferences).take(MAX_VISITS)
-        file.write(encode(migrated))
+        file.write { encode(migrated) }
         if (file.flush()) preferences.edit { remove(LEGACY_KEY) }
         return migrated
     }
 
     private fun save() {
-        file.write(encode(visits))
+        val saved = visits.toList()
+        file.write { encode(saved) }
     }
 }

@@ -37,7 +37,7 @@ class Zooms private constructor(private val file: JsonFile?, private var saved: 
         val changed = saved.with(url, zoom)
         if (changed == saved) return
         saved = changed
-        file?.write(changed.json())
+        file?.write(changed::json)
     }
 
     fun flush() {

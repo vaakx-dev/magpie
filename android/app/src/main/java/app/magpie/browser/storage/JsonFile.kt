@@ -4,22 +4,35 @@ import android.content.Context
 import androidx.core.util.AtomicFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.consumeEach
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicReference
 
 private const val CORRUPT_SUFFIX = ".corrupt"
+private const val SAVE_DELAY_MS = 500L
 
-class JsonFile(private val path: File, private val scope: CoroutineScope) {
+class JsonFile(private val path: File, scope: CoroutineScope) {
     constructor(context: Context, name: String, scope: CoroutineScope) : this(File(context.filesDir, name), scope)
 
     private val file = AtomicFile(path)
-    private val writes = Dispatchers.IO.limitedParallelism(1)
-    private val lock = Any()
-    private var pending: String? = null
+    private val pending = AtomicReference<(() -> JSONObject)?>(null)
+    private val requests = Channel<Unit>(Channel.CONFLATED)
+
+    init {
+        scope.launch(Dispatchers.IO) {
+            requests.consumeEach {
+                delay(SAVE_DELAY_MS)
+                flush()
+            }
+        }
+    }
 
     fun <T> read(decode: (JSONObject) -> T): T? {
         val text = try {
@@ -35,16 +48,15 @@ class JsonFile(private val path: File, private val scope: CoroutineScope) {
         }
     }
 
-    fun write(json: JSONObject) {
-        val text = json.toString()
-        synchronized(lock) { pending = text }
-        scope.launch(writes) { flush() }
+    fun write(encode: () -> JSONObject) {
+        pending.set(encode)
+        requests.trySend(Unit)
     }
 
-    fun flush(): Boolean = synchronized(lock) {
-        val text = pending ?: return true
-        val saved = save(text)
-        if (saved) pending = null
+    fun flush(): Boolean = synchronized(file) {
+        val encode = pending.getAndSet(null) ?: return true
+        val saved = save(encode().toString())
+        if (!saved) pending.compareAndSet(null, encode)
         saved
     }
 

@@ -1,29 +1,27 @@
 package app.magpie.browser.browser
 
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-class Gate(private val scope: CoroutineScope, timeoutMs: Long) {
-    private val opened = CompletableDeferred<Unit>()
+class Gate {
+    private var waiting: MutableList<() -> Unit>? = mutableListOf()
 
-    init {
+    fun open() {
+        val queued = waiting ?: return
+        waiting = null
+        queued.forEach { it() }
+    }
+
+    fun openWithin(scope: CoroutineScope, timeoutMs: Long) {
         scope.launch {
             delay(timeoutMs)
             open()
         }
     }
 
-    fun open() {
-        opened.complete(Unit)
-    }
-
     fun then(action: () -> Unit) {
-        if (opened.isCompleted) return action()
-        scope.launch {
-            opened.await()
-            action()
-        }
+        val queued = waiting ?: return action()
+        queued += action
     }
 }

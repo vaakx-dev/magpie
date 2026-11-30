@@ -38,5 +38,8 @@ class Ledger(private val file: JsonFile) {
         file.flush()
     }
 
-    private fun persist() = file.write(list.filter { it.kept }.map { it.record() }.json())
+    private fun persist() {
+        val records = list.filter { it.kept }.map { it.record() }
+        file.write(records::json)
+    }
 }

@@ -26,4 +26,12 @@ class PlacementTest {
         val tabs = listOf("work 1", "private 1", "work 2", "private 2")
         assertEquals(listOf("work 1", "private 1", "new", "work 2", "private 2"), opened(tabs, "private 1"))
     }
+
+    @Test
+    fun closingSeveralTabsSelectsTheNearestSurvivorBeforeTheSelectedOneThenAfterIt() {
+        val tabs = listOf("a", "b", "c", "d", "e")
+        assertEquals("a", successor(tabs, "c", setOf("a", "e")))
+        assertEquals("d", successor(tabs, "a", setOf("d", "e")))
+        assertEquals(null, successor(tabs, "c", emptySet()))
+    }
 }

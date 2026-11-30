@@ -12,24 +12,25 @@ private const val TIMEOUT_MS = 1500L
 @OptIn(ExperimentalCoroutinesApi::class)
 class GateTest {
     @Test
-    fun restoredTabWaitsUntilTheExtensionIsReady() = runTest {
-        val gate = Gate(backgroundScope, TIMEOUT_MS)
+    fun waitingActionsRunInOrderOnceOpenAndLaterOnesRunAtOnce() {
+        val gate = Gate()
         val woken = mutableListOf<String>()
         gate.then { woken += "restored" }
-        runCurrent()
+        gate.then { woken += "titled" }
         assertEquals(emptyList<String>(), woken)
 
         gate.open()
-        runCurrent()
-        assertEquals(listOf("restored"), woken)
+        assertEquals(listOf("restored", "titled"), woken)
 
         gate.then { woken += "switched" }
-        assertEquals(listOf("restored", "switched"), woken)
+        gate.open()
+        assertEquals(listOf("restored", "titled", "switched"), woken)
     }
 
     @Test
     fun restoredTabWakesAfterTheTimeoutWhenTheExtensionNeverAnswers() = runTest {
-        val gate = Gate(backgroundScope, TIMEOUT_MS)
+        val gate = Gate()
+        gate.openWithin(backgroundScope, TIMEOUT_MS)
         val woken = mutableListOf<String>()
         gate.then { woken += "restored" }
 

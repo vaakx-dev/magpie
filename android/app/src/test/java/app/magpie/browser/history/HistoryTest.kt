@@ -5,6 +5,7 @@ import app.magpie.browser.settings.MemoryPreferences
 import app.magpie.browser.storage.JsonFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -26,12 +27,14 @@ class HistoryTest {
 
     private fun path(): File = File(folder.root, "history.json")
 
-    private fun history(): History = History(JsonFile(path(), killed), preferences)
+    private fun unloaded(): History = History(JsonFile(path(), killed), preferences)
+
+    private suspend fun history(): History = unloaded().also { it.load() }
 
     private fun at(text: String): Long = LocalDateTime.parse(text).toInstant(ZoneOffset.UTC).toEpochMilli()
 
     @Test
-    fun visitsSurviveARestart() {
+    fun visitsSurviveARestart() = runTest {
         history().apply {
             record("https://news.example.com")
             title("https://news.example.com", "News")
@@ -43,7 +46,7 @@ class HistoryTest {
     }
 
     @Test
-    fun savedPreferencesHistoryMovesIntoTheFileOnce() {
+    fun savedPreferencesHistoryMovesIntoTheFileOnce() = runTest {
         val saved = """[{"url":"https://new.example.com","title":"New"},{"url":"https://old.example.com","title":""}]"""
         preferences.edit { putString("history", saved) }
 
@@ -57,21 +60,21 @@ class HistoryTest {
     }
 
     @Test
-    fun unreadablePreferencesHistoryStartsEmptyInsteadOfCrashing() {
+    fun unreadablePreferencesHistoryStartsEmptyInsteadOfCrashing() = runTest {
         preferences.edit { putString("history", "[{\"url\":") }
         assertTrue(history().visits.isEmpty())
         assertFalse(preferences.contains("history"))
     }
 
     @Test
-    fun aCorruptHistoryFileIsSetAsideAndNotOverwrittenByTheMigration() {
+    fun aCorruptHistoryFileIsSetAsideAndNotOverwrittenByTheMigration() = runTest {
         path().writeText("{\"visits\": [")
         assertTrue(history().visits.isEmpty())
         assertEquals("{\"visits\": [", File(folder.root, "history.json.corrupt").readText())
     }
 
     @Test
-    fun keepsTheNewestFiveThousandVisits() {
+    fun keepsTheNewestFiveThousandVisits() = runTest {
         val saved = (1..MAX_VISITS + 1).map { JSONObject().put("url", "https://example.com/$it") }
         preferences.edit { putString("history", JSONArray(saved).toString()) }
         val history = history()
@@ -85,7 +88,7 @@ class HistoryTest {
     }
 
     @Test
-    fun forgettingOneVisitKeepsTheRest() {
+    fun forgettingOneVisitKeepsTheRest() = runTest {
         val history = history().apply {
             record("https://bank.example.com")
             record("https://news.example.com")
@@ -94,6 +97,21 @@ class HistoryTest {
         }
         assertEquals(listOf("https://news.example.com"), history.visits.map { it.url })
         assertEquals(listOf("https://news.example.com"), history().visits.map { it.url })
+    }
+
+    @Test
+    fun changesMadeWhileLoadingApplyToTheSavedVisitsInOrder() = runTest {
+        path().writeText("""{"visits":[{"url":"https://old.example.com","title":"Old","visited":1}]}""")
+        val starting = unloaded().apply {
+            clear()
+            record("https://new.example.com")
+            title("https://new.example.com", "New")
+        }
+        assertTrue(starting.visits.isEmpty())
+
+        starting.load()
+
+        assertEquals(listOf("https://new.example.com" to "New"), starting.visits.map { it.url to it.title })
     }
 
     @Test

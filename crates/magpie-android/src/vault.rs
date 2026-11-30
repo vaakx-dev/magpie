@@ -1,13 +1,13 @@
 use std::{
     fmt, io,
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, OnceLock},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
     thread,
 };
 
 use magpie_engine::bitwarden::{
-    Challenge, Credentials, Error, Login, Method, Proof, Server, SignIn, Status, SymmetricKey,
-    Totp, Vault,
+    Challenge, Credentials, Error, Fetched, Login, Method, Proof, Pull, Server, SignIn, Status,
+    SymmetricKey, Totp, Vault,
 };
 use serde::Serialize;
 use zeroize::Zeroizing;
@@ -51,7 +51,8 @@ struct Code {
 
 struct Keyring {
     vault: Vault,
-    challenge: Option<Pending>,
+    challenge: Option<Arc<Pending>>,
+    generation: u64,
 }
 
 struct Pending {
@@ -76,9 +77,14 @@ const NOT_STARTED: &str = "Magpie's core wasn't started";
 
 static FOLDER: OnceLock<PathBuf> = OnceLock::new();
 static KEYRING: Mutex<Option<Keyring>> = Mutex::new(None);
+static ACCOUNT: Mutex<()> = Mutex::new(());
 
 fn slot() -> MutexGuard<'static, Option<Keyring>> {
-    KEYRING.lock().expect("vault lock poisoned")
+    KEYRING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn turn() -> MutexGuard<'static, ()> {
+    ACCOUNT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn folder() -> Result<&'static Path, Error> {
@@ -94,6 +100,7 @@ fn opened(slot: &mut Option<Keyring>) -> Result<&mut Keyring, Error> {
         None => Keyring {
             vault: Vault::open(folder()?)?,
             challenge: None,
+            generation: 0,
         },
     };
     Ok(slot.insert(keyring))
@@ -139,11 +146,48 @@ fn method_named(name: &str) -> Result<Method, Error> {
     }
 }
 
-fn challenge(pending: &Option<Pending>) -> Result<&Challenge, Error> {
-    pending
+fn current_challenge() -> Result<Arc<Pending>, Error> {
+    slot()
         .as_ref()
-        .map(|pending| &pending.challenge)
+        .and_then(|keyring| keyring.challenge.clone())
         .ok_or(Error::SignedOut)
+}
+
+fn detached_vault() -> Result<Vault, Error> {
+    Vault::open(folder()?)
+}
+
+fn signed_in(server: &str, email: &str, password: &str) -> Result<(Vault, SignIn), Error> {
+    let server = Server::parse(server)?;
+    let mut vault = detached_vault()?;
+    let result = vault.sign_in(&Credentials {
+        server,
+        email,
+        password,
+    })?;
+    Ok((vault, result))
+}
+
+fn answered(pending: &Pending, method: &str, code: &str) -> Result<(Vault, SignIn), Error> {
+    let proof = Proof {
+        method: method_named(method)?,
+        code: Zeroizing::new(code.trim().to_owned()),
+    };
+    let mut vault = detached_vault()?;
+    let result = vault.answer(&pending.challenge, &proof)?;
+    Ok((vault, result))
+}
+
+fn unlocked_vault(unlock: impl FnOnce(&mut Vault) -> Result<(), Error>) -> Result<Vault, Error> {
+    let mut vault = detached_vault()?;
+    unlock(&mut vault)?;
+    Ok(vault)
+}
+
+fn unlocked() -> bool {
+    slot()
+        .as_ref()
+        .is_some_and(|keyring| keyring.vault.status() == Status::Unlocked)
 }
 
 fn pending(challenge: Challenge) -> Pending {
@@ -183,60 +227,39 @@ impl Keyring {
         })
     }
 
-    fn settle(&mut self, result: Result<SignIn, Error>) -> Result<(), Error> {
-        self.challenge = match result? {
-            SignIn::Unlocked => None,
-            SignIn::Challenged(challenge) => Some(pending(challenge)),
-        };
+    fn install(&mut self, vault: Vault) {
+        self.vault = vault;
+        self.challenge = None;
+        self.generation += 1;
+    }
+
+    fn adopt(&mut self, outcome: Result<(Vault, SignIn), Error>) -> Result<(), Error> {
+        match outcome? {
+            (vault, SignIn::Unlocked) => self.install(vault),
+            (_, SignIn::Challenged(challenge)) => {
+                self.challenge = Some(Arc::new(pending(challenge)))
+            }
+        }
         Ok(())
     }
 
-    fn sign_in(&mut self, server: &str, email: &str, password: &str) -> Result<(), Error> {
-        let server = Server::parse(server)?;
-        let result = self.vault.sign_in(&Credentials {
-            server,
-            email,
-            password,
-        });
-        self.settle(result)
-    }
-
-    fn answer(&mut self, method: &str, code: &str) -> Result<(), Problem> {
-        let proof = Proof {
-            method: method_named(method)?,
-            code: Zeroizing::new(code.trim().to_owned()),
-        };
-        let result = self.vault.answer(challenge(&self.challenge)?, &proof);
-        self.settle(result)?;
+    fn adopt_answer(&mut self, outcome: Result<(Vault, SignIn), Error>) -> Result<(), Problem> {
+        self.adopt(outcome)?;
         match self.challenge {
             Some(_) => Err(Problem::WrongCode),
             None => Ok(()),
         }
     }
 
-    fn send_email_code(&self) -> Result<(), Error> {
-        self.vault.send_email_code(challenge(&self.challenge)?)
-    }
-
-    fn unlock(&mut self, password: &str) -> Result<(), Error> {
-        self.vault.unlock(password)?;
-        sync_quietly();
-        Ok(())
-    }
-
-    fn unlock_with_key(&mut self, key: &[u8]) -> Result<(), Error> {
-        self.vault.unlock_with_key(SymmetricKey::from_bytes(key)?)?;
-        sync_quietly();
-        Ok(())
-    }
-
     fn lock(&mut self) {
         self.challenge = None;
+        self.generation += 1;
         self.vault.lock();
     }
 
     fn sign_out(&mut self) -> Result<(), Error> {
         self.challenge = None;
+        self.generation += 1;
         self.vault.sign_out()
     }
 }
@@ -275,18 +298,47 @@ fn entries(find: impl Fn(&Vault) -> Vec<&Login>) -> String {
     json(&listed)
 }
 
+fn pull() -> Option<(u64, Pull)> {
+    let slot = slot();
+    let keyring = slot.as_ref()?;
+    let pull = keyring.vault.pull().ok()?;
+    Some((keyring.generation, pull))
+}
+
+fn absorb(generation: u64, fetched: Fetched) {
+    let _turn = turn();
+    let mut slot = slot();
+    let current = slot
+        .as_mut()
+        .filter(|keyring| keyring.generation == generation);
+    if let Some(keyring) = current {
+        keyring.vault.absorb(fetched).ok();
+    }
+}
+
 fn sync_quietly() {
     thread::spawn(|| {
-        let Some(Ok(pull)) = slot().as_ref().map(|keyring| keyring.vault.pull()) else {
+        let Some((generation, pull)) = pull() else {
             return;
         };
         let Ok(fetched) = pull.fetch() else {
             return;
         };
-        if let Some(keyring) = slot().as_mut() {
-            keyring.vault.absorb(fetched).ok();
-        }
+        absorb(generation, fetched);
     });
+}
+
+fn unlock_with(unlock: impl FnOnce(&mut Vault) -> Result<(), Error>) -> String {
+    let _turn = turn();
+    if unlocked() {
+        return status();
+    }
+    let outcome = unlocked_vault(unlock);
+    account_after(|keyring| {
+        keyring.install(outcome?);
+        sync_quietly();
+        Ok::<(), Error>(())
+    })
 }
 
 pub fn locate(folder: PathBuf) {
@@ -298,23 +350,30 @@ pub fn status() -> String {
 }
 
 pub fn sign_in(server: &str, email: &str, password: &str) -> String {
-    account_after(|keyring| keyring.sign_in(server, email, password))
+    let _turn = turn();
+    let outcome = signed_in(server, email, password);
+    account_after(|keyring| keyring.adopt(outcome))
 }
 
 pub fn answer(method: &str, code: &str) -> String {
-    account_after(|keyring| keyring.answer(method, code))
+    let _turn = turn();
+    let outcome = current_challenge().and_then(|pending| answered(&pending, method, code));
+    account_after(|keyring| keyring.adopt_answer(outcome))
 }
 
 pub fn send_email_code() -> String {
-    account_after(|keyring| keyring.send_email_code())
+    let _turn = turn();
+    let outcome = current_challenge()
+        .and_then(|pending| detached_vault()?.send_email_code(&pending.challenge));
+    account_after(|_| outcome)
 }
 
 pub fn unlock(password: &str) -> String {
-    account_after(|keyring| keyring.unlock(password))
+    unlock_with(|vault| vault.unlock(password))
 }
 
 pub fn unlock_with_key(key: &[u8]) -> String {
-    account_after(|keyring| keyring.unlock_with_key(key))
+    unlock_with(|vault| vault.unlock_with_key(SymmetricKey::from_bytes(key)?))
 }
 
 pub fn key() -> Option<Zeroizing<Vec<u8>>> {
@@ -324,10 +383,12 @@ pub fn key() -> Option<Zeroizing<Vec<u8>>> {
 }
 
 pub fn sign_out() -> String {
+    let _turn = turn();
     account_after(Keyring::sign_out)
 }
 
 pub fn lock() -> String {
+    let _turn = turn();
     account_after(|keyring| {
         keyring.lock();
         Ok::<(), Error>(())

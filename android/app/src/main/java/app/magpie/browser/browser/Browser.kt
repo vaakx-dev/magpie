@@ -77,6 +77,7 @@ class Browser(private val context: Context) {
     val playing: Tab? get() = tabs.find { it.media?.playing == true } ?: tabs.find { it.media != null }
 
     init {
+        scope.launch { history.load() }
         engine.install(::connect)
         if (settings.privacy.clearOnExit) clearBrowsingData()
         restoreTabs()
@@ -106,9 +107,15 @@ class Browser(private val context: Context) {
         switch(tab.space)
     }
 
-    fun close(tab: Tab) {
-        if (tab.saveable) closed.push(ClosedTab(tab.space.id, tab.saved, tabs.indexOf(tab)))
-        discard(tab)
+    fun close(tab: Tab) = close(listOf(tab))
+
+    fun close(closing: List<Tab>) {
+        val before = tabs.toList()
+        closing.forEach { tab ->
+            keepForUndo(tab)
+            tabs -= tab
+        }
+        settle(closing, before)
     }
 
     fun undo() {
@@ -151,7 +158,7 @@ class Browser(private val context: Context) {
     }
 
     fun removeSpace(space: Space) {
-        tabs.filter { it.space == space }.forEach(::discard)
+        discard(tabs.filter { it.space == space })
         closed.forget(space.id)
         spaces.remove(space)
         if (this.space == space) switch(spaces.saved.first())
@@ -185,12 +192,18 @@ class Browser(private val context: Context) {
         if (!settings.backgroundPlay) tabs.forEach { it.media?.controller?.pause() }
     }
 
-    fun flush() {
-        tabStore.flush(savedTabs())
-        zooms.flush()
-        history.flush()
-        downloads.flush()
-        preferences.edit().commit()
+    fun forgetPreviews() {
+        tabs.forEach(Tab::forgetPreview)
+    }
+
+    suspend fun flush() {
+        val saved = savedTabs()
+        withContext(Dispatchers.IO) {
+            tabStore.flush(saved)
+            zooms.flush()
+            history.flush()
+            downloads.flush()
+        }
     }
 
     private fun create(space: Space): Tab = Tab(nextTabId++, space, engine.session(space), this).also { tab ->
@@ -204,15 +217,28 @@ class Browser(private val context: Context) {
 
     private fun wakeSelected() = engine.ready.then { tab?.wake() }
 
-    private fun discard(tab: Tab) {
-        val siblings = tabs.filter { it.space == tab.space }
-        val neighbour = siblings.getOrNull(siblings.indexOf(tab) - 1) ?: siblings.getOrNull(1)
-        tabs -= tab
-        tab.session.close()
+    private fun keepForUndo(tab: Tab) {
+        if (tab.saveable) closed.push(ClosedTab(tab.space.id, tab.saved, tabs.indexOf(tab)))
+    }
+
+    private fun discard(discarded: List<Tab>) {
+        val before = tabs.toList()
+        tabs -= discarded.toSet()
+        settle(discarded, before)
+    }
+
+    private fun settle(removed: List<Tab>, before: List<Tab>) {
+        removed.forEach { it.session.close() }
         if (tabs.none { it.space == Space.PRIVATE }) endPrivateSession()
-        if (selected[tab.space.id] != tab) return
-        if (neighbour == null) selected.remove(tab.space.id) else selected[tab.space.id] = neighbour
+        val remaining = tabs.toSet()
+        removed.map(Tab::space).distinct().forEach { space -> reselect(space, before, remaining) }
         wakeSelected()
+    }
+
+    private fun reselect(space: Space, before: List<Tab>, remaining: Set<Tab>) {
+        val lost = selected[space.id]?.takeUnless { it in remaining } ?: return
+        val successor = successor(before.filter { it.space == space }, lost, remaining)
+        if (successor == null) selected.remove(space.id) else selected[space.id] = successor
     }
 
     private fun endPrivateSession() {

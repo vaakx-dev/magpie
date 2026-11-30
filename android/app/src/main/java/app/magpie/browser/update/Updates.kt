@@ -30,7 +30,7 @@ class Updates(
     private val context: Context,
     private val scope: CoroutineScope,
     private val settings: Settings,
-    private val beforeInstall: () -> Unit,
+    private val beforeInstall: suspend () -> Unit,
 ) {
     var phase by mutableStateOf<Phase>(Phase.Idle)
         private set

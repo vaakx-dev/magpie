@@ -8,7 +8,7 @@ class TabStore(private val file: JsonFile) {
     fun restore(): SavedTabs? = file.read(::savedTabs).also { restored = true }
 
     fun save(tabs: SavedTabs) {
-        if (restored) file.write(tabs.json())
+        if (restored) file.write(tabs::json)
     }
 
     fun flush(tabs: SavedTabs): Boolean {

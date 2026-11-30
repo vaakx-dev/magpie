@@ -43,19 +43,20 @@ const write = (text) => encoder.encodeInto(text, exchange(text.length * MAX_UTF8
 
 const read = (length) => (length > 0 ? decoder.decode(exchange(length)) : "");
 
+setTimeout(filters.resolve, STARTUP_TIMEOUT_MS);
+
 const instantiated = fetch(BLOCKER)
   .then((response) => response.arrayBuffer())
   .then((module) => WebAssembly.instantiate(module))
   .then(({ instance }) => {
     blocker = instance.exports;
-  });
+  })
+  .catch(console.error);
 
 const load = (snapshot) => {
   const { written } = exchange(Math.ceil(snapshot.length * BASE64_BYTES_PER_CHAR)).setFromBase64(snapshot);
-  if (blocker.load_snapshot(written) !== 0) filters.resolve();
+  blocker.load_snapshot(written);
 };
-
-const settled = (promise) => Promise.race([promise, new Promise((resolve) => setTimeout(resolve, STARTUP_TIMEOUT_MS))]);
 
 const site = (url) => (WEB_PAGE.test(url) ? new URL(url).hostname.replace(WWW, "") : undefined);
 
@@ -175,7 +176,10 @@ port.onMessage.addListener((message) => {
       sponsorBlock = message.script;
       return;
     case "snapshot":
-      instantiated.then(() => load(message.snapshot));
+      instantiated
+        .then(() => load(message.snapshot))
+        .catch(console.error)
+        .finally(filters.resolve);
       return;
   }
 });
@@ -183,12 +187,12 @@ port.onMessage.addListener((message) => {
 filters.promise.then(() => {
   filtering = true;
 });
-Promise.all([filters.promise, configured.promise]).then(() => port.postMessage({ kind: "ready" }));
+Promise.all([instantiated, configured.promise]).then(() => port.postMessage({ kind: "ready" }));
 
 const decision = (details) =>
   active(requestPage(details), details.incognito) ? checkRequest(details) : {};
 
-const decide = (details) => (filtering ? decision(details) : settled(filters.promise).then(() => decision(details)));
+const decide = (details) => (filtering ? decision(details) : filters.promise.then(() => decision(details)));
 
 browser.webRequest.onBeforeRequest.addListener(
   (details) => (details.type === "main_frame" ? undefined : decide(details)),
@@ -200,7 +204,7 @@ browser.runtime.onMessage.addListener(async (message, sender) => {
   const tab = sender.tab;
   const url = sender.url;
   if (!tab || !url || !WEB_PAGE.test(url)) return;
-  if (!filtering) await settled(filters.promise);
+  if (!filtering) await filters.promise;
   const page = await framePage({ tabId: tab.id, frameId: sender.frameId ?? TOP_FRAME, url });
   if (!active(page, tab.incognito)) return { procedural: [], generichide: true };
   if (message.kind === "cosmetic:init") {
