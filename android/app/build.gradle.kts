@@ -9,12 +9,16 @@ abstract class SharedExtensionScripts : DefaultTask() {
     @get:InputFile
     abstract val youtube: RegularFileProperty
 
+    @get:InputFile
+    abstract val hider: RegularFileProperty
+
     @get:OutputDirectory
     abstract val assets: DirectoryProperty
 
     @TaskAction
     fun copy() {
         youtube.get().asFile.copyTo(assets.file("extension/youtube.js").get().asFile, overwrite = true)
+        hider.get().asFile.copyTo(assets.file("extension/hider.js").get().asFile, overwrite = true)
     }
 }
 
@@ -52,6 +56,7 @@ fun option(name: String): String? = findProperty(name) as String?
 
 val sharedExtensionScripts = tasks.register<SharedExtensionScripts>("sharedExtensionScripts") {
     youtube = rootProject.file("../crates/magpie-engine/src/blocker/youtube.js")
+    hider = rootProject.file("../crates/magpie-engine/src/blocker/hider.js")
     assets = layout.buildDirectory.dir("generated/sharedExtensionScripts")
 }
 

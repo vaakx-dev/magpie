@@ -111,6 +111,7 @@ const runScriptlet = (tabId, frameId, source) => {
     .executeScript({
       target: { tabId, frameIds: [frameId] },
       world: "MAIN",
+      injectImmediately: true,
       func: (code) => {
         try {
           (0, eval)(code);

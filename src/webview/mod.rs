@@ -241,7 +241,7 @@ fn wire(created: &Created, runtime: &Rc<Runtime>, signals: &Signals) -> Result<(
     permission::wire(&native.webview, Rc::clone(runtime), signals.clone())?;
     scheme::wire(&native.webview, signals.clone())?;
     download::wire(&native.webview, Rc::clone(runtime), signals.clone())?;
-    cosmetic::wire(native, Arc::clone(runtime.shield()))?;
+    cosmetic::wire(native, Arc::clone(runtime.shield()), Rc::clone(&page))?;
     sponsorblock::wire(native, token.clone(), signals.clone())?;
     reader::wire(native, token.clone(), signals.clone())?;
     autofill::wire(native, token, signals.clone())?;

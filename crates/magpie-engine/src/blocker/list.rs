@@ -5,42 +5,63 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use magpie_shield::{List, Trust};
 use ureq::Agent;
 
 use crate::file;
 
-pub(super) type Source = (&'static str, &'static str);
+pub(super) struct Source {
+    pub file: &'static str,
+    pub address: &'static str,
+    pub trust: Trust,
+}
 
-pub(super) const SUBSCRIPTIONS: [Source; 8] = [
-    ("easylist.txt", "https://easylist.to/easylist/easylist.txt"),
-    (
-        "easyprivacy.txt",
-        "https://easylist.to/easylist/easyprivacy.txt",
-    ),
-    (
-        "ublock-filters.min.txt",
-        "https://ublockorigin.github.io/uAssets/filters/filters.min.txt",
-    ),
-    (
-        "ublock-badware.min.txt",
-        "https://ublockorigin.github.io/uAssets/filters/badware.min.txt",
-    ),
-    (
-        "ublock-privacy.min.txt",
-        "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt",
-    ),
-    (
-        "ublock-quick-fixes.min.txt",
-        "https://ublockorigin.github.io/uAssets/filters/quick-fixes.min.txt",
-    ),
-    (
-        "ublock-unbreak.min.txt",
-        "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt",
-    ),
-    (
-        "peter-lowe.txt",
-        "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext",
-    ),
+pub(super) const SUBSCRIPTIONS: [Source; 9] = [
+    Source {
+        file: "easylist.txt",
+        address: "https://easylist.to/easylist/easylist.txt",
+        trust: Trust::Untrusted,
+    },
+    Source {
+        file: "easyprivacy.txt",
+        address: "https://easylist.to/easylist/easyprivacy.txt",
+        trust: Trust::Untrusted,
+    },
+    Source {
+        file: "ublock-filters.min.txt",
+        address: "https://ublockorigin.github.io/uAssets/filters/filters.min.txt",
+        trust: Trust::Trusted,
+    },
+    Source {
+        file: "ublock-badware.min.txt",
+        address: "https://ublockorigin.github.io/uAssets/filters/badware.min.txt",
+        trust: Trust::Trusted,
+    },
+    Source {
+        file: "ublock-privacy.min.txt",
+        address: "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt",
+        trust: Trust::Trusted,
+    },
+    Source {
+        file: "ublock-quick-fixes.min.txt",
+        address: "https://ublockorigin.github.io/uAssets/filters/quick-fixes.min.txt",
+        trust: Trust::Trusted,
+    },
+    Source {
+        file: "ublock-unbreak.min.txt",
+        address: "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt",
+        trust: Trust::Trusted,
+    },
+    Source {
+        file: "peter-lowe.txt",
+        address: "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext",
+        trust: Trust::Untrusted,
+    },
+    Source {
+        file: "oisd-small.txt",
+        address: "https://small.oisd.nl/",
+        trust: Trust::Untrusted,
+    },
 ];
 const FRESH_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_LIST_BYTES: u64 = 16 * 1024 * 1024;
@@ -49,7 +70,7 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const MARKUP_START: char = '<';
 
 pub(super) struct Subscriptions {
-    pub lists: Vec<String>,
+    pub lists: Vec<List>,
     pub complete: bool,
 }
 
@@ -64,9 +85,9 @@ impl Fetched {
         matches!(self, Fetched::Current(_))
     }
 
-    fn list(self) -> Option<String> {
+    fn text(self) -> Option<String> {
         match self {
-            Fetched::Current(list) | Fetched::Stale(list) => Some(list),
+            Fetched::Current(text) | Fetched::Stale(text) => Some(text),
             Fetched::Missing => None,
         }
     }
@@ -82,10 +103,10 @@ pub(super) fn subscriptions(folder: &Path, sources: &[Source]) -> Subscriptions 
     let fetched: Vec<Fetched> = thread::scope(|scope| {
         let loading: Vec<_> = sources
             .iter()
-            .map(|(file, address)| {
-                let path = folder.join(file);
+            .map(|source| {
+                let path = folder.join(source.file);
                 let agent = &agent;
-                scope.spawn(move || subscription(agent, &path, address))
+                scope.spawn(move || subscription(agent, &path, source.address))
             })
             .collect();
         loading
@@ -95,7 +116,17 @@ pub(super) fn subscriptions(folder: &Path, sources: &[Source]) -> Subscriptions 
     });
     Subscriptions {
         complete: fetched.iter().all(Fetched::current),
-        lists: fetched.into_iter().filter_map(Fetched::list).collect(),
+        lists: fetched
+            .into_iter()
+            .zip(sources)
+            .filter_map(|(fetched, source)| {
+                let text = fetched.text()?;
+                Some(List {
+                    text,
+                    trust: source.trust,
+                })
+            })
+            .collect(),
     }
 }
 

@@ -17,10 +17,12 @@ use crate::host::within;
 
 pub use list::filter_list;
 pub use magpie_shield::{
-    Decision, DecodedDataUri, PageCosmetics, ProceduralOrActionFilter, decode_data_uri, stylesheet,
+    Decision, DecodedDataUri, List, PageCosmetics, ProceduralOrActionFilter, Trust,
+    decode_data_uri, stylesheet,
 };
 
 pub const YOUTUBE_SCRIPT: &str = include_str!("youtube.js");
+pub const HIDER_SCRIPT: &str = include_str!("hider.js");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resource {
@@ -61,6 +63,18 @@ pub struct Shield {
     enabled: AtomicBool,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Frame<'a> {
+    pub url: &'a Url,
+    pub page: &'a Url,
+}
+
+impl<'a> Frame<'a> {
+    pub fn top(page: &'a Url) -> Self {
+        Self { url: page, page }
+    }
+}
+
 pub fn site(url: &Url) -> Option<String> {
     url.host_str()
         .map(|host| host.trim_start_matches("www.").to_owned())
@@ -83,7 +97,7 @@ impl Default for Shield {
 }
 
 impl Shield {
-    pub fn new(lists: impl IntoIterator<Item = String>) -> Self {
+    pub fn new(lists: impl IntoIterator<Item = impl Into<List>>) -> Self {
         Self {
             engine: Arc::new(RwLock::new(magpie_shield::engine(lists))),
             paused: RwLock::default(),
@@ -172,12 +186,12 @@ impl Shield {
         !matches!(self.decide(url, page, resource, "get"), Decision::Allow)
     }
 
-    pub fn page_cosmetics(&self, page: &Url) -> PageCosmetics {
-        if !self.active_on(page) {
+    pub fn page_cosmetics(&self, frame: Frame) -> PageCosmetics {
+        if !self.active_on(frame.page) {
             return PageCosmetics::default();
         }
         let engine = self.engine.read().expect("shield lock poisoned");
-        magpie_shield::page_cosmetics(&engine, page.as_str())
+        magpie_shield::page_cosmetics(&engine, frame.url.as_str())
     }
 
     pub fn page_selectors(&self, page: &Url) -> Vec<String> {
@@ -194,14 +208,14 @@ impl Shield {
 
     pub fn class_id_selectors(
         &self,
-        page: &Url,
+        frame: Frame,
         classes: &HashSet<String>,
         ids: &HashSet<String>,
     ) -> Vec<String> {
-        if !self.active_on(page) {
+        if !self.active_on(frame.page) {
             return Vec::new();
         }
         let engine = self.engine.read().expect("shield lock poisoned");
-        magpie_shield::class_id_selectors(&engine, page.as_str(), classes, ids)
+        magpie_shield::class_id_selectors(&engine, frame.url.as_str(), classes, ids)
     }
 }
