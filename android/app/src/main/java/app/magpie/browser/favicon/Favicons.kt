@@ -3,6 +3,7 @@ package app.magpie.browser.favicon
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -88,7 +89,7 @@ class Favicons(context: Context, private val scope: CoroutineScope) {
     private val folder = File(context.cacheDir, FOLDER)
     private var fetching = fetches()
     private val memory = LruCache<Origin, ImageBitmap>(MEMORY_ICONS)
-    private val missing = mutableSetOf<Origin>()
+    private val misses = Misses()
     private val learned = mutableSetOf<Origin>()
     private val loading = mutableMapOf<Origin, Deferred<ImageBitmap?>>()
     var revision by mutableIntStateOf(0)
@@ -109,7 +110,7 @@ class Favicons(context: Context, private val scope: CoroutineScope) {
         fetching.launch {
             val icon = fetch(origin, hints) ?: return@launch
             memory.put(origin, icon)
-            missing.remove(origin)
+            misses.found(origin)
             revision++
         }
     }
@@ -119,7 +120,7 @@ class Favicons(context: Context, private val scope: CoroutineScope) {
         fetching = fetches()
         loading.clear()
         memory.evictAll()
-        missing.clear()
+        misses.clear()
         learned.clear()
         revision++
         scope.launch(Dispatchers.IO) { synchronized(folder) { folder.deleteRecursively() } }
@@ -129,14 +130,14 @@ class Favicons(context: Context, private val scope: CoroutineScope) {
 
     private suspend fun remembered(origin: Origin): ImageBitmap? {
         memory[origin]?.let { return it }
-        if (origin in missing) return null
+        if (misses.recent(origin, SystemClock.elapsedRealtime())) return null
         return loading.getOrPut(origin) { fetching.async { settle(origin, find(origin)) } }.await()
     }
 
     private fun settle(origin: Origin, found: ImageBitmap?): ImageBitmap? {
         loading.remove(origin)
         val known = memory[origin] ?: found
-        if (known == null) missing.add(origin) else memory.put(origin, known)
+        if (known == null) misses.miss(origin, SystemClock.elapsedRealtime()) else memory.put(origin, known)
         return known
     }
 

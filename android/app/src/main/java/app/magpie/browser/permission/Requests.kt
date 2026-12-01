@@ -47,6 +47,11 @@ class Requests(private val memory: Permissions?) : GeckoSession.PermissionDelega
 
     val system: SystemRequest? get() = systems.firstOrNull()
 
+    fun clear() {
+        sites.clear()
+        systems.clear()
+    }
+
     override fun onContentPermissionRequest(session: GeckoSession, permission: ContentPermission): GeckoResult<Int>? {
         if (permission.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE) {
             return GeckoResult.fromValue(ContentPermission.VALUE_ALLOW)

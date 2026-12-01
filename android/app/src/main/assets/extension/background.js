@@ -216,8 +216,16 @@ const decision = (details) =>
 
 const decide = (details) => (filtering ? decision(details) : filters.promise.then(() => decision(details)));
 
+const cleanNavigation = ({ url, method }) => {
+  if (method !== "GET" || !WEB_PAGE.test(url)) return undefined;
+  return browser.runtime
+    .sendNativeMessage(NATIVE_APP, { kind: "clean", url })
+    .then((cleaned) => (cleaned === url ? {} : { redirectUrl: cleaned }))
+    .catch(() => ({}));
+};
+
 browser.webRequest.onBeforeRequest.addListener(
-  (details) => (details.type === "main_frame" ? undefined : decide(details)),
+  (details) => (details.type === "main_frame" ? cleanNavigation(details) : decide(details)),
   { urls: ["<all_urls>"] },
   ["blocking"],
 );

@@ -59,6 +59,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        browser.resume()
+    }
+
     override fun onStop() {
         super.onStop()
         browser.background()

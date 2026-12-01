@@ -14,7 +14,12 @@ import org.mozilla.geckoview.GeckoSession.PromptDelegate.PromptInstanceDelegate
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.PromptResponse
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.TextPrompt
 
-class Prompt(val request: BasePrompt, private val result: GeckoResult<PromptResponse>, private val done: (Prompt) -> Unit) {
+class Prompt(
+    val request: BasePrompt,
+    private val result: GeckoResult<PromptResponse>,
+    private val done: (Prompt) -> Unit,
+    val escape: DialogLimit?,
+) {
     fun answer(response: PromptResponse) {
         done(this)
         result.complete(response)
@@ -25,12 +30,20 @@ class Prompt(val request: BasePrompt, private val result: GeckoResult<PromptResp
 
 class Prompts : GeckoSession.PromptDelegate {
     private val waiting = mutableStateListOf<Prompt>()
+    private val limit = DialogLimit()
 
     val current: Prompt? get() = waiting.firstOrNull()
 
-    private fun ask(request: BasePrompt): GeckoResult<PromptResponse> {
+    fun newPage() = limit.reset()
+
+    fun clear() {
+        waiting.clear()
+        limit.reset()
+    }
+
+    private fun ask(request: BasePrompt, escape: DialogLimit? = null): GeckoResult<PromptResponse> {
         val result = GeckoResult<PromptResponse>()
-        val prompt = Prompt(request, result, waiting::remove)
+        val prompt = Prompt(request, result, waiting::remove, escape)
         request.delegate = object : PromptInstanceDelegate {
             override fun onPromptDismiss(prompt: BasePrompt) {
                 waiting.removeAll { it.request == prompt }
@@ -40,11 +53,16 @@ class Prompts : GeckoSession.PromptDelegate {
         return result
     }
 
-    override fun onAlertPrompt(session: GeckoSession, prompt: AlertPrompt) = ask(prompt)
+    private fun askFromScript(request: BasePrompt): GeckoResult<PromptResponse> {
+        if (!limit.admit()) return GeckoResult.fromValue(request.dismiss())
+        return ask(request, limit.takeIf { it.repeating })
+    }
 
-    override fun onButtonPrompt(session: GeckoSession, prompt: ButtonPrompt) = ask(prompt)
+    override fun onAlertPrompt(session: GeckoSession, prompt: AlertPrompt) = askFromScript(prompt)
 
-    override fun onTextPrompt(session: GeckoSession, prompt: TextPrompt) = ask(prompt)
+    override fun onButtonPrompt(session: GeckoSession, prompt: ButtonPrompt) = askFromScript(prompt)
+
+    override fun onTextPrompt(session: GeckoSession, prompt: TextPrompt) = askFromScript(prompt)
 
     override fun onAuthPrompt(session: GeckoSession, prompt: AuthPrompt) = ask(prompt)
 

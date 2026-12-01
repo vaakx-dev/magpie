@@ -4,10 +4,12 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.mutableStateListOf
 import androidx.core.content.edit
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.util.UUID
 
 private const val SPACES = "spaces"
+private const val CORRUPT_SPACES = "spaces.corrupt"
 
 private val DEFAULT_SPACES = listOf(
     Space("personal", "Personal", Profile.Named("personal", "Personal")),
@@ -49,7 +51,21 @@ class Spaces(private val preferences: SharedPreferences) {
 
     private fun load(): List<Space> {
         val stored = preferences.getString(SPACES, null) ?: return DEFAULT_SPACES
-        return spaces(JSONArray(stored))
+        val decoded = try {
+            spaces(JSONArray(stored))
+        } catch (corrupt: JSONException) {
+            emptyList()
+        }
+        if (decoded.isNotEmpty()) return decoded
+        setAside(stored)
+        return DEFAULT_SPACES
+    }
+
+    private fun setAside(stored: String) {
+        preferences.edit {
+            putString(CORRUPT_SPACES, stored)
+            remove(SPACES)
+        }
     }
 
     private fun save() {

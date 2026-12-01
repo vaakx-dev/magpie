@@ -1,6 +1,7 @@
 package app.magpie.browser.browser
 
 import android.content.Context
+import android.util.Log
 import app.magpie.browser.core.MagpieCore
 import app.magpie.browser.focus.Focus
 import app.magpie.browser.privacy.Filter
@@ -13,11 +14,13 @@ import app.magpie.browser.space.Space
 import app.magpie.browser.storage.Retention
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.ContentBlocking
+import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.GeckoSession
@@ -32,6 +35,10 @@ const val NATIVE_APP = "magpie"
 private const val EXTENSION_URL = "resource://android/assets/extension/"
 private const val EXTENSION_ID = "magpie@magpie.app"
 private const val STARTUP_TIMEOUT_MS = 1500L
+private const val INSTALL_ATTEMPTS = 5
+private const val INSTALL_RETRY_MS = 2_000L
+private const val LOG_TAG = "Engine"
+private const val CLEAN = "clean"
 private const val COOKIES = ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
 
 private val COLOR_SCHEMES = mapOf(
@@ -112,15 +119,28 @@ class Engine(context: Context, private val settings: Settings, private val scope
         return GeckoSession(builder.build())
     }
 
-    fun install(onReady: (WebExtension) -> Unit) {
+    fun install(onReady: (WebExtension) -> Unit) = install(onReady, attempt = 1)
+
+    fun clean(url: String): String = Filter.clean(settings.focus.redirect(url) ?: url, settings.privacy)
+
+    private fun install(onReady: (WebExtension) -> Unit, attempt: Int) {
         val controller = runtime.webExtensionController
         controller.ensureBuiltIn(EXTENSION_URL, EXTENSION_ID)
             .then { extension -> controller.setAllowedInPrivateBrowsing(checkNotNull(extension), true) }
-            .accept { extension ->
+            .accept({ extension ->
                 val ready = checkNotNull(extension)
                 ready.setMessageDelegate(this, NATIVE_APP)
                 onReady(ready)
-            }
+            }, { error -> retryInstall(onReady, attempt, error) })
+    }
+
+    private fun retryInstall(onReady: (WebExtension) -> Unit, attempt: Int, error: Throwable?) {
+        Log.e(LOG_TAG, "Built-in extension failed to install (attempt $attempt of $INSTALL_ATTEMPTS)", error)
+        if (attempt >= INSTALL_ATTEMPTS) return
+        scope.launch {
+            delay(INSTALL_RETRY_MS * attempt)
+            install(onReady, attempt + 1)
+        }
     }
 
     fun protect(privacy: Privacy) {
@@ -171,6 +191,12 @@ class Engine(context: Context, private val settings: Settings, private val scope
         port.postMessage(focusMessage(settings.focus))
         port.postMessage(sponsorBlockMessage())
         scope.launch { sendFilters() }
+    }
+
+    override fun onMessage(nativeApp: String, message: Any, sender: WebExtension.MessageSender): GeckoResult<Any>? {
+        val request = message as? JSONObject ?: return null
+        if (request.optString("kind") != CLEAN) return null
+        return GeckoResult.fromValue(clean(request.getString("url")))
     }
 
     override fun onPortMessage(message: Any, port: WebExtension.Port) {

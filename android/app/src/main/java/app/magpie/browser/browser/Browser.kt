@@ -17,7 +17,6 @@ import app.magpie.browser.history.History
 import app.magpie.browser.media.Playback
 import app.magpie.browser.password.Vault
 import app.magpie.browser.permission.Permissions
-import app.magpie.browser.privacy.Filter
 import app.magpie.browser.prompt.Uploads
 import app.magpie.browser.settings.Settings
 import app.magpie.browser.site.Site
@@ -72,6 +71,8 @@ class Browser(private val context: Context) {
     val closed = ClosedTabs()
     private val tabStore = TabStore(JsonFile(context, TABS_FILE, scope))
     private var extension: WebExtension? = null
+    var foreground = false
+        private set
     private var nextTabId = 0L
 
     val tab: Tab? get() = selected[space.id]
@@ -185,7 +186,7 @@ class Browser(private val context: Context) {
         backup.spaces.forEach(::merge)
     }
 
-    fun clean(url: String): String = Filter.clean(redirect(url) ?: url, settings.privacy)
+    fun clean(url: String): String = engine.clean(url)
 
     fun redirect(url: String): String? = settings.focus.redirect(url)
 
@@ -201,7 +202,13 @@ class Browser(private val context: Context) {
     fun page(url: String, retention: Retention): JSONObject =
         JSONObject().put("kind", "page").put("dark", dark(url, retention)).put("backgroundPlay", settings.backgroundPlay)
 
+    fun resume() {
+        foreground = true
+        wakeSelected()
+    }
+
     fun background() {
+        foreground = false
         if (!settings.backgroundPlay) tabs.forEach { it.media?.controller?.pause() }
     }
 
