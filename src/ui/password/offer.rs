@@ -4,7 +4,6 @@ use zeroize::Zeroizing;
 use super::{
     keyring::{Entry, Phase},
     look::Emphasis,
-    unlock::AfterUnlock,
 };
 use crate::{
     locale::Text,
@@ -62,13 +61,11 @@ impl Offer {
     }
 
     fn entry(&self) -> Entry {
-        let page = &self.submission.page;
-        Entry {
-            name: site(page).unwrap_or_else(|| page.host_str().unwrap_or_default().to_owned()),
-            username: self.submission.username.clone(),
-            password: Zeroizing::new(self.submission.password.to_string()),
-            uri: page.origin().ascii_serialization(),
-        }
+        Entry::for_page(
+            &self.submission.page,
+            self.submission.username.clone(),
+            Zeroizing::new(self.submission.password.to_string()),
+        )
     }
 
     fn title(&self) -> Text {
@@ -101,12 +98,13 @@ impl Browser {
             return;
         }
         let keyring = window::keyring(cx);
-        let change = match keyring.read(cx).phase() {
-            Phase::Unlocked(vault) => {
+        let phase = keyring.read(cx).phase();
+        let change = match (phase.vault(), phase) {
+            (Some(vault), _) => {
                 change_for(&vault.matches_for_url(submission.page.as_str()), submission)
             }
-            Phase::Locked(_) => Some(Change::Unknown),
-            Phase::Busy | Phase::Unavailable(_) | Phase::SignedOut | Phase::Challenged(_) => None,
+            (None, Phase::Locked(_)) => Some(Change::Unknown),
+            (None, _) => None,
         };
         let Some(change) = change else {
             return;
@@ -119,10 +117,10 @@ impl Browser {
         cx.notify();
     }
 
-    pub(in crate::ui) fn save(&mut self, offer: Offer, cx: &mut Context<Self>) {
+    fn save(&mut self, offer: Offer, cx: &mut Context<Self>) {
         let keyring = window::keyring(cx);
-        let change = match (&offer.change, keyring.read(cx).phase()) {
-            (Change::Unknown, Phase::Unlocked(vault)) => change_for(
+        let change = match (&offer.change, keyring.read(cx).phase().vault()) {
+            (Change::Unknown, Some(vault)) => change_for(
                 &vault.matches_for_url(offer.submission.page.as_str()),
                 &offer.submission,
             ),
@@ -144,12 +142,25 @@ impl Browser {
         let Some(offer) = self.offer.take() else {
             return;
         };
-        let locked = matches!(window::keyring(cx).read(cx).phase(), Phase::Locked(_));
-        match locked {
-            true => self.unlock_then(AfterUnlock::Save(offer), window, cx),
+        let blocked = window::keyring(cx).read(cx).phase().asks_at_login_field();
+        match blocked {
+            true => {
+                self.save_after_unlock = Some(offer);
+                self.show_passwords(window, cx);
+            }
             false => self.save(offer, cx),
         }
         cx.notify();
+    }
+
+    pub(in crate::ui) fn continue_after_unlock(&mut self, cx: &mut Context<Self>) {
+        let unlocked = matches!(window::keyring(cx).read(cx).phase(), Phase::Unlocked(_));
+        if !unlocked {
+            return;
+        }
+        if let Some(offer) = self.save_after_unlock.take() {
+            self.save(offer, cx);
+        }
     }
 
     pub(in crate::ui) fn dismiss_offer(&mut self, cx: &mut Context<Self>) {

@@ -1,12 +1,15 @@
 use gpui::{
-    Div, ElementId, FontWeight, IntoElement, MouseButton, SharedString, Stateful, div, prelude::*,
-    px, rgba,
+    App, Div, ElementId, Entity, Focusable, FontWeight, IntoElement, MouseButton, SharedString,
+    Stateful, div, prelude::*, px, rgba,
 };
 
 use super::keyring::Problem;
 use crate::{
     locale::{Locale, Text},
-    ui::surface::{CONTROL_CORNER_PX, Colors, PANEL_CORNER_PX, surface, tint},
+    ui::{
+        field::Field,
+        surface::{CONTROL_CORNER_PX, Colors, PANEL_CORNER_PX, surface, tint},
+    },
 };
 use magpie_engine::bitwarden::Login;
 
@@ -24,6 +27,7 @@ pub enum Emphasis {
 
 pub const MASKED_PASSWORD: &str = "••••••••";
 const BUTTON_HEIGHT_PX: f32 = 30.0;
+const INPUT_HEIGHT_PX: f32 = 32.0;
 const ICON_BUTTON_PX: f32 = 30.0;
 const AVATAR_PX: f32 = 32.0;
 const ROW_INSET_PX: f32 = 4.0;
@@ -103,6 +107,40 @@ impl Look {
             .cursor_pointer()
             .hover(move |button| button.bg(rgba(hover)))
             .child(icon)
+    }
+
+    pub fn link(&self, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+        let text = self.colors.text;
+        div()
+            .id(id)
+            .py_1()
+            .flex()
+            .items_center()
+            .gap_1()
+            .text_xs()
+            .text_color(rgba(self.colors.muted))
+            .cursor_pointer()
+            .hover(move |link| link.text_color(rgba(text)))
+            .child(label.into())
+    }
+
+    pub fn input(&self, field: &Entity<Field>, cx: &App) -> Div {
+        let focus = field.focus_handle(cx);
+        div()
+            .min_w_0()
+            .h(px(INPUT_HEIGHT_PX))
+            .px_3()
+            .flex()
+            .items_center()
+            .rounded(px(CONTROL_CORNER_PX))
+            .bg(rgba(self.colors.raised))
+            .cursor_text()
+            .on_mouse_down(MouseButton::Left, move |_, window, _| focus.focus(window))
+            .child(field.clone())
+    }
+
+    pub fn header(&self) -> Div {
+        div().flex().items_center().gap_3().pl_3p5().pr_2().py_1p5()
     }
 
     pub fn row(&self, id: impl Into<ElementId>) -> Stateful<Div> {

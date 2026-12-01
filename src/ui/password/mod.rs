@@ -1,16 +1,21 @@
 mod clipboard;
+mod draft;
 mod dropdown;
 mod fill;
+mod gate;
 mod keyring;
 mod look;
 mod offer;
+mod rank;
 mod settings;
 mod sheet;
-mod unlock;
+mod submit;
 
+pub use dropdown::{Gating, Inline, gating};
 pub use keyring::{Keyring, Phase};
 pub use look::{Emphasis, Look};
 pub use offer::Offer;
+pub use rank::ranked;
 pub use settings::passwords_state;
-pub use sheet::{Options, Outcome, Sheet, bindings};
-pub use unlock::AfterUnlock;
+pub use sheet::{Options, Outcome, Sheet};
+pub use submit::bindings;

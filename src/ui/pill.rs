@@ -44,7 +44,10 @@ impl Browser {
         .into_iter()
         .chain(self.zoom_badge(cx).map(IntoElement::into_any_element))
         .chain(self.downloads_button(cx).map(IntoElement::into_any_element))
-        .chain([self.menu_button(cx).into_any_element()])
+        .chain([
+            self.passwords_button(cx).into_any_element(),
+            self.menu_button(cx).into_any_element(),
+        ])
         .collect();
         let placement = self.layout().controls;
         let controls = frame::controls(placement, Flow::Row, colors, window);

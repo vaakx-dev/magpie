@@ -613,10 +613,6 @@ impl WebView {
         self.login.field(self.zoom().factor() as f32)
     }
 
-    pub fn login_form(&self) -> bool {
-        self.login.form()
-    }
-
     pub fn forget_login_field(&mut self, cx: &mut Context<Self>) {
         if self.login.focused() {
             self.login.see(autofill::Sighting::Left);
