@@ -8,7 +8,6 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
-adblock = { workspace = true }
 magpie-shield = { path = "../magpie-shield" }
 aes = "0.8"
 argon2 = "0.5"

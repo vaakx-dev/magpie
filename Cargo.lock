@@ -3328,7 +3328,6 @@ dependencies = [
 name = "magpie-blocker-wasm"
 version = "0.1.2"
 dependencies = [
- "adblock",
  "magpie-shield",
  "serde",
  "serde_json",
@@ -3338,7 +3337,6 @@ dependencies = [
 name = "magpie-engine"
 version = "0.1.2"
 dependencies = [
- "adblock",
  "aes",
  "argon2",
  "base64 0.22.1",
@@ -3367,6 +3365,7 @@ version = "0.1.2"
 dependencies = [
  "adblock",
  "base64 0.22.1",
+ "regex",
  "serde",
  "serde_json",
 ]

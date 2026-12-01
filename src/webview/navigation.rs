@@ -318,6 +318,10 @@ fn user_initiated(args: &ICoreWebView2NewWindowRequestedEventArgs) -> Result<boo
     Ok(initiated.as_bool())
 }
 
+fn blocked_popup(runtime: &Runtime, url: &Url, source: Option<&Url>) -> bool {
+    source.is_some_and(|opener| runtime.shield().blocks_popup(url, opener))
+}
+
 fn new_window(
     runtime: &Runtime,
     sender: &ICoreWebView2,
@@ -331,6 +335,9 @@ fn new_window(
     let Some(url) = url.filter(|url| access::allowed(initiator, url)) else {
         return Ok(());
     };
+    if blocked_popup(runtime, &url, source.as_ref()) {
+        return Ok(());
+    }
     let opener = source.as_ref().and_then(Origin::of);
     match (user_initiated(args)?, opener) {
         (true, _) => signals.send(Signal::Opened(url, Disposition::Foreground)),

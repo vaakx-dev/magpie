@@ -4,7 +4,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use magpie_shield::{List, Trust, engine, page_cosmetics};
+use magpie_shield::{Blocker, List, Trust};
 use serde_json::{Value, json};
 
 const PAGE: &str = "https://site.example/page";
@@ -21,7 +21,7 @@ fn untrusted(text: &str) -> List {
 }
 
 fn seen(list: List, setup: &str, probe: &str) -> Value {
-    let script = page_cosmetics(&engine([list]), PAGE).script;
+    let script = Blocker::new([list]).page_cosmetics(PAGE).script;
     let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/scriptlet/page.cjs");
     let mut node = Command::new("node")
         .arg(page)

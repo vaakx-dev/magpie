@@ -30,6 +30,8 @@ object MagpieCore {
 
     external fun refreshedFilters(dataDir: String): ByteArray?
 
+    external fun blocksPopup(target: String, opener: String): Boolean
+
     external fun init(dataDir: String)
 
     external fun bitwardenStatus(): String?

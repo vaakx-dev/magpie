@@ -268,8 +268,8 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         return GeckoResult.deny()
     }
 
-    override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession> =
-        GeckoResult.fromValue(browser.adopt(space).session)
+    override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? =
+        if (browser.blocksPopup(uri, url, retention)) null else GeckoResult.fromValue(browser.adopt(space).session)
 
     override fun onPageStart(session: GeckoSession, url: String) = prompts.newPage()
 

@@ -1,3 +1,5 @@
+use crate::host::within;
+
 const WEB_SCHEMES: [&str; 2] = ["http://", "https://"];
 
 const CAPTCHA_DOMAINS: [&str; 15] = [
@@ -53,19 +55,6 @@ fn host_of(authority: &str) -> &str {
 fn path_of(tail: &str) -> &str {
     let end = tail.find(['?', '#']).unwrap_or(tail.len());
     &tail[..end]
-}
-
-fn within(host: &str, domain: &str) -> bool {
-    if host.eq_ignore_ascii_case(domain) {
-        return true;
-    }
-    let Some(prefix_len) = host.len().checked_sub(domain.len()) else {
-        return false;
-    };
-    let Some((prefix, suffix)) = host.split_at_checked(prefix_len) else {
-        return false;
-    };
-    prefix.ends_with('.') && suffix.eq_ignore_ascii_case(domain)
 }
 
 fn starts_with_ignore_case(text: &str, prefix: &str) -> bool {

@@ -1,4 +1,4 @@
-use magpie_shield::{Decision, check, decode_data_uri, engine};
+use magpie_shield::{Blocker, Decision, decode_data_uri};
 
 const PAGE: &str = "https://site.example/";
 const MPEG_SYNC: u16 = 0xffe0;
@@ -61,13 +61,7 @@ const LIST_REDIRECTS: [&str; 52] = [
 
 fn redirected(resource: &str, kind: &str) -> Vec<u8> {
     let rule = format!("||ads.example^$redirect={resource}");
-    let decision = check(
-        &engine([rule]),
-        "https://ads.example/asset",
-        PAGE,
-        kind,
-        "get",
-    );
+    let decision = Blocker::new([rule]).check("https://ads.example/asset", PAGE, kind, "get");
     let Decision::Redirect(uri) = decision else {
         panic!("{resource} is not served: {decision:?}");
     };
