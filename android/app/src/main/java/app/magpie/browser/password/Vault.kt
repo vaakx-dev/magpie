@@ -137,6 +137,8 @@ class Vault(context: Context) {
         key.fill(0)
     }
 
+    suspend fun offers(url: String): Boolean = worthOffering(status().lock, matches(url))
+
     suspend fun matches(url: String): List<Login> = core { logins(MagpieCore.bitwardenMatches(url)) }
 
     suspend fun search(query: String): List<Login> = core { logins(MagpieCore.bitwardenSearch(query)) }

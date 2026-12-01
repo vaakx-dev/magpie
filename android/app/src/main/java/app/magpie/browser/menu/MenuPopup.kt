@@ -39,7 +39,6 @@ import app.magpie.browser.browser.Panel
 import app.magpie.browser.browser.Step
 import app.magpie.browser.browser.Tab
 import app.magpie.browser.browser.Zoom
-import app.magpie.browser.password.Service
 import app.magpie.browser.site.Site
 import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.Toggle
@@ -124,14 +123,13 @@ private fun ForceDark(browser: Browser, page: Tab?) {
 private fun RootLayer(menu: Menu) {
     val browser = menu.browser
     val page = menu.page
-    val settings = browser.settings
     Item(Icons.Outlined.Add, "New Tab", onClick = { menu.run { browser.open() } })
     Item(Icons.Outlined.VisibilityOff, "New Private Tab", onClick = { menu.run { browser.openPrivate() } })
     Divider()
     Drill(Icons.Outlined.History, "History", onEnter = { menu.enter(Layer.History) })
     Drill(Icons.Outlined.Bookmarks, "Bookmarks", onEnter = { menu.enter(Layer.Bookmarks) })
     Item(Icons.Outlined.Download, "Downloads", onClick = { menu.show(Panel.Downloads) })
-    if (settings.passwordService == Service.BuiltIn) Drill(Icons.Outlined.Key, "Passwords", onEnter = { menu.enter(Layer.Passwords) })
+    Item(Icons.Outlined.Key, "Passwords", onClick = { menu.show(Panel.Passwords) })
     Divider()
     ZoomBand(browser.tab)
     Divider()
@@ -153,7 +151,6 @@ fun MenuPopup(browser: Browser, onOpen: (Panel) -> Unit, onDismiss: () -> Unit) 
             Layer.Root -> RootLayer(menu)
             Layer.History -> HistoryLayer(menu)
             Layer.Bookmarks -> BookmarksLayer(menu)
-            Layer.Passwords -> PasswordsLayer(menu)
         }
     }
 }

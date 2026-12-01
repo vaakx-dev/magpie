@@ -142,8 +142,3 @@ fun Header(title: String, onBack: () -> Unit) {
 fun ScrollList(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.heightIn(max = LIST_MAX_HEIGHT).verticalScroll(rememberScrollState()), content = content)
 }
-
-@Composable
-fun Detail(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-}
