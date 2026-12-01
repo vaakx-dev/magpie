@@ -52,6 +52,13 @@ pub struct Store {
     pub archive: Archive,
 }
 
+fn remove_folder(folder: &Path) -> io::Result<()> {
+    match std::fs::remove_dir_all(folder) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        removed => removed,
+    }
+}
+
 pub fn default_folder() -> io::Result<PathBuf> {
     let local = std::env::var_os("LOCALAPPDATA")
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "LOCALAPPDATA is not set"))?;
@@ -156,18 +163,28 @@ impl Store {
     }
 
     pub fn forget_visit(&self, url: &str) {
+        if self.role.private() {
+            return;
+        }
         self.history_mut().forget(url);
         self.save_history();
     }
 
     pub fn clear_history(&self) {
+        if self.role.private() {
+            return;
+        }
         self.history_mut().clear();
         self.save_history();
     }
 
     pub fn clear_browsing_data(&self) -> io::Result<()> {
+        if self.role.private() {
+            return Ok(());
+        }
         self.clear_history();
-        self.thumbnails().clear()
+        remove_folder(&self.folder.join(THUMBNAIL_FOLDER))?;
+        remove_folder(&self.folder.join(FAVICON_FOLDER))
     }
 
     fn save_json<T: Serialize + Send + 'static>(&self, name: &str, value: T) {

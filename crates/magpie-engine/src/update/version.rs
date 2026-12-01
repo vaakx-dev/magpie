@@ -67,6 +67,13 @@ impl Version {
         })
     }
 
+    pub fn release(&self) -> Self {
+        Self {
+            core: self.core,
+            pre_release: Vec::new(),
+        }
+    }
+
     pub fn nightly(&self) -> bool {
         matches!(self.pre_release.first(), Some(Identifier::Text(label)) if label == NIGHTLY_LABEL)
     }

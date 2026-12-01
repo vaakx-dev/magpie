@@ -1,6 +1,5 @@
-(() => {
-  const bridge = window.chrome && window.chrome.webview;
-  if (window !== window.top || !bridge) return;
+(send) => {
+  if (!send) return;
   const state = { field: null, frame: 0, scan: 0, found: false };
 
   const place = () => {
@@ -12,7 +11,7 @@
       return;
     }
     const { x, y, width, height } = state.field.getBoundingClientRect();
-    bridge.postMessage({ kind: "login_field", role, x, y, width, height });
+    send({ kind: "login_field", role, x, y, width, height });
   };
   const follow = () => {
     if (state.field && !state.frame) state.frame = requestAnimationFrame(place);
@@ -20,13 +19,13 @@
   const leave = () => {
     if (!state.field) return;
     state.field = null;
-    bridge.postMessage({ kind: "login_field_left" });
+    send({ kind: "login_field_left" });
   };
   const announce = () => {
     if (state.found || form.passwords(document).length === 0) return;
     state.found = true;
     observer.disconnect();
-    bridge.postMessage({ kind: "login_form" });
+    send({ kind: "login_form" });
   };
   const scan = () => {
     state.scan = 0;
@@ -40,7 +39,7 @@
     const filled = form.passwords(root).filter((input) => input.value);
     if (filled.length === 0) return;
     const username = form.username(root)?.value ?? "";
-    bridge.postMessage({ kind: "login_submitted", username, password: filled.at(-1).value });
+    send({ kind: "login_submitted", username, password: filled.at(-1).value });
   };
 
   addEventListener(
@@ -87,4 +86,4 @@
     announce();
     if (!state.found) observer.observe(document.documentElement, { childList: true, subtree: true });
   });
-})();
+}

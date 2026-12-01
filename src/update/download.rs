@@ -167,6 +167,19 @@ fn save(download: &Download, path: &Path, progress: &mut impl FnMut(u8)) -> Resu
     Ok(format!("{:x}", hasher.finalize()))
 }
 
+fn matches(digest: &str, expected: &str) -> Result<(), Fault> {
+    (digest == expected).then_some(()).ok_or(Fault::Mismatch)
+}
+
+fn discard(partial: &Path) {
+    match fs::remove_file(partial) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            eprintln!("magpie: could not remove {}: {error}", partial.display())
+        }
+        _ => {}
+    }
+}
+
 pub fn download(
     download: &Download,
     folder: &Path,
@@ -176,11 +189,9 @@ pub fn download(
     let expected = expected_sha256(download)?;
     let partial = folder.join(format!("{}{PARTIAL_SUFFIX}", download.name));
     fs::create_dir_all(folder)?;
-    let digest = save(download, &partial, &mut progress)?;
-    if digest != expected {
-        fs::remove_file(&partial)?;
-        return Err(Fault::Mismatch);
-    }
-    fs::rename(&partial, &target)?;
-    Ok(target)
+    save(download, &partial, &mut progress)
+        .and_then(|digest| matches(&digest, expected))
+        .and_then(|()| fs::rename(&partial, &target).map_err(Fault::Disk))
+        .inspect_err(|_| discard(&partial))
+        .map(|()| target)
 }

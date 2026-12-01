@@ -83,6 +83,24 @@ fn snapshot_supports_redirects_scriptlets_and_class_id_cosmetics() {
     assert!(load_snapshot(write_exchange(&baseline)));
 }
 
+#[test]
+fn lengths_past_the_exchange_buffer_are_refused_without_trapping() {
+    let ad = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js";
+    let request = [ad, PAGE, "script", "GET"].join("\n");
+    let oversized = write_exchange(request.as_bytes()) + 1;
+    assert_eq!(check_request(oversized), 0);
+
+    let oversized = write_exchange(PAGE.as_bytes()) + 1;
+    assert_eq!(page_cosmetics(oversized), 0);
+
+    let names = serde_json::json!({ "page": PAGE, "classes": ["adsbygoogle"], "ids": [] });
+    let oversized = write_exchange(names.to_string().as_bytes()) + 1;
+    assert_eq!(class_id_css(oversized), 0);
+
+    let snapshot = magpie_shield::baseline_engine().serialize();
+    assert!(!load_snapshot(write_exchange(&snapshot) + 1));
+}
+
 fn cosmetics_for(page: &str) -> PageCosmetics {
     let len = page_cosmetics(write_exchange(page.as_bytes()));
     serde_json::from_str(&read_exchange(len)).expect("valid cosmetics json")

@@ -29,8 +29,12 @@ fn expand(prk: &[u8; KEY_BYTES], info: &[u8]) -> [u8; KEY_BYTES] {
 }
 
 impl MasterKey {
-    pub fn new(bytes: [u8; KEY_BYTES]) -> Self {
-        Self(bytes)
+    pub fn derive(
+        fill: impl FnOnce(&mut [u8; KEY_BYTES]) -> Result<(), Error>,
+    ) -> Result<Self, Error> {
+        let mut key = Self([0; KEY_BYTES]);
+        fill(&mut key.0)?;
+        Ok(key)
     }
 
     pub fn as_bytes(&self) -> &[u8; KEY_BYTES] {

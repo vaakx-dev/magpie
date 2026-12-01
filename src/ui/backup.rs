@@ -72,7 +72,7 @@ impl Browser {
     }
 
     fn restore_backup(&mut self, backup: Backup, cx: &mut Context<Self>) {
-        let settings = backup.settings();
+        let settings = backup.settings(self.settings());
         self.change_settings(|current| *current = settings, cx);
         self.replace_session(backup.into_session(), cx);
         self.show_settings(Section::Import, cx);

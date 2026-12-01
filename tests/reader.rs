@@ -1,9 +1,6 @@
 mod common;
 
-use magpie::{
-    locale::Locale,
-    reader::{Config, Font, TextSize},
-};
+use magpie::reader::{Config, Font, SCRIPT, TextSize};
 use serde_json::json;
 
 use common::node_accepts;
@@ -34,7 +31,7 @@ fn ignores_other_messages_and_sizes_it_does_not_offer() {
 
 #[test]
 fn the_injected_script_is_valid_javascript() {
-    let script = Config::default().script(Locale::Japanese);
+    let script = format!("({SCRIPT});");
 
     assert!(node_accepts(script.as_bytes()));
 }

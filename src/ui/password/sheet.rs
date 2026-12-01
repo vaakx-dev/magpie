@@ -75,7 +75,7 @@ impl EventEmitter<Outcome> for Sheet {}
 impl Sheet {
     pub fn new(options: Options, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let look = options.look;
-        let password = cx.new(|cx| Field::secret(look.text(Text::MasterPassword), cx));
+        let password = cx.new(|cx| Field::secret(look.text(Text::MasterPassword), window, cx));
         let keyring = cx.observe(&options.keyring, |_, _, cx| cx.notify());
         if matches!(options.keyring.read(cx).phase(), Phase::Locked(_)) {
             password.focus_handle(cx).focus(window);

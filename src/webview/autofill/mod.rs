@@ -8,7 +8,8 @@ use zeroize::Zeroizing;
 use super::{
     link,
     native::{Native, report},
-    signal::{Signal, Signals, address, text},
+    signal::{Signal, Signals, address},
+    token::Token,
 };
 
 const FORM: &str = include_str!("form.js");
@@ -155,22 +156,26 @@ fn signal(message: Message, page: Url) -> Signal {
     }
 }
 
-fn receive(args: &ICoreWebView2WebMessageReceivedEventArgs) -> Result<Option<Signal>> {
+fn receive(
+    args: &ICoreWebView2WebMessageReceivedEventArgs,
+    token: &Token,
+) -> Result<Option<Signal>> {
     let Some(page) = address(|value| unsafe { args.Source(value) })?.filter(fillable) else {
         return Ok(None);
     };
-    let json = Zeroizing::new(text(|value| unsafe { args.WebMessageAsJson(value) })?);
-    let message = serde_json::from_str::<Message>(&json).ok();
+    let message = token
+        .open(args)
+        .and_then(|json| serde_json::from_str::<Message>(&json).ok());
     Ok(message.map(|message| signal(message, page)))
 }
 
-pub fn wire(native: &Native, signals: Signals) -> Result<()> {
-    native.install(&format!("{{\n{FORM}\n{DETECT}\n}}"))?;
+pub(super) fn wire(native: &Native, token: Token, signals: Signals) -> Result<()> {
+    native.install(&format!("{{\n{FORM}\n{}\n}}", token.script(DETECT)))?;
     let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
         let Some(args) = args else {
             return Ok(());
         };
-        if let Some(signal) = receive(&args)? {
+        if let Some(signal) = receive(&args, &token)? {
             signals.send(signal);
         }
         Ok(())

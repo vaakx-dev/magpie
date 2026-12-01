@@ -1,31 +1,30 @@
-use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebMessageReceivedEventHandler};
-use windows::core::{HSTRING, Result};
+use webview2_com::WebMessageReceivedEventHandler;
+use windows::core::Result;
 
 use super::{
-    native::report,
-    signal::{Signal, Signals, text},
+    native::Native,
+    signal::{Signal, Signals},
+    token::Token,
 };
-use crate::{locale::Locale, reader::Config};
+use crate::{
+    locale::Locale,
+    reader::{Config, SCRIPT},
+};
 
-fn style(args: &ICoreWebView2WebMessageReceivedEventArgs) -> Result<Option<Config>> {
-    let json = text(|value| unsafe { args.WebMessageAsJson(value) })?;
-    Ok(Config::parse(&json))
-}
-
-pub fn wire(webview: &ICoreWebView2, signals: Signals) -> Result<()> {
+pub fn wire(native: &Native, token: Token, signals: Signals) -> Result<()> {
+    native.install(&token.script(SCRIPT))?;
     let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
-        let Some(args) = args else {
-            return Ok(());
-        };
-        if let Some(config) = style(&args)? {
+        let styled = args
+            .and_then(|args| token.open(&args))
+            .and_then(|json| Config::parse(&json));
+        if let Some(config) = styled {
             signals.send(Signal::Reader(config));
         }
         Ok(())
     }));
-    unsafe { webview.add_WebMessageReceived(&handler, &mut 0) }
+    unsafe { native.webview.add_WebMessageReceived(&handler, &mut 0) }
 }
 
-pub fn toggle(webview: &ICoreWebView2, config: &Config, locale: Locale) {
-    let script = HSTRING::from(config.script(locale));
-    report(unsafe { webview.ExecuteScript(&script, None) });
+pub fn toggle(native: &Native, config: &Config, locale: Locale) {
+    native.post(&config.opening(locale));
 }

@@ -166,7 +166,7 @@ fn register_container_class() {
     });
 }
 
-fn window_handle(window: &Window) -> Result<HWND> {
+pub fn window_handle(window: &Window) -> Result<HWND> {
     let handle = HasWindowHandle::window_handle(window).map_err(|_| Error::from(E_POINTER))?;
     match handle.as_raw() {
         RawWindowHandle::Win32(handle) => Ok(HWND(handle.hwnd.get() as _)),
@@ -556,10 +556,12 @@ impl Runtime {
         &self,
         profiles: &[ProfileId],
     ) -> impl Future<Output = Result<()>> + use<> {
-        let regular = profiles.iter().cloned().map(Partition::Profile);
-        let private = self.role.private().then_some(Partition::Private);
-        let anchors: Vec<SharedProfile> = regular
-            .chain(private)
+        let partitions = match self.role.private() {
+            true => vec![Partition::Private],
+            false => profiles.iter().cloned().map(Partition::Profile).collect(),
+        };
+        let anchors: Vec<SharedProfile> = partitions
+            .into_iter()
             .map(|partition| self.clearable(partition))
             .collect();
         async move {

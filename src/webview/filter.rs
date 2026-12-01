@@ -15,7 +15,7 @@ use super::{
 use crate::{config::Privacy, internal, locale::Locale};
 use magpie_engine::{
     blocker::{Decision, DecodedDataUri, Resource, captcha, decode_data_uri},
-    tracking::trimmed_referrer,
+    tracking::{Referrer, referrer},
 };
 
 const PRIVACY_HEADERS: [(PCWSTR, PCWSTR); 2] = [(w!("DNT"), w!("1")), (w!("Sec-GPC"), w!("1"))];
@@ -116,12 +116,14 @@ fn send_language(headers: &ICoreWebView2HttpRequestHeaders, locale: Locale) -> R
 }
 
 fn trim_referrer(headers: &ICoreWebView2HttpRequestHeaders, destination: &Url) -> Result<()> {
-    let referrer = header(headers, REFERER)?.and_then(|value| Url::parse(&value).ok());
-    let Some(trimmed) = referrer.and_then(|referrer| trimmed_referrer(&referrer, destination))
-    else {
+    let Some(source) = header(headers, REFERER)?.and_then(|value| Url::parse(&value).ok()) else {
         return Ok(());
     };
-    unsafe { headers.SetHeader(REFERER, &HSTRING::from(trimmed)) }
+    match referrer(&source, destination) {
+        Referrer::Keep => Ok(()),
+        Referrer::Trim(origin) => unsafe { headers.SetHeader(REFERER, &HSTRING::from(origin)) },
+        Referrer::Remove => unsafe { headers.RemoveHeader(REFERER) },
+    }
 }
 
 fn context(

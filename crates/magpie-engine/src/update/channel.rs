@@ -26,7 +26,8 @@ impl Channel {
     pub fn offers(self, candidate: &Version, current: &Version) -> bool {
         match self {
             Self::Stable => candidate > current,
-            Self::Nightly => !current.nightly() || candidate > current,
+            Self::Nightly if current.nightly() => candidate > current,
+            Self::Nightly => candidate.release() >= *current,
         }
     }
 }

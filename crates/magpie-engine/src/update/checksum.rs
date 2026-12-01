@@ -3,6 +3,8 @@ use super::Asset;
 const SHA256_HEX_LENGTH: usize = 64;
 const SINGLE_SUFFIX: &str = ".sha256";
 const LISTS: [&str; 3] = ["checksums.txt", "sha256sums", "sha256sums.txt"];
+const BINARY_MARKER: char = '*';
+const PATH_SEPARATORS: [char; 2] = ['/', '\\'];
 
 fn single_for(asset: &Asset, name: &str) -> bool {
     asset
@@ -29,11 +31,15 @@ fn hash(text: &str) -> Option<String> {
     valid.then(|| text.to_ascii_lowercase())
 }
 
+fn file_name(field: &str) -> &str {
+    let unmarked = field.strip_prefix(BINARY_MARKER).unwrap_or(field);
+    unmarked.rsplit(PATH_SEPARATORS).next().unwrap_or(unmarked)
+}
+
 fn entry(line: &str, name: &str) -> Option<String> {
-    let mut parts = line.split_whitespace();
-    let digest = hash(parts.next()?)?;
-    let file = parts.next().map(|file| file.trim_start_matches('*'));
-    file.is_none_or(|file| file == name).then_some(digest)
+    let (digest, file) = line.trim().split_once(char::is_whitespace)?;
+    let digest = hash(digest)?;
+    (file_name(file.trim_start()) == name).then_some(digest)
 }
 
 pub fn sha256(listing: &str, name: &str) -> Option<String> {

@@ -80,6 +80,7 @@
 
       open(method, url, ...rest) {
         this.#prunes = pruned(url);
+        this.#text = undefined;
         return super.open(method, url, ...rest);
       }
 

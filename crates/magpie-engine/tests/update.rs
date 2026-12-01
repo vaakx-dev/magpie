@@ -242,13 +242,50 @@ fn a_single_checksum_file_verifies_its_asset() {
                 &["magpie.exe", "magpie.exe.sha256", "checksums.txt"],
             ),
         ),
-        (&asset_url("magpie.exe.sha256"), format!("{HASH}\n")),
+        (
+            &asset_url("magpie.exe.sha256"),
+            format!("{HASH}  magpie.exe\n"),
+        ),
     ]);
 
     let Status::Available(offer) = status_on(Platform::WindowsPortable, fetch) else {
         panic!("expected an update");
     };
     assert_eq!(offer.download.unwrap().sha256.as_deref(), Some(LOWER_HASH));
+}
+
+#[test]
+fn checksum_lines_must_name_the_asset() {
+    let sha256_from = |listing: String| {
+        let fetch = github(&[
+            (LATEST, release("v2.0.0", &["magpie.exe", "checksums.txt"])),
+            (&asset_url("checksums.txt"), listing),
+        ]);
+        match status_on(Platform::WindowsPortable, fetch) {
+            Status::Available(offer) => offer.download.unwrap().sha256,
+            other => panic!("expected an update, got {other:?}"),
+        }
+    };
+    let other = "0".repeat(64);
+
+    assert_eq!(sha256_from(format!("{HASH}\n")), None);
+    assert_eq!(
+        sha256_from(format!("{HASH}\n{other}  magpie.exe\n")).as_deref(),
+        Some(other.as_str())
+    );
+    assert_eq!(sha256_from(format!("{HASH}  magpie.exe.old\n")), None);
+    for listing in [
+        format!("{HASH} *magpie.exe\n"),
+        format!("{HASH}  ./magpie.exe\n"),
+        format!("{HASH}  dist/windows/magpie.exe\n"),
+        format!("{other}  notmagpie.exe\n{HASH}  magpie.exe\n"),
+    ] {
+        assert_eq!(
+            sha256_from(listing.clone()).as_deref(),
+            Some(LOWER_HASH),
+            "{listing}"
+        );
+    }
 }
 
 #[test]
@@ -358,8 +395,10 @@ fn the_nightly_channel_offers_each_newer_nightly_once() {
         other => panic!("expected an update, got {other:?}"),
     };
 
+    assert_eq!(offered_version(status("0.1.0")), latest);
     assert_eq!(offered_version(status("0.1.1")), latest);
-    assert_eq!(offered_version(status("0.2.0")), latest);
+    assert_eq!(status("0.1.2"), Status::UpToDate);
+    assert_eq!(status("0.2.0"), Status::UpToDate);
     assert_eq!(
         offered_version(status("0.1.1-nightly.202611261300")),
         latest

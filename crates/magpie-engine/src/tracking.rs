@@ -1,8 +1,17 @@
-use url::Url;
+use url::{Url, form_urlencoded};
 
 use crate::host::within;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Referrer {
+    Keep,
+    Trim(String),
+    Remove,
+}
+
 const WEB_SCHEMES: [&str; 2] = ["http", "https"];
+const SECURE_SCHEME: &str = "https";
+const INSECURE_SCHEME: &str = "http";
 const CAMPAIGN_PREFIX: &str = "utm_";
 const CLICK_IDS: [&str; 20] = [
     "fbclid",
@@ -32,8 +41,11 @@ const SITE_PARAMS: [(&str, &str); 3] = [
     ("spotify.com", "si"),
 ];
 
-fn key(pair: &str) -> &str {
-    pair.split_once('=').map_or(pair, |(key, _)| key)
+fn key(pair: &str) -> String {
+    form_urlencoded::parse(pair.as_bytes())
+        .next()
+        .map(|(key, _)| key.to_lowercase())
+        .unwrap_or_default()
 }
 
 fn tracks(key: &str, host: &str) -> bool {
@@ -54,7 +66,7 @@ pub fn stripped(url: &Url) -> Option<Url> {
     let pairs = query.split('&');
     let kept: Vec<&str> = pairs
         .clone()
-        .filter(|pair| !tracks(key(pair), host))
+        .filter(|pair| !tracks(&key(pair), host))
         .collect();
     if kept.len() == pairs.count() {
         return None;
@@ -64,11 +76,21 @@ pub fn stripped(url: &Url) -> Option<Url> {
     Some(clean)
 }
 
-pub fn trimmed_referrer(referrer: &Url, destination: &Url) -> Option<String> {
+fn downgrade(from: &Url, to: &Url) -> bool {
+    from.scheme() == SECURE_SCHEME && to.scheme() == INSECURE_SCHEME
+}
+
+pub fn referrer(referrer: &Url, destination: &Url) -> Referrer {
+    if downgrade(referrer, destination) {
+        return Referrer::Remove;
+    }
     let origin = referrer.origin();
     if !origin.is_tuple() || origin == destination.origin() {
-        return None;
+        return Referrer::Keep;
     }
     let trimmed = format!("{}/", origin.ascii_serialization());
-    (trimmed != referrer.as_str()).then_some(trimmed)
+    match trimmed == referrer.as_str() {
+        true => Referrer::Keep,
+        false => Referrer::Trim(trimmed),
+    }
 }

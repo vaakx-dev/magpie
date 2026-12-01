@@ -7,7 +7,8 @@ use windows::core::Result;
 
 use super::{
     native::{Native, report},
-    signal::{Signal, Signals, text},
+    signal::{Signal, Signals},
+    token::Token,
 };
 use crate::zoom::Step;
 
@@ -25,10 +26,9 @@ pub(super) fn factor(controller: &ICoreWebView2Controller) -> Result<f64> {
     Ok(factor)
 }
 
-fn step(args: &ICoreWebView2WebMessageReceivedEventArgs) -> Result<Option<Step>> {
-    let json = text(|value| unsafe { args.WebMessageAsJson(value) })?;
-    let message = serde_json::from_str::<Message>(&json).ok();
-    Ok(message.map(|Message::Zoom { step }| step))
+fn step(json: &str) -> Option<Step> {
+    let Message::Zoom { step } = serde_json::from_str(json).ok()?;
+    Some(step)
 }
 
 fn disable_native_zoom(webview: &ICoreWebView2) -> Result<()> {
@@ -42,10 +42,13 @@ pub(super) fn set(controller: &ICoreWebView2Controller, wanted: f64) -> Result<(
     unsafe { controller.SetZoomFactor(wanted) }
 }
 
-fn on_wheel(native: &Native, signals: Signals) -> Result<()> {
-    native.install(SCRIPT)?;
+fn on_wheel(native: &Native, token: Token, signals: Signals) -> Result<()> {
+    native.install(&token.script(SCRIPT))?;
     let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
-        if let Some(step) = args.as_ref().map(step).transpose()?.flatten() {
+        let stepped = args
+            .and_then(|args| token.open(&args))
+            .and_then(|json| step(&json));
+        if let Some(step) = stepped {
             signals.send(Signal::Zoom(step));
         }
         Ok(())
@@ -61,9 +64,9 @@ fn on_drift(controller: &ICoreWebView2Controller, signals: Signals) -> Result<()
     unsafe { controller.add_ZoomFactorChanged(&handler, &mut 0) }
 }
 
-pub fn wire(native: &Native, signals: &Signals) -> Result<()> {
+pub fn wire(native: &Native, token: Token, signals: &Signals) -> Result<()> {
     disable_native_zoom(&native.webview)?;
-    on_wheel(native, signals.clone())?;
+    on_wheel(native, token, signals.clone())?;
     on_drift(&native.controller, signals.clone())
 }
 

@@ -33,6 +33,7 @@ mod signal;
 pub mod sleep;
 mod snapshot;
 mod sponsorblock;
+mod token;
 mod youtube;
 mod zoom;
 
@@ -60,13 +61,13 @@ pub use memory::{FrameId, Memory};
 pub use permission::Access;
 pub use permission::Prompt as PermissionPrompt;
 pub use profile::default_downloads;
-pub use runtime::{Environment, Escape, Runtime, Setup};
+pub use runtime::{Environment, Escape, Runtime, Setup, window_handle};
 pub use snapshot::{HEIGHT_PX as SNAPSHOT_HEIGHT_PX, WIDTH_PX as SNAPSHOT_WIDTH_PX};
 
 use crate::{
     backdrop::{Backdrop, Surfaces},
     find::Matches,
-    internal,
+    internal::{self, Page},
     reader::Config as ReaderStyle,
     storage::{
         permissions::{Kind, Origin, State},
@@ -83,7 +84,7 @@ use filter::Filter;
 use focus::Focus;
 use magpie_engine::{
     blocker::{site, web_site},
-    sponsorblock::Request,
+    sponsorblock::{Request, VideoId},
 };
 use media::{Control, Track};
 use native::{Native, Placement, Rounded, report};
@@ -93,6 +94,7 @@ use runtime::{Created, Generation};
 use scrollbar::Scrollbars;
 use signal::{CurrentPage, History, Signal, Signals};
 use sleep::Activity;
+use token::Token;
 
 const PAINT_SETTLE: Duration = Duration::from_millis(1500);
 const NEW_TAB_TITLE: &str = "New Tab";
@@ -222,25 +224,26 @@ fn wire(created: &Created, runtime: &Rc<Runtime>, signals: &Signals) -> Result<(
         ..
     } = created;
     let page = CurrentPage::default();
+    let token = Token::new();
     navigation::wire(native, Rc::clone(runtime), Rc::clone(&page), signals)?;
     input::wire(&native.controller, Rc::clone(runtime), signals)?;
     audio::wire(&native.webview, signals)?;
     darkmode::wire(&native.webview, signals.clone())?;
-    link::wire(native, signals.clone())?;
+    link::wire(native, token.clone(), signals.clone())?;
     context_menu::wire(native, environment, signals.clone())?;
     devtools::wire(&native.webview)?;
-    zoom::wire(native, signals)?;
+    zoom::wire(native, token.clone(), signals)?;
     find::wire(&native.webview, signals)?;
-    media::wire(native, signals.clone())?;
+    media::wire(native, token.clone(), signals.clone())?;
     fullscreen::wire(&native.webview, signals.clone())?;
     crash::wire(&native.webview, signals.clone())?;
     permission::wire(&native.webview, Rc::clone(runtime), signals.clone())?;
     scheme::wire(&native.webview, signals.clone())?;
     download::wire(&native.webview, Rc::clone(runtime), signals.clone())?;
     cosmetic::wire(native, Arc::clone(runtime.shield()))?;
-    sponsorblock::wire(native, signals.clone())?;
-    reader::wire(&native.webview, signals.clone())?;
-    autofill::wire(native, signals.clone())?;
+    sponsorblock::wire(native, token.clone(), signals.clone())?;
+    reader::wire(native, token.clone(), signals.clone())?;
+    autofill::wire(native, token, signals.clone())?;
     youtube::wire(native, Rc::clone(runtime))?;
     filter::wire(
         &native.webview,
@@ -474,7 +477,7 @@ impl WebView {
             return;
         }
         reader::toggle(
-            &native.webview,
+            native,
             &self.runtime.reader(),
             self.runtime.language().locale(),
         );
@@ -1007,19 +1010,35 @@ impl WebView {
     }
 
     fn answer(&self, request: Request, cx: &mut Context<Self>) {
+        let video = request.video.clone();
         let answer = self.runtime.sponsorblock_answer(request);
         let reply = cx.background_spawn(async move { answer().json() });
         cx.spawn(async move |view, cx| {
             let json = reply.await;
-            view.update(cx, |view, _| view.post(&json)).ok();
+            view.update(cx, |view, _| view.post_to_video(&video, &json))
+                .ok();
         })
         .detach();
     }
 
-    pub fn post(&self, json: &str) {
-        if let Some(native) = &self.native {
+    fn post_where(&self, showing: impl FnOnce(&Url) -> bool, json: &str) {
+        let Some(native) = &self.native else {
+            return;
+        };
+        if native.source().as_ref().is_some_and(showing) {
             native.post(json);
         }
+    }
+
+    fn post_to_video(&self, video: &VideoId, json: &str) {
+        self.post_where(
+            |source| VideoId::from_url(source).as_ref() == Some(video),
+            json,
+        );
+    }
+
+    pub fn post_to(&self, page: Page, json: &str) {
+        self.post_where(|source| Page::of(source) == Some(page), json);
     }
 
     fn emit_visit(&self, event: fn(Visit) -> Event, cx: &mut Context<Self>) {

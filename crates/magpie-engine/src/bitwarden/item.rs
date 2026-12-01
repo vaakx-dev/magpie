@@ -1,3 +1,5 @@
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -58,7 +60,7 @@ pub struct Draft {
     login: SealedLogin,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
 pub struct Login {
     pub id: CipherId,
     pub name: String,
@@ -72,6 +74,27 @@ pub struct Login {
 
 const LOGIN_TYPE: u8 = 1;
 const PASSWORD_HISTORY_LIMIT: usize = 5;
+const REDACTED: &str = "<redacted>";
+
+fn redacted(secret: &Option<String>) -> Option<&'static str> {
+    secret.as_ref().map(|_| REDACTED)
+}
+
+impl fmt::Debug for Login {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter
+            .debug_struct("Login")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("username", &self.username)
+            .field("password", &redacted(&self.password))
+            .field("totp", &redacted(&self.totp))
+            .field("notes", &self.notes)
+            .field("uris", &self.uris)
+            .field("favorite", &self.favorite)
+            .finish()
+    }
+}
 
 fn sealed_text(text: &str, key: &SymmetricKey) -> Result<Option<CipherString>, Error> {
     (!text.is_empty())
