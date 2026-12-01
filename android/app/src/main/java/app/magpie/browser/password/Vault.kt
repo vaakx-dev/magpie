@@ -71,6 +71,12 @@ fun parseLogins(json: String): List<Login> {
 
 fun parseCode(json: String): String = JSONObject(json).optString("code")
 
+private const val NO_ANSWER = "Magpie's core library didn't answer. Try again"
+
+private fun status(reply: String?): Status = reply?.let(::parseStatus) ?: Status(Lock.Unavailable, error = NO_ANSWER)
+
+private fun logins(reply: String?): List<Login> = reply?.let(::parseLogins).orEmpty()
+
 class Vault(context: Context) {
     private val savedKey = SavedKey(context)
     private val opening = Mutex()
@@ -79,29 +85,29 @@ class Vault(context: Context) {
         if (!MagpieCore.loaded) return Status(Lock.Unavailable)
         return opening.withLock {
             core { savedKey.dropLegacy() }
-            val status = core { parseStatus(MagpieCore.bitwardenStatus()) }
+            val status = core { status(MagpieCore.bitwardenStatus()) }
             if (status.lock == Lock.Locked) unlockWithSavedKey(status) else status
         }
     }
 
     suspend fun signIn(server: String, email: String, password: String): Status =
-        keepingKey(core { parseStatus(MagpieCore.bitwardenSignIn(server, email, password)) })
+        keepingKey(core { status(MagpieCore.bitwardenSignIn(server, email, password)) })
 
     suspend fun answer(method: Method, code: String): Status =
-        keepingKey(core { parseStatus(MagpieCore.bitwardenAnswer(method.key, code)) })
+        keepingKey(core { status(MagpieCore.bitwardenAnswer(method.key, code)) })
 
-    suspend fun sendEmailCode(): Status = core { parseStatus(MagpieCore.bitwardenSendEmailCode()) }
+    suspend fun sendEmailCode(): Status = core { status(MagpieCore.bitwardenSendEmailCode()) }
 
-    suspend fun unlock(password: String): Status = keepingKey(core { parseStatus(MagpieCore.bitwardenUnlock(password)) })
+    suspend fun unlock(password: String): Status = keepingKey(core { status(MagpieCore.bitwardenUnlock(password)) })
 
     suspend fun lock(): Status = core {
         savedKey.forget()
-        parseStatus(MagpieCore.bitwardenLock())
+        status(MagpieCore.bitwardenLock())
     }
 
     suspend fun signOut(): Status = core {
         savedKey.forget()
-        parseStatus(MagpieCore.bitwardenSignOut())
+        status(MagpieCore.bitwardenSignOut())
     }
 
     private suspend fun keepingKey(status: Status): Status {
@@ -126,18 +132,18 @@ class Vault(context: Context) {
     }
 
     private fun unlockWith(key: ByteArray): Status = try {
-        parseStatus(MagpieCore.bitwardenUnlockWithKey(key))
+        status(MagpieCore.bitwardenUnlockWithKey(key))
     } finally {
         key.fill(0)
     }
 
-    suspend fun matches(url: String): List<Login> = core { parseLogins(MagpieCore.bitwardenMatches(url)) }
+    suspend fun matches(url: String): List<Login> = core { logins(MagpieCore.bitwardenMatches(url)) }
 
-    suspend fun search(query: String): List<Login> = core { parseLogins(MagpieCore.bitwardenSearch(query)) }
+    suspend fun search(query: String): List<Login> = core { logins(MagpieCore.bitwardenSearch(query)) }
 
-    suspend fun totp(secret: String): String = core { parseCode(MagpieCore.bitwardenTotp(secret)) }
+    suspend fun totp(secret: String): String = core { MagpieCore.bitwardenTotp(secret)?.let(::parseCode).orEmpty() }
 
-    suspend fun generatePassword(): String = core { MagpieCore.bitwardenGeneratePassword() }
+    suspend fun generatePassword(): String? = core { MagpieCore.bitwardenGeneratePassword() }
 
     private suspend fun <T> core(call: () -> T): T = withContext(Dispatchers.IO) { call() }
 }

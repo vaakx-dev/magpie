@@ -94,8 +94,9 @@ private fun Generate(menu: Menu) {
     val generate = {
         menu.run {
             browser.scope.launch {
-                copy(context, "Password", browser.vault.generatePassword(), Content.Secret)
-                Toast.makeText(context, "Password copied", Toast.LENGTH_SHORT).show()
+                val password = browser.vault.generatePassword()
+                password?.let { copy(context, "Password", it, Content.Secret) }
+                Toast.makeText(context, if (password == null) "Couldn't generate a password" else "Password copied", Toast.LENGTH_SHORT).show()
             }
         }
     }

@@ -27,11 +27,11 @@ fun parseView(json: String): View {
 }
 
 data class SponsorBlock(val config: String) {
-    val view: View? by lazy { if (MagpieCore.loaded) parseView(MagpieCore.sponsorBlockView(config)) else null }
+    val view: View? by lazy { if (MagpieCore.loaded) MagpieCore.sponsorBlockView(config)?.let(::parseView) else null }
 
-    fun switch(key: String, on: Boolean): SponsorBlock = SponsorBlock(MagpieCore.sponsorBlockSwitch(config, key, on))
+    fun switch(key: String, on: Boolean): SponsorBlock = MagpieCore.sponsorBlockSwitch(config, key, on)?.let(::SponsorBlock) ?: this
 
-    fun resume(channel: String): SponsorBlock = SponsorBlock(MagpieCore.sponsorBlockResume(config, channel))
+    fun resume(channel: String): SponsorBlock = MagpieCore.sponsorBlockResume(config, channel)?.let(::SponsorBlock) ?: this
 
     fun answer(request: String): JSONObject? =
         if (MagpieCore.loaded) MagpieCore.sponsorBlockAnswer(config, request)?.let(::JSONObject) else null

@@ -52,7 +52,7 @@ private class Actions(private val browser: Browser, private val tab: Tab, privat
     }
 
     fun save(url: String) = finish {
-        val flags = if (privately) GeckoWebExecutor.FETCH_FLAGS_PRIVATE else GeckoWebExecutor.FETCH_FLAGS_NONE
+        val flags = if (privately) GeckoWebExecutor.FETCH_FLAGS_PRIVATE else GeckoWebExecutor.FETCH_FLAGS_ANONYMOUS
         GeckoWebExecutor(browser.engine.runtime).fetch(WebRequest.Builder(url).referrer(tab.url).build(), flags)
             .accept({ response -> response?.let { browser.downloads.save(it, tab.retention) } }, { notify("Couldn't save image") })
     }

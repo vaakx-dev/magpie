@@ -66,7 +66,7 @@ class Updates(
             val abis = Build.SUPPORTED_ABIS.joinToString(",")
             val channel = settings.updateChannel.name
             phase = try {
-                withContext(Dispatchers.IO) { parseStatus(MagpieCore.updateCheck(dataDir, version, abis, channel)) }
+                withContext(Dispatchers.IO) { MagpieCore.updateCheck(dataDir, version, abis, channel)?.let(::parseStatus) ?: Phase.Failed(UNREADABLE) }
             } catch (unreadable: JSONException) {
                 Phase.Failed(UNREADABLE)
             }

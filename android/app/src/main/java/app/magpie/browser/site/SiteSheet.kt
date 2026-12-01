@@ -115,6 +115,12 @@ private fun ClearData(browser: Browser, site: Site, onDone: () -> Unit) {
 }
 
 @Composable
+private fun PrivateData() {
+    Section("Data")
+    Note("Private tabs keep this site's data only until you close them.")
+}
+
+@Composable
 fun SiteSheet(browser: Browser, tab: Tab, onDismiss: () -> Unit) {
     val origin = Origin.of(tab.url)
     val site = Site.of(tab.url)
@@ -128,7 +134,8 @@ fun SiteSheet(browser: Browser, tab: Tab, onDismiss: () -> Unit) {
         Section("This site")
         Shield(browser, tab, site)
         ForceDark(browser, tab, site)
-        if (tab.space.profile != Profile.Private) Permissions(browser, origin)
+        if (tab.space.profile == Profile.Private) return@Sheet PrivateData()
+        Permissions(browser, origin)
         Section("Data")
         ClearData(browser, site, onDismiss)
     }
