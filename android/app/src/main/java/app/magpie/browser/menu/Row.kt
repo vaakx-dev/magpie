@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import app.magpie.browser.favicon.Favicon
 import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.IconAction
+import app.magpie.browser.theme.bare
 
 val PANEL_PADDING = 4.dp
 val ROW_HEIGHT = 44.dp
@@ -114,7 +115,7 @@ fun Drill(icon: ImageVector, label: String, onEnter: () -> Unit) {
 
 @Composable
 fun Link(url: String, title: String, onOpen: () -> Unit) {
-    Line(leading = { Favicon(url, ICON_SIZE) }, label = title.ifBlank { url }, modifier = Modifier.clickable(onClick = onOpen))
+    Line(leading = { Favicon(url, ICON_SIZE) }, label = title.ifBlank { bare(url) }, modifier = Modifier.clickable(onClick = onOpen))
 }
 
 @Composable

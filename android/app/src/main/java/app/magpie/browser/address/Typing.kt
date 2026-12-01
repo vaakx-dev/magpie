@@ -71,6 +71,7 @@ import app.magpie.browser.clipboard.Content
 import app.magpie.browser.clipboard.copy
 import app.magpie.browser.favicon.Favicon
 import app.magpie.browser.favorite.Grid
+import app.magpie.browser.theme.bare
 
 private val FIELD_SHAPE = RoundedCornerShape(8.dp)
 private val CARD_SHAPE = RoundedCornerShape(12.dp)
@@ -154,7 +155,7 @@ private fun Current(tab: Tab, onEdit: () -> Unit) {
         Favicon(tab.url, 34.dp, tab.retention)
         Column(Modifier.weight(1f)) {
             Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(tab.url, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.5.sp, color = colors.onSurfaceVariant)
+            Text(bare(tab.url), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.5.sp, color = colors.onSurfaceVariant)
         }
         Row {
             Action(Icons.Outlined.Share, "Share") { share(context, tab) }

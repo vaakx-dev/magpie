@@ -55,8 +55,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -77,6 +75,7 @@ import app.magpie.browser.menu.Divider
 import app.magpie.browser.menu.Floating
 import app.magpie.browser.menu.Item
 import app.magpie.browser.settings.ConfirmClearBrowsingData
+import app.magpie.browser.settings.Edge
 import app.magpie.browser.settings.MenuSide
 import app.magpie.browser.space.Profile
 import app.magpie.browser.space.Space
@@ -221,9 +220,8 @@ private fun Ghost(tab: Tab, hero: Hero) {
 }
 
 private fun DrawScope.backdrop(color: Color, hero: Hero) {
-    val pageBottom = hero.page.bottom
-    drawRect(color, size = Size(size.width, pageBottom))
-    drawRect(color, Offset(0f, pageBottom), alpha = hero.dockAlpha)
+    drawRect(color, alpha = hero.dockAlpha)
+    drawRect(color, hero.page.topLeft, hero.page.size)
 }
 
 @Composable
@@ -362,7 +360,7 @@ private fun SwitcherMenu(switcher: Switcher, onSettings: () -> Unit, onDismiss: 
         choose { open() }
         onDismiss()
     }
-    Floating(browser.settings.menuSide, onDismiss = { switcher.menu = false }) {
+    Floating(browser.settings.menuSide, Edge.Bottom, onDismiss = { switcher.menu = false }) {
         Item(Icons.Outlined.Add, "New tab", onClick = { openTab { browser.open(switcher.space) } })
         Item(Icons.Outlined.VisibilityOff, "New private tab", onClick = { openTab(browser::openPrivate) })
         Item(Icons.Outlined.AddToPhotos, "New space", onClick = { choose { switcher.creating = true } })

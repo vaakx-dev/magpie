@@ -56,4 +56,17 @@ class SettingsTest {
         assertEquals(source.privacy, target.privacy)
         assertEquals(source.forceDark, target.forceDark)
     }
+
+    @Test
+    fun addressBarStartsAtTheBottomAndKeepsItsPlaceAcrossRestartsAndBackups() {
+        val preferences = MemoryPreferences()
+        assertEquals(Edge.Bottom, Settings(preferences).addressBar)
+
+        Settings(preferences).addressBar = Edge.Top
+        val restarted = Settings(preferences)
+        val restored = Settings(MemoryPreferences()).apply { restore(restarted.saved()) }
+
+        assertEquals(Edge.Top, restarted.addressBar)
+        assertEquals(Edge.Top, restored.addressBar)
+    }
 }

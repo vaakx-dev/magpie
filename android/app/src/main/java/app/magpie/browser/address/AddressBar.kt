@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -148,11 +147,11 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, actions: Action
             onTap = actions.onType,
             onMove = { total ->
                 swipe.move(total)
-                if (swipe.axis == Axis.Up) hero.pull(total)
+                if (swipe.axis == Axis.Vertical) hero.pull(total)
             },
             onRelease = { total, velocity ->
                 if (browser.across(swipe)) browser.swipeTo(total.x, tabThresholdPx)
-                if (swipe.axis == Axis.Up) hero.release(total, velocity)
+                if (swipe.axis == Axis.Vertical) hero.release(total, velocity)
                 swipe.reset()
             },
         ),
@@ -182,11 +181,8 @@ class Actions(val onType: () -> Unit, val onSite: () -> Unit, val onMenu: () -> 
 
 @Composable
 fun AddressBar(browser: Browser, swipe: Swipe, hero: Hero, actions: Actions, menu: @Composable () -> Unit) {
-    val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth()
-            .background(colors.surface)
-            .navigationBarsPadding()
             .height(BAR_HEIGHT)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,6 +66,7 @@ import app.magpie.browser.password.PasswordSheet
 import app.magpie.browser.permission.SitePrompt
 import app.magpie.browser.permission.SystemPrompt
 import app.magpie.browser.prompt.PromptView
+import app.magpie.browser.settings.Edge
 import app.magpie.browser.settings.SettingsScreen
 import app.magpie.browser.site.SiteSheet
 import app.magpie.browser.update.UpdateBanner
@@ -74,10 +78,37 @@ private val COVERS_PAGE = setOf(Panel.Typing, Panel.Settings)
 private const val WELCOME_ALPHA = 0.35f
 private val NOTICE_SPACING = 8.dp
 
+@Composable
+private fun barInsets(edge: Edge): WindowInsets = when (edge) {
+    Edge.Top -> WindowInsets.statusBars
+    Edge.Bottom -> WindowInsets.navigationBars
+}
+
+@Composable
+private fun findInsets(edge: Edge): WindowInsets = when (edge) {
+    Edge.Top -> WindowInsets.statusBars
+    Edge.Bottom -> WindowInsets.ime.union(WindowInsets.navigationBars)
+}
+
+@Composable
+private fun Modifier.aboveNavigationBar(): Modifier = windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+
+@Composable
+private fun Modifier.aboveChrome(edge: Edge, chrome: Dp): Modifier = when (edge) {
+    Edge.Top -> aboveNavigationBar()
+    Edge.Bottom -> padding(bottom = chrome)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Modifier.aboveKeyboard(chrome: Dp) =
-    consumeWindowInsets(PaddingValues(bottom = chrome)).windowInsetsPadding(WindowInsets.imeAnimationTarget)
+private fun Modifier.clearOfChrome(edge: Edge, chrome: Dp): Modifier = when (edge) {
+    Edge.Top -> aboveNavigationBar()
+    Edge.Bottom -> consumeWindowInsets(PaddingValues(bottom = chrome))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Modifier.aboveKeyboard() = windowInsetsPadding(WindowInsets.imeAnimationTarget)
 
 @Composable
 fun BrowserScreen(browser: Browser) {
@@ -91,27 +122,23 @@ fun BrowserScreen(browser: Browser) {
     LaunchedEffect(tab?.id) { if (tab?.blank == true) panel = Panel.Typing }
     val swipe = remember { Swipe() }
     val fullScreen = tab?.fullScreen == true
+    val edge = browser.settings.addressBar
     var chrome by remember { mutableStateOf(0.dp) }
-    val insets = if (fullScreen) Modifier else Modifier.statusBarsPadding()
-    val page = if (fullScreen || panel in COVERS_PAGE) Modifier else Modifier.aboveKeyboard(chrome)
-    BackHandler(enabled = tab?.canGoBack == true) { tab?.session?.goBack() }
-    BackHandler(enabled = fullScreen) { tab?.session?.exitFullScreen() }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(insets)) {
-        Box(Modifier.weight(1f).fillMaxWidth().then(page).onGloballyPositioned { hero.page = it.bounds() }) {
-            val pullable = panel == null && !hero.shown && !fullScreen && tab?.blank == false
-            tab?.let { Page(it, pullable, onView = { created -> hero.view = created }) }
-            if (!fullScreen) {
-                if (tab?.blank != false) Welcome()
-                Progress(tab?.progress ?: PROGRESS_DONE)
-            }
-        }
-        if (!fullScreen) Column(Modifier.onSizeChanged { chrome = with(density) { it.height.toDp() } }) {
+    val insets = if (fullScreen || edge == Edge.Top) Modifier else Modifier.statusBarsPadding()
+    val clear = if (fullScreen) Modifier else Modifier.clearOfChrome(edge, chrome)
+    val keyboard = if (fullScreen || panel in COVERS_PAGE) Modifier else Modifier.aboveKeyboard()
+    val bar = @Composable {
+        Column(Modifier.onSizeChanged { chrome = with(density) { it.height.toDp() } }) {
             when {
                 panel == Panel.Find && tab != null ->
-                    Box(Modifier.background(MaterialTheme.colorScheme.surface).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
+                    Box(Modifier.background(MaterialTheme.colorScheme.surface).windowInsetsPadding(findInsets(edge))) {
                         FindBar(tab, onClose = close)
                     }
-                else -> Box(Modifier.graphicsLayer { alpha = hero.barAlpha; translationY = hero.barShift }) {
+                else -> Box(
+                    Modifier.graphicsLayer { alpha = hero.barAlpha; translationY = hero.barShift }
+                        .background(MaterialTheme.colorScheme.surface)
+                        .windowInsetsPadding(barInsets(edge)),
+                ) {
                     val actions = Actions(onType = { panel = Panel.Typing }, onSite = { panel = Panel.Site }, onMenu = { panel = Panel.Menu })
                     AddressBar(browser, swipe, hero, actions) {
                         if (panel == Panel.Menu) MenuPopup(browser, onOpen = { panel = it }, onDismiss = close)
@@ -120,13 +147,27 @@ fun BrowserScreen(browser: Browser) {
             }
         }
     }
+    BackHandler(enabled = tab?.canGoBack == true) { tab?.session?.goBack() }
+    BackHandler(enabled = fullScreen) { tab?.session?.exitFullScreen() }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(insets)) {
+        if (!fullScreen && edge == Edge.Top) bar()
+        Box(Modifier.weight(1f).fillMaxWidth().then(clear).then(keyboard).onGloballyPositioned { hero.page = it.bounds() }) {
+            val pullable = panel == null && !hero.shown && !fullScreen && tab?.blank == false
+            tab?.let { Page(it, pullable, onView = { created -> hero.view = created }) }
+            if (!fullScreen) {
+                if (tab?.blank != false) Welcome()
+                Progress(tab?.progress ?: PROGRESS_DONE)
+            }
+        }
+        if (!fullScreen && edge == Edge.Bottom) bar()
+    }
     if (hero.shown) {
         TabSwitcher(browser, hero, notices = { Notices(browser, swipe, Modifier.matchParentSize()) }) {
             hero.hide()
             panel = Panel.Settings
         }
     }
-    if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().padding(bottom = chrome))
+    if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().aboveChrome(edge, chrome))
     when (panel) {
         Panel.Typing -> Typing(browser, onDismiss = close)
         Panel.Site -> tab?.let { SiteSheet(browser, it, onDismiss = close) }

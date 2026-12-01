@@ -76,7 +76,7 @@ fun General(browser: Browser) {
                 "Swipe address bar to switch tabs",
                 checked = settings.swipeTabs,
                 onChange = { settings.swipeTabs = it },
-                detail = "Swipe up on it to see all tabs",
+                detail = "Swipe ${settings.addressBar.towardPage} on it to see all tabs",
             )
         },
     )

@@ -18,7 +18,7 @@ class SuggestionsTest {
         val recent = suggestions("  ", bookmarks, visits)
 
         assertEquals(visits.map { it.url }, recent.map { it.target })
-        assertEquals("https://example.org/crows", recent.last().label)
+        assertEquals("example.org/crows", recent.last().label)
     }
 
     @Test
@@ -26,7 +26,7 @@ class SuggestionsTest {
         val matches = suggestions(" news ", bookmarks, visits)
 
         assertEquals(
-            listOf(Suggestion(Source.Search, "news", "Search", "news"), Suggestion(Source.Bookmark, "Morning news", "https://news.example.org/", "https://news.example.org/")),
+            listOf(Suggestion(Source.Search, "news", "Search", "news"), Suggestion(Source.Bookmark, "Morning news", "news.example.org", "https://news.example.org/")),
             matches,
         )
     }

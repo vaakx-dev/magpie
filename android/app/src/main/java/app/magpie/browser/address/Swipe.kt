@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
-enum class Axis { Across, Up }
+enum class Axis { Across, Vertical }
 
 val SWIPE_TAB_DISTANCE = 60.dp
 
@@ -27,7 +27,7 @@ class Swipe {
         private set
 
     fun move(total: Offset) {
-        axis = axis ?: if (abs(total.x) > abs(total.y)) Axis.Across else Axis.Up
+        axis = axis ?: if (abs(total.x) > abs(total.y)) Axis.Across else Axis.Vertical
         offset = total
     }
 

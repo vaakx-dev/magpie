@@ -29,6 +29,11 @@ enum class MenuSide(val label: String) {
     val placement: String get() = "Menu on the ${label.lowercase()}"
 }
 
+enum class Edge(val label: String, val towardPage: String) {
+    Top("Top", "down"),
+    Bottom("Bottom", "up"),
+}
+
 sealed interface Preference {
     data class Text(val text: String) : Preference
 
@@ -65,6 +70,7 @@ private const val PAUSED_SITES = "paused_sites"
 private const val FORCE_DARK = "force_dark"
 private const val FORCE_DARK_SITES = "force_dark_sites"
 private const val MENU_SIDE = "menu_side"
+private const val ADDRESS_BAR = "address_bar"
 private const val SWIPE_TABS = "swipe_tabs"
 private const val BACKGROUND_PLAY = "background_play"
 private const val AUTO_UPDATE = "auto_update"
@@ -86,6 +92,7 @@ private val KEYS = setOf(
     FORCE_DARK,
     FORCE_DARK_SITES,
     MENU_SIDE,
+    ADDRESS_BAR,
     SWIPE_TABS,
     BACKGROUND_PLAY,
     AUTO_UPDATE,
@@ -121,6 +128,8 @@ class Settings(private val preferences: SharedPreferences) {
     var theme: ThemeMode by stored({ enumValue(THEME, ThemeMode.System) }) { putString(THEME, it.name) }
 
     var menuSide: MenuSide by stored({ enumValue(MENU_SIDE, MenuSide.Right) }) { putString(MENU_SIDE, it.name) }
+
+    var addressBar: Edge by stored({ enumValue(ADDRESS_BAR, Edge.Bottom) }) { putString(ADDRESS_BAR, it.name) }
 
     var search: Search by stored(::storedSearch) {
         putString(SEARCH_ENGINE, it.engine.name)
