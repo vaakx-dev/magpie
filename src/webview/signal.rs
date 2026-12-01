@@ -37,6 +37,7 @@ pub enum Signal {
     Title(String),
     History(History),
     Finished,
+    Cancelled,
     Favicon(Vec<u8>),
     Opened(Url, Disposition),
     Copied(String),

@@ -17,9 +17,8 @@ use super::{
     window,
 };
 use crate::{
-    address::destination,
+    address::{destination, display},
     config::{Side, Sidebar},
-    internal::Page,
     locale::Text,
     webview::autofill::fillable,
 };
@@ -48,22 +47,6 @@ pub fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("enter", Navigate, context),
         KeyBinding::new("escape", CancelEdit, context),
     ]
-}
-
-fn short_address(url: &Url) -> String {
-    let host = url
-        .host_str()
-        .unwrap_or_default()
-        .trim_start_matches("www.");
-    let path = url.path().trim_end_matches('/');
-    format!("{host}{path}")
-}
-
-fn shown_address(url: &Url) -> String {
-    match Page::of(url) {
-        Some(_) => url.to_string(),
-        None => short_address(url),
-    }
 }
 
 fn plain_button(id: impl Into<ElementId>, icon: Icon, color: Hsla) -> Stateful<Div> {
@@ -134,12 +117,12 @@ impl Browser {
             true => ("stop", Icon::X),
             false => ("reload", Icon::RotateCw),
         };
-        nav_button(id, icon, reloadable, self.colors()).on_click(cx.listener(
-            move |browser, _: &ClickEvent, window, cx| match loading {
-                true => browser.stop(cx),
-                false => browser.reload(&Reload, window, cx),
-            },
-        ))
+        let press = cx.listener(move |browser, _: &ClickEvent, window, cx| match loading {
+            true => browser.stop(cx),
+            false => browser.reload(&Reload, window, cx),
+        });
+        nav_button(id, icon, reloadable, self.colors())
+            .when(reloadable, |button| button.on_click(press))
     }
 
     fn favorited(&self) -> bool {
@@ -291,7 +274,7 @@ impl Browser {
             .and_then(|view| view.read(cx).url().cloned());
         let address = url.as_ref().map_or_else(
             || self.text(Text::SearchOrEnterAddress).to_owned(),
-            shown_address,
+            |url| display(url.as_str()),
         );
         let colors = self.colors();
         let hover = colors.surface_hover;

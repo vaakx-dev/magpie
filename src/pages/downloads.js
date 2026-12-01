@@ -31,7 +31,7 @@
 
   const finishedDetails = (download) => {
     const status = FINISHED_STATUS[download.status];
-    const facts = [status || download.size, download.url].join(" · ");
+    const facts = [status || download.size, download.address].join(" · ");
     return [element("span", { className: status ? "detail failed" : "detail", text: facts, title: download.url })];
   };
 

@@ -270,6 +270,32 @@ fn numbered_tabs_count_from_the_top_and_the_last_one_is_always_reachable() {
     assert_eq!(space.tab_at(Position::Last), Some(TabId(6)));
 }
 
+fn closing_active(active: u64) -> Option<u64> {
+    let mut space = space();
+    space.active = Some(TabId(active));
+    space.leave(TabId(active));
+    space.remove(TabId(active));
+    space.active.map(|id| id.0)
+}
+
+#[test]
+fn closing_the_active_tab_selects_its_neighbor() {
+    assert_eq!(closing_active(5), Some(6));
+    assert_eq!(closing_active(4), Some(5));
+    assert_eq!(closing_active(6), Some(5));
+
+    let mut space = space();
+    space.active = Some(TabId(5));
+    space.leave(TabId(6));
+    assert_eq!(space.active, Some(TabId(5)));
+
+    let mut alone = Space::new(SpaceId(1), "Work", "Work");
+    alone.today.push(tab(7));
+    alone.active = Some(TabId(7));
+    alone.leave(TabId(7));
+    assert_eq!(alone.active, None);
+}
+
 #[test]
 fn an_empty_space_has_no_tab_to_cycle_or_jump_to() {
     let space = Space::new(SpaceId(1), "Work", "Work");

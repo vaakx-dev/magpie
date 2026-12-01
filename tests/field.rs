@@ -43,16 +43,71 @@ fn plain_motions_collapse_a_selection_to_its_edge() {
 fn backspace_and_delete_remove_the_selection_or_one_character() {
     let mut buffer = Buffer::new("héllo");
     buffer.move_to(3);
-    buffer.backspace();
+    buffer.erase(Motion::Left);
     assert_eq!(buffer.text(), "hllo");
-    buffer.delete();
+    buffer.erase(Motion::Right);
     assert_eq!(buffer.text(), "hlo");
     buffer.select_to(3);
-    buffer.backspace();
+    buffer.erase(Motion::Left);
     assert_eq!(buffer.text(), "h");
     buffer.select_all();
-    buffer.delete();
+    buffer.erase(Motion::Right);
     assert_eq!(buffer.text(), "");
+}
+
+#[test]
+fn word_motions_stop_at_word_and_punctuation_edges() {
+    let mut buffer = Buffer::new("open  example.com/path now");
+    buffer.move_by(Motion::End);
+    buffer.move_by(Motion::WordLeft);
+    assert_eq!(buffer.cursor(), 23);
+    buffer.move_by(Motion::WordLeft);
+    assert_eq!(buffer.cursor(), 18);
+    buffer.move_by(Motion::WordLeft);
+    assert_eq!(buffer.cursor(), 17);
+    buffer.move_to(0);
+    buffer.move_by(Motion::WordRight);
+    assert_eq!(buffer.cursor(), 6);
+    buffer.select_by(Motion::WordRight);
+    assert_eq!(buffer.selected(), "example");
+}
+
+#[test]
+fn word_erasing_removes_the_word_beside_the_cursor() {
+    let mut buffer = Buffer::new("search magpie birds");
+    buffer.move_by(Motion::End);
+    buffer.erase(Motion::WordLeft);
+    assert_eq!(buffer.text(), "search magpie ");
+    buffer.erase(Motion::WordLeft);
+    assert_eq!(buffer.text(), "search ");
+    buffer.move_to(0);
+    buffer.erase(Motion::WordRight);
+    assert_eq!(buffer.text(), "");
+}
+
+#[test]
+fn undo_takes_back_a_typed_run_at_once_and_redo_brings_it_back() {
+    let mut buffer = Buffer::new("news");
+    buffer.move_by(Motion::End);
+    [" ", "t", "o", "d", "a", "y"]
+        .iter()
+        .for_each(|typed| buffer.insert(typed));
+    buffer.erase(Motion::WordLeft);
+    assert_eq!(buffer.text(), "news ");
+
+    buffer.undo();
+    assert_eq!(buffer.text(), "news today");
+    buffer.undo();
+    assert_eq!(buffer.text(), "news");
+    assert_eq!(buffer.cursor(), 4);
+    buffer.undo();
+    assert_eq!(buffer.text(), "news");
+
+    buffer.redo();
+    assert_eq!(buffer.text(), "news today");
+    buffer.insert("!");
+    buffer.redo();
+    assert_eq!(buffer.text(), "news today!");
 }
 
 #[test]

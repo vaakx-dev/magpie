@@ -25,6 +25,13 @@ fn personal_login(cipher: &Value) -> bool {
         && !cipher["login"].is_null()
 }
 
+fn readable(cipher: Value) -> Option<Sealed> {
+    let id = cipher["id"].to_string();
+    serde_json::from_value(cipher)
+        .inspect_err(|error| eprintln!("magpie: skipped Bitwarden item {id}: {error}"))
+        .ok()
+}
+
 impl Reply {
     pub fn parse(body: &str) -> Result<Self, Error> {
         let wire: Wire = serde_json::from_str(body)?;
@@ -32,8 +39,8 @@ impl Reply {
             .ciphers
             .into_iter()
             .filter(personal_login)
-            .map(serde_json::from_value)
-            .collect::<Result<_, _>>()?;
+            .filter_map(readable)
+            .collect();
         Ok(Self {
             protected_key: wire.profile.key,
             logins,

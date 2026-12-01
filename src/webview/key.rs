@@ -1,15 +1,17 @@
 use gpui::{Keystroke, Modifiers};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F1, VK_F24, VK_LEFT, VK_MENU,
-    VK_OEM_2, VK_OEM_5, VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS, VK_RIGHT, VK_SHIFT,
-    VK_TAB, VK_UP,
+    VK_NEXT, VK_OEM_2, VK_OEM_5, VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS, VK_PRIOR,
+    VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
 };
 
-const NAMED_KEYS: [(VIRTUAL_KEY, &str); 12] = [
+const NAMED_KEYS: [(VIRTUAL_KEY, &str); 14] = [
     (VK_LEFT, "left"),
     (VK_RIGHT, "right"),
     (VK_UP, "up"),
     (VK_DOWN, "down"),
+    (VK_PRIOR, "pageup"),
+    (VK_NEXT, "pagedown"),
     (VK_TAB, "tab"),
     (VK_ESCAPE, "escape"),
     (VK_OEM_COMMA, ","),

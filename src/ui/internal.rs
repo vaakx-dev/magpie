@@ -1,6 +1,6 @@
 use std::{path::Path, sync::RwLock, time::Duration};
 
-use gpui::{App, AsyncApp, Context, Entity, PathPromptOptions, WeakEntity, prelude::*};
+use gpui::{App, AsyncApp, Context, Entity, WeakEntity, prelude::*};
 use url::Url;
 
 use super::{
@@ -19,7 +19,6 @@ use crate::{
         Message, Page,
         settings::{self, Import, Reply, Section, Snapshot},
     },
-    locale::Text,
     pages::{self, LocalTime, PageAction, bookmarks_payload, history_payload, newtab_payload},
     storage::{
         clock::Epoch,
@@ -360,15 +359,9 @@ impl Browser {
     }
 
     fn choose_download_folder(&mut self, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(self.text(Text::UseThisFolder).into()),
-        });
+        let picked = self.pick_folder(cx);
         cx.spawn(async move |browser, cx| {
-            let chosen = picked.await.ok().and_then(|paths| paths.ok()).flatten();
-            let Some(folder) = chosen.and_then(|paths| paths.into_iter().next()) else {
+            let Some(folder) = picked.await else {
                 return;
             };
             browser

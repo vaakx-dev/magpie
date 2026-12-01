@@ -21,7 +21,7 @@
       tile(visit.host),
       element("span", { className: "text" }, [
         element("span", { className: "label", text: visit.title || visit.host }),
-        element("span", { className: "detail", text: visit.url }),
+        element("span", { className: "detail", text: visit.address }),
       ]),
       element("span", { className: "meta", text: time(visit.visited) }),
       element("span", { className: "actions" }, [iconButton("close", "Delete from history", () => remove(visit.url))]),

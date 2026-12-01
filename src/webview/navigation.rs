@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use url::Url;
 use webview2_com::{
@@ -9,7 +9,7 @@ use webview2_com::{
 };
 use windows::{
     Win32::System::Com::IStream,
-    core::{BOOL, HSTRING, Interface, Result},
+    core::{BOOL, HSTRING, Interface, PCWSTR, Result, w},
 };
 
 use super::{
@@ -28,7 +28,21 @@ use crate::{
 };
 use magpie_engine::tracking::stripped;
 
+type Following = Rc<Cell<u64>>;
+
+struct Tracking {
+    page: CurrentPage,
+    following: Following,
+}
+
 const STREAM_CHUNK_BYTES: usize = 16 * 1024;
+const CONTENT_TYPE: PCWSTR = w!("Content-Type");
+
+fn navigation_id(read: impl FnOnce(*mut u64) -> Result<()>) -> Result<u64> {
+    let mut id = 0;
+    read(&mut id)?;
+    Ok(id)
+}
 
 fn redirected(args: &ICoreWebView2NavigationStartingEventArgs) -> Result<bool> {
     let mut redirected = BOOL::default();
@@ -41,6 +55,13 @@ fn traversal(args: &ICoreWebView2NavigationStartingEventArgs) -> Result<bool> {
     let mut kind = COREWEBVIEW2_NAVIGATION_KIND::default();
     unsafe { args.NavigationKind(&mut kind) }?;
     Ok(kind == COREWEBVIEW2_NAVIGATION_KIND_BACK_OR_FORWARD)
+}
+
+fn carries_body(args: &ICoreWebView2NavigationStartingEventArgs) -> Result<bool> {
+    let headers = unsafe { args.RequestHeaders() }?;
+    let mut present = BOOL::default();
+    unsafe { headers.Contains(CONTENT_TYPE, &mut present) }?;
+    Ok(present.as_bool())
 }
 
 fn upgrade(privacy: Privacy, url: &Url, redirected: bool) -> Option<Url> {
@@ -60,6 +81,9 @@ fn rewrite(
     url: &Url,
     started: &CurrentPage,
 ) -> Result<Option<Url>> {
+    if carries_body(args)? {
+        return Ok(None);
+    }
     let privacy = runtime.privacy();
     let redirected = redirected(args)?;
     let watch = runtime.focus().redirect(url);
@@ -119,10 +143,11 @@ fn cancel_blocked(
 fn on_starting(
     webview: &ICoreWebView2,
     runtime: Rc<Runtime>,
-    page: CurrentPage,
+    tracking: Tracking,
     requested: Requested,
     signals: Signals,
 ) -> Result<()> {
+    let Tracking { page, following } = tracking;
     let handler = NavigationStartingEventHandler::create(Box::new(move |sender, args| {
         let (Some(sender), Some(args)) = (sender, args) else {
             return Ok(());
@@ -144,6 +169,7 @@ fn on_starting(
             return Ok(());
         }
         *page.borrow_mut() = Some(url.clone());
+        following.set(navigation_id(|id| unsafe { args.NavigationId(id) })?);
         signals.send(Signal::Started(url));
         Ok(())
     }));
@@ -220,13 +246,25 @@ fn cancelled(args: &ICoreWebView2NavigationCompletedEventArgs) -> Result<bool> {
     Ok(status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED)
 }
 
-fn on_completed(webview: &ICoreWebView2, signals: Signals) -> Result<()> {
-    let handler = NavigationCompletedEventHandler::create(Box::new(move |_, args| {
-        let Some(args) = args else {
+fn roll_back(webview: &ICoreWebView2, page: &CurrentPage) -> Result<()> {
+    *page.borrow_mut() = address(|value| unsafe { webview.Source(value) })?;
+    Ok(())
+}
+
+fn on_completed(webview: &ICoreWebView2, tracking: Tracking, signals: Signals) -> Result<()> {
+    let Tracking { page, following } = tracking;
+    let handler = NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
+        let (Some(sender), Some(args)) = (sender, args) else {
             return Ok(());
         };
-        if !cancelled(&args)? {
-            signals.send(Signal::Finished);
+        let latest = navigation_id(|id| unsafe { args.NavigationId(id) })? == following.get();
+        match (cancelled(&args)?, latest) {
+            (false, _) => signals.send(Signal::Finished),
+            (true, true) => {
+                roll_back(&sender, &page)?;
+                signals.send(Signal::Cancelled);
+            }
+            (true, false) => {}
         }
         Ok(())
     }));
@@ -320,10 +358,15 @@ pub fn wire(
 ) -> Result<()> {
     let webview = &native.webview;
     let requested = Rc::clone(&native.requested);
+    let following = Following::default();
+    let tracking = || Tracking {
+        page: Rc::clone(&page),
+        following: Rc::clone(&following),
+    };
     on_starting(
         webview,
         Rc::clone(&runtime),
-        page,
+        tracking(),
         requested,
         signals.clone(),
     )?;
@@ -331,7 +374,7 @@ pub fn wire(
     on_source(native, Rc::clone(&runtime), signals.clone())?;
     on_title(webview, signals.clone())?;
     on_history(webview, signals.clone())?;
-    on_completed(webview, signals.clone())?;
+    on_completed(webview, tracking(), signals.clone())?;
     on_favicon(webview, signals.clone())?;
     on_new_window(webview, runtime, signals.clone())
 }

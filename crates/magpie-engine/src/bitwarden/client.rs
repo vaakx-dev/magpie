@@ -35,6 +35,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024 * 1024;
 const CLIENT_VERSION: &str = "2025.11.0";
 const SUCCESS: std::ops::Range<u16> = 200..300;
+const UNAUTHORIZED: u16 = 401;
 
 impl Default for Client {
     fn default() -> Self {
@@ -49,9 +50,10 @@ impl Default for Client {
 
 impl Reply {
     fn success(self) -> Result<String, Error> {
-        match SUCCESS.contains(&self.status) {
-            true => Ok(self.body),
-            false => Err(Error::rejected(self.status, &self.body)),
+        match self.status {
+            status if SUCCESS.contains(&status) => Ok(self.body),
+            UNAUTHORIZED => Err(Error::Expired),
+            status => Err(Error::rejected(status, &self.body)),
         }
     }
 }

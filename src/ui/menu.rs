@@ -13,6 +13,7 @@ use super::{
     toolbar::{BUTTON_PX, icon_button},
 };
 use crate::{
+    address::display,
     config::Switch,
     darkmode::Mode,
     internal::{Page, settings::Section},
@@ -557,7 +558,7 @@ impl Browser {
     ) -> Option<Stateful<Div>> {
         let url = Url::parse(&visit.url).ok()?;
         let title = match visit.title.is_empty() {
-            true => visit.url.clone(),
+            true => display(&visit.url),
             false => visit.title.clone(),
         };
         let row = entry(self.favicon(&visit.url, cx), title).id(("menu-visit", index));

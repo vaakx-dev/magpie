@@ -104,8 +104,21 @@ const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
 const BAD_REQUEST: u16 = 400;
 const UNAUTHORIZED: u16 = 401;
 
-fn open_all(sealed: &[Sealed], key: &SymmetricKey) -> Result<Vec<Login>, Error> {
-    sealed.iter().map(|item| item.open(key)).collect()
+fn opened(item: Sealed, key: &SymmetricKey) -> Option<(Sealed, Login)> {
+    match item.open(key) {
+        Ok(login) => Some((item, login)),
+        Err(error) => {
+            eprintln!("magpie: skipped Bitwarden item {}: {error}", item.id.0);
+            None
+        }
+    }
+}
+
+fn open_all(sealed: Vec<Sealed>, key: &SymmetricKey) -> (Vec<Sealed>, Vec<Login>) {
+    sealed
+        .into_iter()
+        .filter_map(|item| opened(item, key))
+        .unzip()
 }
 
 fn user_key(snapshot: &Snapshot, password: &str) -> Result<SymmetricKey, Error> {
@@ -182,6 +195,17 @@ impl Pull {
 }
 
 impl Session {
+    fn new(mut snapshot: Snapshot, key: SymmetricKey, access: Option<Access>) -> Self {
+        let (sealed, logins) = open_all(mem::take(&mut snapshot.logins), &key);
+        snapshot.logins = sealed;
+        Self {
+            snapshot,
+            key,
+            logins,
+            access,
+        }
+    }
+
     fn pass(&self) -> Result<Pass, Error> {
         match &self.access {
             Some(access) if access.fresh() => Ok(Pass::Current(access.token.clone())),
@@ -214,8 +238,7 @@ impl Session {
 
     fn absorb(&mut self, fetched: Fetched, folder: &Path) -> Result<(), Error> {
         self.renew(fetched.renewed, folder)?;
-        self.logins = open_all(&fetched.reply.logins, &self.key)?;
-        self.snapshot.logins = fetched.reply.logins;
+        (self.snapshot.logins, self.logins) = open_all(fetched.reply.logins, &self.key);
         self.snapshot.save(folder)
     }
 
@@ -367,13 +390,9 @@ impl Vault {
             refresh_token: CipherString::encrypt(refresh_token.as_bytes(), &key)?,
             logins: reply.logins,
         };
-        snapshot.save(&self.folder)?;
-        Ok(Session {
-            logins: open_all(&snapshot.logins, &key)?,
-            snapshot,
-            key,
-            access: Some(Access::new(tokens)),
-        })
+        let session = Session::new(snapshot, key, Some(Access::new(tokens)));
+        session.snapshot.save(&self.folder)?;
+        Ok(session)
     }
 
     fn unlock_with(
@@ -386,14 +405,8 @@ impl Vault {
             State::SignedOut => return Err(Error::SignedOut),
         };
         let key = key_for(snapshot)?;
-        let logins = open_all(&snapshot.logins, &key)?;
         if let State::Locked(snapshot) = mem::replace(&mut self.state, State::SignedOut) {
-            self.state = State::Unlocked(Session {
-                snapshot,
-                key,
-                logins,
-                access: None,
-            });
+            self.state = State::Unlocked(Session::new(snapshot, key, None));
         }
         Ok(())
     }

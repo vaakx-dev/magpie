@@ -1,16 +1,21 @@
-use std::{collections::HashMap, rc::Rc, time::Duration};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
+};
 
 use futures::StreamExt;
 use gpui::{
     AnyElement, App, Context, Div, Entity, EntityId, FocusHandle, Focusable, Hsla, MouseButton,
-    MouseDownEvent, NavigationDirection, Subscription, Task, Window, div, prelude::*, px, rgba,
-    transparent_black,
+    MouseDownEvent, NavigationDirection, PathPromptOptions, Subscription, Task, Window, div,
+    prelude::*, px, rgba, transparent_black,
 };
 use url::Url;
 
 use super::{
-    Back, CloseTab, EditAddress, Find, Forward, NewTab, OpenDevTools, OpenSettings, Print, Reload,
-    SavePage, ShowDownloads, ShowHistory, SplitView, ToggleReader, ToggleSidebar,
+    Back, CloseTab, EditAddress, Find, Forward, HardReload, NewTab, OpenDevTools, OpenSettings,
+    Print, Reload, SavePage, ShowDownloads, ShowHistory, SplitView, ToggleReader, ToggleSidebar,
     command::{Choice, Command, CommandBar, Lookup, Mode, Options, Outcome, Sources, Target},
     context_menu,
     downloads::{Downloads, open_file, show_in_folder},
@@ -471,13 +476,49 @@ impl Browser {
         }
     }
 
+    pub(super) fn pick_folder(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> impl Future<Output = Option<PathBuf>> + use<> {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(self.text(Text::UseThisFolder).into()),
+        });
+        async move {
+            let chosen = picked.await.ok().and_then(|paths| paths.ok()).flatten();
+            chosen.and_then(|paths| paths.into_iter().next())
+        }
+    }
+
     pub(super) fn download_video(&mut self, video: &Url, cx: &mut Context<Self>) {
-        let folder = self.settings().general.downloads.folder.clone();
-        let Some(target) = folder.or_else(webview::default_downloads) else {
+        let downloads = &self.settings().general.downloads;
+        if downloads.ask.on() {
+            return self.download_video_where_asked(video.clone(), cx);
+        }
+        let Some(target) = downloads.folder.clone().or_else(webview::default_downloads) else {
             return;
         };
+        self.stream_video(video, &target, cx);
+    }
+
+    fn download_video_where_asked(&mut self, video: Url, cx: &mut Context<Self>) {
+        let picked = self.pick_folder(cx);
+        cx.spawn(async move |browser, cx| {
+            let Some(folder) = picked.await else {
+                return;
+            };
+            browser
+                .update(cx, |browser, cx| browser.stream_video(&video, &folder, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn stream_video(&mut self, video: &Url, target: &Path, cx: &mut Context<Self>) {
         let id = self.downloads.update(cx, |downloads, cx| {
-            downloads.stream(video.as_str(), &target, cx)
+            downloads.stream(video.as_str(), target, cx)
         });
         self.announce(id, cx);
     }
@@ -672,6 +713,10 @@ impl Browser {
 
     pub(super) fn reload(&mut self, _: &Reload, _: &mut Window, cx: &mut Context<Self>) {
         self.with_view(cx, WebView::reload);
+    }
+
+    fn hard_reload(&mut self, _: &HardReload, _: &mut Window, cx: &mut Context<Self>) {
+        self.with_view(cx, WebView::hard_reload);
     }
 
     pub(super) fn print(&mut self, _: &Print, _: &mut Window, cx: &mut Context<Self>) {
@@ -1080,6 +1125,7 @@ impl Render for Browser {
             .on_action(cx.listener(Self::back))
             .on_action(cx.listener(Self::forward))
             .on_action(cx.listener(Self::reload))
+            .on_action(cx.listener(Self::hard_reload))
             .on_action(cx.listener(Self::print))
             .on_action(cx.listener(Self::save_page))
             .on_action(cx.listener(Self::open_dev_tools))

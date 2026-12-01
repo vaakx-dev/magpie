@@ -15,6 +15,7 @@ use super::{
     surface::{CONTROL_CORNER_PX, PANEL_CORNER_PX, surface},
 };
 use crate::{
+    address::display,
     config::Side,
     locale::Text,
     storage::session::{Tab, TabId},
@@ -86,7 +87,7 @@ fn domain(address: &str) -> String {
         .ok()
         .as_ref()
         .and_then(web_site)
-        .unwrap_or_else(|| address.to_owned())
+        .unwrap_or_else(|| display(address))
 }
 
 impl Browser {

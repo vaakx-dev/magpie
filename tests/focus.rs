@@ -20,7 +20,7 @@ fn shorts_open_as_normal_videos_on_desktop_and_mobile_youtube() {
             &focus,
             "https://www.youtube.com/shorts/abc123?feature=share"
         ),
-        Some("https://www.youtube.com/watch?v=abc123".to_owned())
+        Some("https://www.youtube.com/watch?v=abc123&feature=share".to_owned())
     );
     assert_eq!(
         redirected(&focus, "https://m.youtube.com/shorts/abc123/"),

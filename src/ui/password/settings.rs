@@ -6,6 +6,7 @@ use super::{
     keyring::{Account, Keyring, Phase, Problem},
 };
 use crate::{
+    address::display,
     internal::settings::{
         Challenge, Host, LoginRow, Method as MethodChoice, Part, PasswordAction, Passwords, Reply,
         Secret,
@@ -89,7 +90,7 @@ fn row(login: &Login) -> LoginRow {
     let site = login
         .uris
         .first()
-        .map(|uri| uri.uri.clone())
+        .map(|uri| display(&uri.uri))
         .unwrap_or_default();
     LoginRow {
         id: login.id.clone(),
