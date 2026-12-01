@@ -148,7 +148,7 @@ private fun RootLayer(menu: Menu) {
 @Composable
 fun MenuPopup(browser: Browser, onOpen: (Panel) -> Unit, onDismiss: () -> Unit) {
     val menu = remember(browser) { Menu(browser, onOpen, onDismiss) }
-    Floating(browser.settings.menuSide, onDismiss, onBack = menu::back) {
+    Floating(browser.settings.menuSide, browser.settings.addressBar, onDismiss, onBack = menu::back) {
         when (menu.layer) {
             Layer.Root -> RootLayer(menu)
             Layer.History -> HistoryLayer(menu)

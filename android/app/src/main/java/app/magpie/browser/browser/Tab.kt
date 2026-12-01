@@ -20,6 +20,7 @@ import app.magpie.browser.prompt.Prompts
 import app.magpie.browser.space.Profile
 import app.magpie.browser.space.Space
 import app.magpie.browser.storage.Retention
+import app.magpie.browser.theme.bare
 import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.AllowOrDeny
@@ -87,7 +88,7 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
 
     val blank: Boolean get() = url.isEmpty() || url == BLANK
 
-    val label: String get() = title.ifBlank { url.ifBlank { "New tab" } }
+    val label: String get() = title.ifBlank { bare(url).ifBlank { "New tab" } }
 
     val orientation: Int
         get() = if (fullScreen && !portraitVideo) SCREEN_ORIENTATION_USER_LANDSCAPE else SCREEN_ORIENTATION_UNSPECIFIED

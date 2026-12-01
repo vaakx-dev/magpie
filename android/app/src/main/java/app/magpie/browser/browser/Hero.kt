@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import app.magpie.browser.settings.Edge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -55,11 +56,16 @@ class Hero(private val browser: Browser, private val scope: CoroutineScope, dens
     var view: GeckoView? = null
     var page by mutableStateOf(Rect.Zero)
 
+    private val towardPage: Float get() = when (browser.settings.addressBar) {
+        Edge.Top -> 1f
+        Edge.Bottom -> -1f
+    }
+
     val progress: Float get() = pulled ?: motion.value
     val shown by derivedStateOf { progress > Side.Page.progress || motion.targetValue > Side.Page.progress }
     val flying: Boolean get() = progress < Side.Tabs.progress
     val barAlpha: Float get() = 1f - firstHalf(progress)
-    val barShift: Float get() = shiftPx * progress
+    val barShift: Float get() = -towardPage * shiftPx * progress
     val dockAlpha: Float get() = secondHalf(progress)
     val dockShift: Float get() = shiftPx * (1f - progress)
 
@@ -101,11 +107,11 @@ class Hero(private val browser: Browser, private val scope: CoroutineScope, dens
     }
 
     fun release(total: Offset, velocity: Velocity) {
-        val flung = -velocity.y > flingPxPerSecond
+        val flung = towardPage * velocity.y > flingPxPerSecond
         zoomTo(if (flung || fraction(total) > PULL_COMMIT) Side.Tabs else Side.Page)
     }
 
-    private fun fraction(total: Offset): Float = (-total.y / pullRangePx).coerceIn(0f, 1f)
+    private fun fraction(total: Offset): Float = (towardPage * total.y / pullRangePx).coerceIn(0f, 1f)
 
     private suspend fun capture() {
         val view = view ?: return

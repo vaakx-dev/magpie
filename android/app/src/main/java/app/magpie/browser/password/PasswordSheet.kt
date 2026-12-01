@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.magpie.browser.browser.Browser
 import app.magpie.browser.clipboard.Content
@@ -162,7 +163,7 @@ private fun Logins(browser: Browser, status: Status, onLock: () -> Unit, onSignO
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(status.email, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(status.email, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextAction("Generate", onClick = { scope.launch { generated = vault.generatePassword() } })
         TextAction("Lock", onLock)
         TextAction("Sign out", onSignOut)

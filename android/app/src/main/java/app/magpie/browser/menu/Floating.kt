@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -35,13 +36,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import app.magpie.browser.settings.Edge
 import app.magpie.browser.settings.MenuSide
 import app.magpie.browser.theme.CARD_SHAPE
 
 private val WIDTH = 260.dp
 private val GAP = 6.dp
 
-private class AboveAnchor(private val side: MenuSide, private val gapPx: Int, private val topPx: Int) : PopupPositionProvider {
+private class Margins(val gapPx: Int, val topPx: Int, val bottomPx: Int)
+
+private class Beside(private val side: MenuSide, private val edge: Edge, private val margins: Margins) : PopupPositionProvider {
     var roomPx by mutableIntStateOf(Int.MAX_VALUE)
         private set
 
@@ -51,13 +55,27 @@ private class AboveAnchor(private val side: MenuSide, private val gapPx: Int, pr
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize,
     ): IntOffset {
-        val bottom = anchorBounds.top - gapPx
-        roomPx = bottom - topPx
         val x = when (side) {
             MenuSide.Left -> anchorBounds.left
             MenuSide.Right -> anchorBounds.right - popupContentSize.width
         }
-        return IntOffset(x, maxOf(topPx, bottom - popupContentSize.height))
+        val y = when (edge) {
+            Edge.Bottom -> above(anchorBounds, popupContentSize)
+            Edge.Top -> below(anchorBounds, windowSize)
+        }
+        return IntOffset(x, y)
+    }
+
+    private fun above(anchor: IntRect, content: IntSize): Int {
+        val bottom = anchor.top - margins.gapPx
+        roomPx = bottom - margins.topPx
+        return maxOf(margins.topPx, bottom - content.height)
+    }
+
+    private fun below(anchor: IntRect, window: IntSize): Int {
+        val top = anchor.bottom + margins.gapPx
+        roomPx = window.height - margins.bottomPx - top
+        return top
     }
 }
 
@@ -68,10 +86,13 @@ private fun Modifier.onBack(action: () -> Unit): Modifier = onPreviewKeyEvent { 
 }
 
 @Composable
-fun Floating(side: MenuSide, onDismiss: () -> Unit, onBack: () -> Unit = onDismiss, content: @Composable ColumnScope.() -> Unit) {
+fun Floating(side: MenuSide, edge: Edge, onDismiss: () -> Unit, onBack: () -> Unit = onDismiss, content: @Composable ColumnScope.() -> Unit) {
     val density = LocalDensity.current
     val topPx = WindowInsets.statusBars.getTop(density)
-    val position = remember(side, density, topPx) { with(density) { AboveAnchor(side, GAP.roundToPx(), topPx) } }
+    val bottomPx = WindowInsets.navigationBars.getBottom(density)
+    val position = remember(side, edge, density, topPx, bottomPx) {
+        Beside(side, edge, Margins(with(density) { GAP.roundToPx() }, topPx, bottomPx))
+    }
     val maxHeight = with(density) { position.roomPx.toDp() }
     Popup(
         popupPositionProvider = position,

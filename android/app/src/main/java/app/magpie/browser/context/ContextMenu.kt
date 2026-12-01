@@ -28,6 +28,7 @@ import app.magpie.browser.menu.Item
 import app.magpie.browser.space.Space
 import app.magpie.browser.storage.Retention
 import app.magpie.browser.theme.Sheet
+import app.magpie.browser.theme.bare
 import org.mozilla.geckoview.GeckoSession.ContentDelegate.ContextElement
 import org.mozilla.geckoview.GeckoWebExecutor
 import org.mozilla.geckoview.WebRequest
@@ -77,7 +78,7 @@ private fun Header(text: String) {
         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 2,
+        maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
 }
@@ -105,7 +106,7 @@ fun ContextMenu(browser: Browser, tab: Tab, element: ContextElement) {
     val image = element.image()
     Sheet(onDismiss = tab::clearHeld) {
         Column(Modifier.padding(horizontal = LIST_PADDING)) {
-            Header(link ?: image.orEmpty())
+            Header(bare(link ?: image.orEmpty()))
             link?.let { LinkActions(actions, it) }
             if (link != null && image != null) Divider()
             image?.let { ImageActions(actions, it) }

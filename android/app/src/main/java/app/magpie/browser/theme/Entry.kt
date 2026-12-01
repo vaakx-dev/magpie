@@ -95,8 +95,9 @@ fun Entry(
 }
 
 @Composable
-fun SiteEntry(url: String, label: String, onClick: () -> Unit, trailing: @Composable (() -> Unit)? = null) {
-    Line({ Favicon(url, SITE_ICON_SIZE) }, label, onClick, detail = url, enabled = true, trailing = trailing)
+fun SiteEntry(url: String, title: String, onClick: () -> Unit, trailing: @Composable (() -> Unit)? = null) {
+    val address = bare(url)
+    Line({ Favicon(url, SITE_ICON_SIZE) }, title.ifBlank { address }, onClick, detail = address, enabled = true, trailing = trailing)
 }
 
 @Composable

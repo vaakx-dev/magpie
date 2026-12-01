@@ -66,7 +66,7 @@ fun HistorySheet(browser: Browser, onDismiss: () -> Unit) {
                 items(group.visits, key = { it.url }) { visit ->
                     SiteEntry(
                         visit.url,
-                        visit.title.ifBlank { visit.url },
+                        visit.title,
                         onClick = {
                             browser.load(visit.url)
                             onDismiss()

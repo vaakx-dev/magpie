@@ -2,6 +2,7 @@ package app.magpie.browser.address
 
 import app.magpie.browser.favorite.Favorite
 import app.magpie.browser.history.Visit
+import app.magpie.browser.theme.bare
 
 enum class Source { Site, Search, Bookmark, History }
 
@@ -10,9 +11,11 @@ data class Suggestion(val source: Source, val label: String, val detail: String,
 private const val RECENT_COUNT = 5
 private const val PAGE_MATCH_COUNT = 4
 
-private fun Favorite.suggestion() = Suggestion(Source.Bookmark, title.ifBlank { url }, url, url)
+private fun page(source: Source, url: String, title: String) = Suggestion(source, title.ifBlank { bare(url) }, bare(url), url)
 
-private fun Visit.suggestion() = Suggestion(Source.History, title.ifBlank { url }, url, url)
+private fun Favorite.suggestion() = page(Source.Bookmark, url, title)
+
+private fun Visit.suggestion() = page(Source.History, url, title)
 
 private fun typed(text: String): Suggestion =
     if (looksLikeAddress(text)) Suggestion(Source.Site, text, "Go to site", text) else Suggestion(Source.Search, text, "Search", text)
