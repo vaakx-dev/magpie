@@ -94,7 +94,11 @@ impl Browser {
         });
     }
 
-    pub(in crate::ui) fn follow_login_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn follow_login_field(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match self.step(cx) {
             Step::Keep => {}
             Step::Ask(view) => self.ask_at(view, window, cx),
@@ -201,9 +205,7 @@ impl Browser {
             .text_color(rgba(look.colors.muted))
             .child(look.text(Text::ManagePasswords))
             .child(Icon::ChevronRight.tinted(rgba(look.colors.muted)))
-            .on_click(
-                cx.listener(|browser, _, window, cx| browser.show_passwords(window, cx)),
-            )
+            .on_click(cx.listener(|browser, _, window, cx| browser.show_passwords(window, cx)))
             .into_any_element()
     }
 

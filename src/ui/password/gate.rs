@@ -1,6 +1,4 @@
-use gpui::{
-    App, Context, Div, Entity, Focusable, Subscription, Window, div, prelude::*, rgba,
-};
+use gpui::{App, Context, Div, Entity, Focusable, Subscription, Window, div, prelude::*, rgba};
 use zeroize::Zeroizing;
 
 use super::{
@@ -219,8 +217,12 @@ impl Gate {
                 true => Emphasis::Primary,
                 false => Emphasis::Secondary,
             };
-            look.button(("method", index), method_name(method, look.locale), emphasis)
-                .on_click(cx.listener(move |gate, _, _, cx| gate.choose(method, cx)))
+            look.button(
+                ("method", index),
+                method_name(method, look.locale),
+                emphasis,
+            )
+            .on_click(cx.listener(move |gate, _, _, cx| gate.choose(method, cx)))
         });
         div().flex().flex_wrap().gap_1p5().children(choices)
     }
@@ -234,16 +236,15 @@ impl Gate {
             false => Text::SendEmailCode,
         };
         let send_code = (chosen == Some(Method::Email)).then(|| {
-            look.link("send-code", look.text(email_label))
-                .on_click(cx.listener(|gate, _, _, cx| {
-                    gate.keyring.update(cx, Keyring::send_email_code)
-                }))
+            look.link("send-code", look.text(email_label)).on_click(
+                cx.listener(|gate, _, _, cx| gate.keyring.update(cx, Keyring::send_email_code)),
+            )
         });
         let cancel = look
             .link("cancel-sign-in", look.text(Text::Cancel))
-            .on_click(cx.listener(|gate, _, _, cx| {
-                gate.keyring.update(cx, Keyring::cancel_sign_in)
-            }));
+            .on_click(
+                cx.listener(|gate, _, _, cx| gate.keyring.update(cx, Keyring::cancel_sign_in)),
+            );
         div()
             .flex()
             .flex_col()

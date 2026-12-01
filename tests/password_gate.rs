@@ -48,7 +48,10 @@ fn login(name: &str, uri: &str) -> Login {
 }
 
 fn names(logins: Vec<&Login>) -> Vec<&str> {
-    logins.into_iter().map(|login| login.name.as_str()).collect()
+    logins
+        .into_iter()
+        .map(|login| login.name.as_str())
+        .collect()
 }
 
 #[test]

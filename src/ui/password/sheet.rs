@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, App, Context, Div, Entity, EventEmitter, Focusable, Stateful, Subscription,
-    Window, div, prelude::*, px, rgba,
+    AnyElement, App, Context, Div, Entity, EventEmitter, Focusable, Stateful, Subscription, Window,
+    div, prelude::*, px, rgba,
 };
 use url::Url;
 
@@ -65,7 +65,10 @@ const COPIES: [(&str, Part, Icon); 3] = [
 
 fn has(login: &Login, part: Part) -> bool {
     match part {
-        Part::Username => login.username.as_deref().is_some_and(|name| !name.is_empty()),
+        Part::Username => login
+            .username
+            .as_deref()
+            .is_some_and(|name| !name.is_empty()),
         Part::Password => login.password.is_some(),
         Part::Code => login.totp.is_some(),
     }
@@ -189,13 +192,12 @@ impl Sheet {
         let controls = phase.vault().is_some().then(|| {
             [
                 look.icon_button("sync", Icon::RotateCw.tinted(muted))
-                    .on_click(cx.listener(|sheet, _, _, cx| {
-                        sheet.keyring.update(cx, Keyring::sync)
-                    })),
-                look.icon_button("lock", Icon::Lock.tinted(muted))
-                    .on_click(cx.listener(|sheet, _, _, cx| {
-                        sheet.keyring.update(cx, Keyring::lock)
-                    })),
+                    .on_click(
+                        cx.listener(|sheet, _, _, cx| sheet.keyring.update(cx, Keyring::sync)),
+                    ),
+                look.icon_button("lock", Icon::Lock.tinted(muted)).on_click(
+                    cx.listener(|sheet, _, _, cx| sheet.keyring.update(cx, Keyring::lock)),
+                ),
             ]
         });
         look.header()

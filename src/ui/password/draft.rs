@@ -1,6 +1,4 @@
-use gpui::{
-    App, Context, Entity, EventEmitter, Focusable, Window, div, prelude::*, rgba,
-};
+use gpui::{App, Context, Entity, EventEmitter, Focusable, Window, div, prelude::*, rgba};
 use url::Url;
 
 use super::{
@@ -32,7 +30,9 @@ fn website(address: &str) -> Option<Url> {
         true => address.to_owned(),
         false => format!("https://{address}"),
     };
-    Url::parse(&full).ok().filter(|url| url.host_str().is_some())
+    Url::parse(&full)
+        .ok()
+        .filter(|url| url.host_str().is_some())
 }
 
 impl EventEmitter<Done> for Draft {}
