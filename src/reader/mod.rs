@@ -8,8 +8,9 @@ use crate::{
     locale::{Locale, Text},
 };
 
-const SCRIPT: &str = include_str!("reader.js");
+pub const SCRIPT: &str = include_str!("reader.js");
 const STYLE_KIND: &str = "magpie_reader";
+const OPEN_KIND: &str = "magpie_reader_open";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Font {
@@ -110,14 +111,15 @@ impl Config {
         })
     }
 
-    pub fn script(&self, locale: Locale) -> String {
+    pub fn opening(&self, locale: Locale) -> String {
         let sizes: Vec<u8> = TextSize::ALL.iter().map(|size| size.0).collect();
-        let options = json!({
+        json!({
+            "kind": OPEN_KIND,
             "font": self.font.label(),
             "size": self.size.0,
             "sizes": sizes,
             "text": labels(locale),
-        });
-        format!("({SCRIPT})({options});")
+        })
+        .to_string()
     }
 }

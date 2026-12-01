@@ -53,9 +53,7 @@ fn read(import: &Import) -> (String, Imported) {
 }
 
 pub(super) fn post_to_settings(view: &WebView, json: &str) {
-    if view.url().and_then(Page::of) == Some(Page::Settings) {
-        view.post(json);
-    }
+    view.post_to(Page::Settings, json);
 }
 
 pub(super) fn reply(view: &WeakEntity<WebView>, reply: &Reply, cx: &mut AsyncApp) {
@@ -169,7 +167,7 @@ impl Browser {
 
     fn post_to_pages(&self, page: Page, json: &str, cx: &App) {
         for view in self.views_showing(page, cx) {
-            view.read(cx).post(json);
+            view.read(cx).post_to(page, json);
         }
     }
 
@@ -219,7 +217,7 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         match action {
-            PageAction::Ready => view.read(cx).post(&self.page_state(page, cx)),
+            PageAction::Ready => view.read(cx).post_to(page, &self.page_state(page, cx)),
             PageAction::OpenUrl { url } => self.go(view, &url, cx),
             PageAction::Navigate { text } => self.go(view, &text, cx),
             PageAction::FocusTab { tab } => self.activate(tab, cx),

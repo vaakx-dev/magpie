@@ -82,6 +82,21 @@ fn private_windows_record_no_history_while_other_windows_share_it() {
 }
 
 #[test]
+fn private_windows_cannot_erase_regular_history() {
+    let folder = tempfile::tempdir().unwrap();
+    let primary = Store::open(folder.path()).unwrap();
+    let private = primary.new_private_window();
+    primary.record_visit("https://news.example.com/", "News", NOW);
+    primary.record_visit("https://mail.example.com/", "Mail", NOW);
+
+    private.forget_visit("https://news.example.com/");
+    private.clear_history();
+    private.clear_browsing_data().unwrap();
+
+    assert_eq!(primary.history().visits().count(), 2);
+}
+
+#[test]
 fn private_windows_cache_no_favicons_on_disk() {
     let folder = tempfile::tempdir().unwrap();
     let primary = Store::open(folder.path()).unwrap();

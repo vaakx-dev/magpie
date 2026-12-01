@@ -169,6 +169,64 @@ fn pausing_a_site_allows_its_requests_and_cosmetics_until_resumed() {
 }
 
 #[test]
+fn pausing_a_site_covers_its_subdomains_but_not_lookalike_domains() {
+    let shield = Shield::default();
+    let mobile = url("https://m.example.com/article");
+    let lookalike = url("https://notexample.com/");
+    shield.pause("example.com");
+
+    assert!(shield.paused_on(&url("https://example.com/")));
+    assert!(shield.paused_on(&mobile));
+    assert!(!shield.paused_on(&lookalike));
+
+    shield.resume("m.example.com");
+    assert!(!shield.paused_on(&mobile));
+}
+
+#[test]
+fn captcha_pages_get_no_cosmetics_even_from_matching_filters() {
+    let shield = Shield::new(["recaptcha.net##.rc-anchor\n\
+         recaptcha.net##+js(set, canRunAds, true)\n\
+         ##.adsbygoogle"
+        .to_owned()]);
+    let captcha = url("https://www.recaptcha.net/recaptcha/api2/anchor?k=test");
+    let classes = HashSet::from(["adsbygoogle".to_owned()]);
+
+    assert!(shield.page_cosmetics(&captcha).is_empty());
+    assert!(
+        shield
+            .class_id_selectors(&captcha, &classes, &HashSet::new())
+            .is_empty()
+    );
+}
+
+#[test]
+fn timer_boosters_shorten_matching_timers_instead_of_cancelling_them() {
+    let shield = Shield::new(["site.example##+js(nano-stb, countdown, 2000, 0.02)\n\
+         site.example##+js(nano-setInterval-booster, tick)"
+        .to_owned()]);
+    let script = shield
+        .page_cosmetics(&url("https://site.example/download"))
+        .script;
+
+    assert!(script.contains(r#"nanoSetTimeoutBooster("countdown", "2000", "0.02")"#));
+    assert!(script.contains(r#"nanoSetIntervalBooster("tick")"#));
+    assert!(!script.contains("noSetTimeoutIf"));
+    assert!(!script.contains("noSetIntervalIf"));
+}
+
+#[test]
+fn session_storage_scriptlet_writes_session_storage() {
+    let shield =
+        Shield::new(["site.example##+js(set-session-storage-item, consent, accepted)".to_owned()]);
+    let script = shield.page_cosmetics(&url("https://site.example/")).script;
+
+    assert!(script.contains(r#"setSessionStorageItem("consent", "accepted")"#));
+    assert!(script.contains("window.sessionStorage.setItem"));
+    assert!(!script.contains("localStorage"));
+}
+
+#[test]
 fn reports_cosmetic_hide_selectors_for_present_classes() {
     let shield = Shield::default();
     let page = url("https://site.example/");

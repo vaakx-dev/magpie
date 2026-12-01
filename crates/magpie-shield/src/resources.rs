@@ -752,17 +752,6 @@ const SCRIPTLET_REMOVE_NODE_TEXT: &str = r#"function removeNodeText(nodeName, ne
   }).observe(document.documentElement || document, { childList: true, subtree: true });
 }"#;
 
-const SCRIPTLET_SET_LOCAL_STORAGE_ITEM: &str = r#"function setLocalStorageItem(key, value) {
-  if (!key) return;
-  try {
-    if (value === "$remove$") {
-      window.localStorage.removeItem(key);
-    } else {
-      window.localStorage.setItem(key, value ?? "");
-    }
-  } catch {}
-}"#;
-
 const SCRIPTLET_REMOVE_COOKIE: &str = r#"function removeCookie(needle) {
   const matcher = (() => {
     if (!needle) return () => true;
@@ -892,6 +881,50 @@ fn binary_resource(name: &str, aliases: &[&str], kind: MimeType, base64: &str) -
 
 fn scriptlet(name: &str, aliases: &[&str], body: &str) -> Resource {
     text_resource(name, aliases, MimeType::ApplicationJavascript, body)
+}
+
+fn timer_booster(function: &str, timer: &str) -> String {
+    format!(
+        r#"function {function}(needle, delay, boost) {{
+  const pattern = needle === undefined || needle === "*" ? "" : String(needle);
+  const matcher = (() => {{
+    const match = pattern.match(/^\/(.+)\/([gimsuy]*)$/);
+    if (!match) return (value) => value.includes(pattern);
+    try {{
+      const regex = new RegExp(match[1], match[2]);
+      return (value) => regex.test(value);
+    }} catch {{
+      return (value) => value.includes(pattern);
+    }}
+  }})();
+  const anyDelay = delay === "*";
+  const parsedDelay = parseInt(delay, 10);
+  const targetDelay = Number.isFinite(parsedDelay) ? parsedDelay : 1000;
+  const parsedBoost = parseFloat(boost);
+  const factor = Number.isFinite(parsedBoost) ? Math.min(Math.max(parsedBoost, 0.001), 50) : 0.05;
+  const original = window.{timer};
+  window.{timer} = function (callback, ms, ...rest) {{
+    const delayMatches = anyDelay || Number(ms) === targetDelay;
+    const boosted = delayMatches && matcher(String(callback));
+    return original.call(this, callback, boosted ? ms * factor : ms, ...rest);
+  }};
+}}"#
+    )
+}
+
+fn storage_item_setter(function: &str, storage: &str) -> String {
+    format!(
+        r#"function {function}(key, value) {{
+  if (!key) return;
+  try {{
+    if (value === "$remove$") {{
+      window.{storage}.removeItem(key);
+    }} else {{
+      window.{storage}.setItem(key, value ?? "");
+    }}
+  }} catch {{}}
+}}"#
+    )
 }
 
 pub fn bundle() -> Vec<Resource> {
@@ -1027,23 +1060,23 @@ pub fn bundle() -> Vec<Resource> {
         ),
         scriptlet(
             "no-setTimeout-if.js",
-            &[
-                "nostif.js",
-                "setTimeout-defuser.js",
-                "nano-setTimeout-booster.js",
-                "nano-stb.js",
-            ],
+            &["nostif.js", "setTimeout-defuser.js"],
             SCRIPTLET_NO_SETTIMEOUT_IF,
         ),
         scriptlet(
+            "nano-setTimeout-booster.js",
+            &["nano-stb.js"],
+            &timer_booster("nanoSetTimeoutBooster", "setTimeout"),
+        ),
+        scriptlet(
             "no-setInterval-if.js",
-            &[
-                "nosiif.js",
-                "setInterval-defuser.js",
-                "nano-setInterval-booster.js",
-                "nano-sib.js",
-            ],
+            &["nosiif.js", "setInterval-defuser.js"],
             SCRIPTLET_NO_SETINTERVAL_IF,
+        ),
+        scriptlet(
+            "nano-setInterval-booster.js",
+            &["nano-sib.js"],
+            &timer_booster("nanoSetIntervalBooster", "setInterval"),
         ),
         scriptlet(
             "addEventListener-defuser.js",
@@ -1066,8 +1099,13 @@ pub fn bundle() -> Vec<Resource> {
         ),
         scriptlet(
             "set-local-storage-item.js",
-            &["set-session-storage-item.js"],
-            SCRIPTLET_SET_LOCAL_STORAGE_ITEM,
+            &[],
+            &storage_item_setter("setLocalStorageItem", "localStorage"),
+        ),
+        scriptlet(
+            "set-session-storage-item.js",
+            &[],
+            &storage_item_setter("setSessionStorageItem", "sessionStorage"),
         ),
         scriptlet(
             "remove-cookie.js",

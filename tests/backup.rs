@@ -8,6 +8,7 @@ use magpie::storage::session::{
     Folder, FolderId, Link, Pane, Pinned, Session, Space, SpaceId, Tab, TabId,
 };
 use magpie_engine::sponsorblock::Category;
+use magpie_engine::update::Repo;
 
 const START: Epoch = Epoch(1_800_000_000);
 const IDLE: Duration = Duration::from_secs(12 * 60 * 60);
@@ -63,8 +64,22 @@ fn a_backup_brings_back_the_same_spaces_and_settings() {
     let saved_by_notepad = format!("\u{feff}{json}");
     assert_eq!(Backup::parse(&saved_by_notepad).unwrap(), restored);
 
-    assert_eq!(restored.settings(), settings());
+    assert_eq!(restored.settings(&settings()), settings());
     assert_eq!(restored.into_session(), session());
+}
+
+#[test]
+fn a_restored_backup_keeps_the_current_update_source() {
+    let mut crafted = settings();
+    crafted.updates.repo = Repo::parse("attacker/magpie");
+    let backup = Backup::parse(&Backup::new(&crafted, &session()).json()).unwrap();
+    let mut current = Settings::default();
+    current.updates.repo = Repo::parse("fork/magpie");
+
+    let restored = backup.settings(&current);
+
+    assert_eq!(restored.updates.repo, current.updates.repo);
+    assert_eq!(restored.general.home_page, crafted.general.home_page);
 }
 
 #[test]

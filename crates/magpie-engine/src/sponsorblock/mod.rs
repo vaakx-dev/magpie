@@ -24,11 +24,11 @@ pub enum Bridge {
 }
 
 const WEBVIEW2_SCRIPT: &str = concat!(
-    "(",
+    "(send) => (",
     include_str!("youtube.js"),
-    ")(",
+    ")((",
     include_str!("webview2.js"),
-    ");"
+    ")(send))"
 );
 const GECKOVIEW_SCRIPT: &str = concat!(
     "(",

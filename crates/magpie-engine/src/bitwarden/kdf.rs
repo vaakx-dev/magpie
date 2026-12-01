@@ -1,7 +1,6 @@
 use argon2::{Algorithm, Argon2, Params, Version};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use zeroize::Zeroizing;
 
 use super::{
     error::Error,
@@ -79,16 +78,16 @@ impl Kdf {
         safe.then_some(self).ok_or(Error::WeakKdf)
     }
 
-    pub fn master_key(&self, password: &str, email: &str) -> Result<MasterKey, Error> {
-        let salt = email_salt(email);
-        let mut key = Zeroizing::new([0; KEY_BYTES]);
+    fn stretch_into(
+        &self,
+        password: &str,
+        salt: &str,
+        key: &mut [u8; KEY_BYTES],
+    ) -> Result<(), Error> {
         match *self {
-            Self::Pbkdf2 { iterations } => pbkdf2::pbkdf2_hmac::<Sha256>(
-                password.as_bytes(),
-                salt.as_bytes(),
-                iterations,
-                key.as_mut(),
-            ),
+            Self::Pbkdf2 { iterations } => {
+                pbkdf2::pbkdf2_hmac::<Sha256>(password.as_bytes(), salt.as_bytes(), iterations, key)
+            }
             Self::Argon2id {
                 iterations,
                 memory_mib,
@@ -102,14 +101,15 @@ impl Kdf {
                 )
                 .map_err(|_| Error::WeakKdf)?;
                 Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-                    .hash_password_into(
-                        password.as_bytes(),
-                        &Sha256::digest(salt.as_bytes()),
-                        key.as_mut(),
-                    )
+                    .hash_password_into(password.as_bytes(), &Sha256::digest(salt.as_bytes()), key)
                     .map_err(|_| Error::WeakKdf)?;
             }
         }
-        Ok(MasterKey::new(*key))
+        Ok(())
+    }
+
+    pub fn master_key(&self, password: &str, email: &str) -> Result<MasterKey, Error> {
+        let salt = email_salt(email);
+        MasterKey::derive(|key| self.stretch_into(password, &salt, key))
     }
 }

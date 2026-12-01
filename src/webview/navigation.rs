@@ -295,8 +295,9 @@ fn new_window(
     };
     let opener = source.as_ref().and_then(Origin::of);
     match (user_initiated(args)?, opener) {
+        (true, _) => signals.send(Signal::Opened(url, Disposition::Foreground)),
         (false, Some(opener)) => permission::open_popup(runtime, opener, url, signals),
-        _ => signals.send(Signal::Opened(url, Disposition::Foreground)),
+        (false, None) => {}
     }
     Ok(())
 }

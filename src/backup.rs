@@ -68,8 +68,10 @@ impl Backup {
         serde_json::to_string_pretty(self).expect("a backup serializes to JSON")
     }
 
-    pub fn settings(&self) -> Settings {
-        Settings::parse_with_sponsorblock(&self.settings, &self.sponsorblock)
+    pub fn settings(&self, current: &Settings) -> Settings {
+        let mut restored = Settings::parse_with_sponsorblock(&self.settings, &self.sponsorblock);
+        restored.updates.repo = current.updates.repo.clone();
+        restored
     }
 
     pub fn into_session(self) -> Session {

@@ -1,4 +1,5 @@
 pub mod buffer;
+mod ime;
 
 use std::ops::Range;
 
@@ -57,6 +58,7 @@ pub struct Field {
     layout: Option<ShapedLine>,
     bounds: Option<Bounds<Pixels>>,
     dragging: bool,
+    _ime: Option<ime::Lock>,
 }
 
 struct Line {
@@ -100,8 +102,12 @@ impl Field {
         Self::masked(placeholder, content, Mask::Plain, cx)
     }
 
-    pub fn secret(placeholder: &str, cx: &mut Context<Self>) -> Self {
-        Self::masked(placeholder, "", Mask::Secret, cx)
+    pub fn secret(placeholder: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let field = Self::masked(placeholder, "", Mask::Secret, cx);
+        Self {
+            _ime: ime::Lock::new(&field.focus, window, cx),
+            ..field
+        }
     }
 
     fn masked(placeholder: &str, content: &str, mask: Mask, cx: &mut Context<Self>) -> Self {
@@ -114,6 +120,7 @@ impl Field {
             layout: None,
             bounds: None,
             dragging: false,
+            _ime: None,
         }
     }
 
@@ -329,6 +336,9 @@ impl EntityInputHandler for Field {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<String> {
+        if self.mask == Mask::Secret {
+            return None;
+        }
         let range = self.range_from_utf16(&range_utf16);
         adjusted_range.replace(self.range_to_utf16(&range));
         Some(self.buffer.text()[range].to_owned())
@@ -377,6 +387,9 @@ impl EntityInputHandler for Field {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.mask == Mask::Secret {
+            return;
+        }
         let range = self.target_range(range_utf16);
         let start = range.start;
         self.edit(|buffer| buffer.replace(range, text), cx);

@@ -13,6 +13,8 @@ use std::{
 use adblock::{Engine, engine::DeserializationError};
 use url::Url;
 
+use crate::host::within;
+
 pub use list::filter_list;
 pub use magpie_shield::{
     Decision, DecodedDataUri, PageCosmetics, ProceduralOrActionFilter, decode_data_uri, stylesheet,
@@ -114,7 +116,7 @@ impl Shield {
     }
 
     pub fn resume(&self, site: &str) {
-        self.paused_mut().remove(site);
+        self.paused_mut().retain(|paused| !within(site, paused));
     }
 
     pub fn paused_sites(&self) -> BTreeSet<String> {
@@ -130,7 +132,8 @@ impl Shield {
             self.paused
                 .read()
                 .expect("shield lock poisoned")
-                .contains(&site)
+                .iter()
+                .any(|paused| within(&site, paused))
         })
     }
 

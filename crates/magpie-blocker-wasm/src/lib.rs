@@ -23,6 +23,10 @@ struct NamesRequest {
     ids: HashSet<String>,
 }
 
+fn received(bytes: &[u8], length: usize) -> Option<&str> {
+    str::from_utf8(bytes.get(..length)?).ok()
+}
+
 fn reply(bytes: Vec<u8>) -> usize {
     let length = bytes.len();
     EXCHANGE.set(bytes);
@@ -55,9 +59,12 @@ pub extern "C" fn exchange(length: usize) -> *mut u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn load_snapshot(length: usize) -> bool {
     let snapshot = EXCHANGE.take();
+    let Some(serialized) = snapshot.get(..length) else {
+        return false;
+    };
     let mut fresh = Engine::default();
     attach_resources(&mut fresh);
-    if fresh.deserialize(&snapshot[..length]).is_err() {
+    if fresh.deserialize(serialized).is_err() {
         return false;
     }
     ENGINE.set(fresh);
@@ -67,7 +74,7 @@ pub extern "C" fn load_snapshot(length: usize) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn check_request(length: usize) -> usize {
     let response = EXCHANGE.with_borrow(|bytes| {
-        str::from_utf8(&bytes[..length])
+        received(bytes, length)
             .map(decision_bytes)
             .unwrap_or_default()
     });
@@ -77,8 +84,7 @@ pub extern "C" fn check_request(length: usize) -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn page_cosmetics(length: usize) -> usize {
     let payload = EXCHANGE.with_borrow(|bytes| {
-        str::from_utf8(&bytes[..length])
-            .ok()
+        received(bytes, length)
             .and_then(|page| {
                 let cosmetics = ENGINE.with_borrow(|engine| cosmetics_for(engine, page));
                 serde_json::to_vec(&cosmetics).ok()
@@ -91,8 +97,9 @@ pub extern "C" fn page_cosmetics(length: usize) -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn class_id_css(length: usize) -> usize {
     let css = EXCHANGE.with_borrow(|bytes| {
-        serde_json::from_slice::<NamesRequest>(&bytes[..length])
-            .ok()
+        bytes
+            .get(..length)
+            .and_then(|request| serde_json::from_slice::<NamesRequest>(request).ok())
             .map(|request| {
                 ENGINE.with_borrow(|engine| {
                     names_css(engine, &request.page, &request.classes, &request.ids)

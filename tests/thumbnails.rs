@@ -42,15 +42,18 @@ fn sweeping_keeps_open_and_recent_previews_and_drops_old_orphans() {
 }
 
 #[test]
-fn clearing_browsing_data_removes_every_preview_from_disk() {
+fn clearing_browsing_data_removes_every_preview_and_favicon_from_disk() {
     let home = tempfile::tempdir().unwrap();
     let store = Store::open(home.path()).unwrap();
     let cache = store.thumbnails();
+    let favicons = store.favicons();
     cache.write(OPEN, b"bank statement").unwrap();
+    favicons.write("bank.example.com", b"icon").unwrap();
 
     store.clear_browsing_data().unwrap();
 
     assert_eq!(cache.read(OPEN), None);
+    assert_eq!(favicons.read("bank.example.com"), None);
     assert!(!home.path().join("thumbs").exists());
     store.clear_browsing_data().unwrap();
 }

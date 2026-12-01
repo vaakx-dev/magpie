@@ -1,11 +1,13 @@
 (sheets, apply) => {
+  if (Object.hasOwn(window, apply)) return window[apply](sheets);
+
   const host = location.hostname;
   const covers = (domain) => host === domain || host.endsWith(`.${domain}`);
-  const site = sheets.findIndex(({ domains }) => domains.some(covers));
-  if (site === -1) return;
+  const css = (next) => next.find(({ domains }) => domains.some(covers))?.css;
+  if (css(sheets) === undefined) return;
 
   const sheet = new CSSStyleSheet();
-  const fill = (next) => sheet.replaceSync(next[site].css);
+  const fill = (next) => sheet.replaceSync(css(next) ?? "");
   const markPath = () => {
     const root = document.documentElement;
     if (root && root.dataset.magpiePath !== location.pathname) root.dataset.magpiePath = location.pathname;

@@ -1,12 +1,12 @@
-use magpie_engine::tracking::{stripped, trimmed_referrer};
+use magpie_engine::tracking::{Referrer, referrer, stripped};
 use url::Url;
 
 fn strip(address: &str) -> Option<String> {
     stripped(&Url::parse(address).unwrap()).map(String::from)
 }
 
-fn referrer(from: &str, to: &str) -> Option<String> {
-    trimmed_referrer(&Url::parse(from).unwrap(), &Url::parse(to).unwrap())
+fn sent(from: &str, to: &str) -> Referrer {
+    referrer(&Url::parse(from).unwrap(), &Url::parse(to).unwrap())
 }
 
 #[test]
@@ -24,6 +24,11 @@ fn strips_tracking_tags_and_keeps_the_rest_of_the_address() {
         strip("https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=share123").as_deref(),
         Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
     );
+    assert_eq!(
+        strip("https://shop.example/item?id=42&UTM_Source=mail&utm%5Fcampaign=spring&FBCLID=abc")
+            .as_deref(),
+        Some("https://shop.example/item?id=42")
+    );
     let untouched = [
         "https://search.example/find?q=utm_source&page=2",
         "https://docs.example/page?si=units",
@@ -39,30 +44,47 @@ fn strips_tracking_tags_and_keeps_the_rest_of_the_address() {
 #[test]
 fn cross_origin_referrers_shrink_to_the_origin() {
     assert_eq!(
-        referrer(
+        sent(
             "https://mail.example/inbox/message?id=7",
             "https://cdn.other.example/pixel.gif"
-        )
-        .as_deref(),
-        Some("https://mail.example/")
+        ),
+        Referrer::Trim("https://mail.example/".to_owned())
     );
     assert_eq!(
-        referrer(
+        sent(
             "https://mail.example/inbox?id=7",
             "https://mail.example/api/next"
         ),
-        None
+        Referrer::Keep
     );
     assert_eq!(
-        referrer("https://mail.example/", "https://other.example/"),
-        None
+        sent("https://mail.example/", "https://other.example/"),
+        Referrer::Keep
     );
     assert_eq!(
-        referrer(
+        sent(
             "https://mail.example:8443/inbox",
             "https://mail.example/inbox"
-        )
-        .as_deref(),
-        Some("https://mail.example:8443/")
+        ),
+        Referrer::Trim("https://mail.example:8443/".to_owned())
+    );
+}
+
+#[test]
+fn referrers_are_dropped_when_leaving_https_for_http() {
+    assert_eq!(
+        sent(
+            "https://mail.example/inbox?id=7",
+            "http://cdn.other.example/pixel.gif"
+        ),
+        Referrer::Remove
+    );
+    assert_eq!(
+        sent("https://mail.example/", "http://mail.example/"),
+        Referrer::Remove
+    );
+    assert_eq!(
+        sent("http://mail.example/inbox", "https://other.example/"),
+        Referrer::Trim("http://mail.example/".to_owned())
     );
 }

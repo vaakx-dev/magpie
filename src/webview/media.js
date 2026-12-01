@@ -1,6 +1,5 @@
-(() => {
-  const bridge = window.chrome && window.chrome.webview;
-  if (window !== window.top || !bridge) return;
+(send) => {
+  if (!send) return;
   const BATCH_MS = 50;
   const WATCHED_EVENTS = ["play", "pause", "ended", "emptied", "loadedmetadata"];
   const handlers = new Map();
@@ -25,7 +24,7 @@
     const json = JSON.stringify(message);
     if (json === sent) return;
     sent = json;
-    bridge.postMessage(message);
+    send(message);
   };
   const queue = () => {
     if (queued) return;
@@ -85,8 +84,8 @@
   const previous = () => run("previoustrack") || press(".ytp-prev-button") || restart();
   const controls = { toggle, next, previous };
 
-  bridge.addEventListener("message", (event) => {
+  window.chrome.webview.addEventListener("message", (event) => {
     const control = event.data && controls[event.data.control];
     if (control) control();
   });
-})();
+}

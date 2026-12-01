@@ -4,7 +4,8 @@ use windows::core::{HSTRING, Result};
 
 use super::{
     native::{Native, report},
-    signal::{Signal, Signals, text},
+    signal::{Signal, Signals},
+    token::Token,
 };
 
 const SCRIPT: &str = include_str!("media.js");
@@ -49,19 +50,16 @@ pub fn track(json: &str) -> Option<Track> {
     }
 }
 
-fn receive(args: &ICoreWebView2WebMessageReceivedEventArgs, signals: &Signals) -> Result<()> {
-    let json = text(|value| unsafe { args.WebMessageAsJson(value) })?;
-    if let Some(track) = track(&json) {
-        signals.send(Signal::Track(track));
-    }
-    Ok(())
-}
-
-pub fn wire(native: &Native, signals: Signals) -> Result<()> {
-    native.install(SCRIPT)?;
-    let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| match args {
-        Some(args) => receive(&args, &signals),
-        None => Ok(()),
+pub(super) fn wire(native: &Native, token: Token, signals: Signals) -> Result<()> {
+    native.install(&token.script(SCRIPT))?;
+    let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+        let played = args
+            .and_then(|args| token.open(&args))
+            .and_then(|json| track(&json));
+        if let Some(track) = played {
+            signals.send(Signal::Track(track));
+        }
+        Ok(())
     }));
     unsafe { native.webview.add_WebMessageReceived(&handler, &mut 0) }
 }

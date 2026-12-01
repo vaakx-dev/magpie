@@ -29,7 +29,11 @@ use windows::{
     core::{Error, HSTRING, Interface, Result},
 };
 
-use super::{backdrop, script::Registrations, signal::Requested};
+use super::{
+    backdrop,
+    script::Registrations,
+    signal::{Requested, address},
+};
 use crate::{backdrop::Backdrop, storage::permissions::Origin};
 
 const CLEAR_DATA_METHOD: &str = "Storage.clearDataForOrigin";
@@ -148,6 +152,12 @@ impl Native {
 
     pub fn post(&self, json: &str) {
         report(unsafe { self.webview.PostWebMessageAsJson(&HSTRING::from(json)) });
+    }
+
+    pub fn source(&self) -> Option<Url> {
+        address(|value| unsafe { self.webview.Source(value) })
+            .ok()
+            .flatten()
     }
 
     pub fn place(&self, placement: &Placement) {
