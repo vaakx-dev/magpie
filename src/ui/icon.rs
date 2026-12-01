@@ -96,6 +96,7 @@ icons! {
     Pencil => "pencil",
     Moon => "moon",
     User => "user",
+    Timer => "timer",
 }
 
 pub const ICON_PX: f32 = 16.0;

@@ -26,6 +26,7 @@ impl Browser {
         ];
         let trailing = [
             self.sidebar_button(cx).into_any_element(),
+            self.passwords_button(cx).into_any_element(),
             self.menu_button(cx).into_any_element(),
         ];
         let content = leading

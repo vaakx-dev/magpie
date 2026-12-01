@@ -1,28 +1,32 @@
-use std::time::Duration;
-
 use gpui::{
-    AnyElement, Context, Div, Entity, EventEmitter, Focusable, KeyBinding, MouseButton,
-    SharedString, Stateful, Subscription, Task, Window, actions, div, prelude::*, px, rgba,
+    AnyElement, App, Context, Div, Entity, EventEmitter, Focusable, Stateful, Subscription,
+    Window, div, prelude::*, px, rgba,
 };
 use url::Url;
-use zeroize::Zeroizing;
 
 use super::{
-    clipboard, fill,
+    draft::{Done, Draft},
+    fill,
+    gate::Gate,
     keyring::{Keyring, Phase},
-    look::{Emphasis, Look, MASKED_PASSWORD, login_name},
+    look::{Emphasis, Look},
+    rank::ranked,
+    settings::copy,
 };
 use crate::{
+    address::display,
+    internal::settings::Part,
     locale::Text,
-    ui::{field::Field, icon::Icon, surface::CONTROL_CORNER_PX},
+    ui::{
+        field::{Changed, Field},
+        icon::Icon,
+    },
     webview::{WebView, autofill::fillable},
 };
 use magpie_engine::{
-    bitwarden::{CipherId, Login, Vault, password},
+    bitwarden::{CipherId, Login, Page, Vault},
     blocker::site,
 };
-
-actions!(passwords, [Submit]);
 
 pub enum Outcome {
     Close,
@@ -35,39 +39,49 @@ pub struct Options {
     pub look: Look,
 }
 
+struct Drafting {
+    draft: Entity<Draft>,
+    _done: Subscription,
+}
+
 pub struct Sheet {
     keyring: Entity<Keyring>,
     page: Option<Entity<WebView>>,
     look: Look,
-    password: Entity<Field>,
-    generated: Option<Zeroizing<String>>,
-    _keyring: Subscription,
-    _clock: Task<()>,
+    gate: Entity<Gate>,
+    search: Entity<Field>,
+    drafting: Option<Drafting>,
+    _subscriptions: [Subscription; 2],
 }
 
-const CONTEXT: &str = "Passwords";
-const WIDTH_PX: f32 = 340.0;
-const INPUT_HEIGHT_PX: f32 = 32.0;
-const TICK: Duration = Duration::from_secs(1);
+const WIDTH_PX: f32 = 360.0;
+const LIST_MAX_HEIGHT_PX: f32 = 320.0;
+const RESULT_LIMIT: usize = 50;
+const COPIES: [(&str, Part, Icon); 3] = [
+    ("copy-username", Part::Username, Icon::User),
+    ("copy-password", Part::Password, Icon::KeyRound),
+    ("copy-code", Part::Code, Icon::Timer),
+];
 
-pub fn bindings() -> Vec<KeyBinding> {
-    vec![KeyBinding::new("enter", Submit, Some(CONTEXT))]
+fn has(login: &Login, part: Part) -> bool {
+    match part {
+        Part::Username => login.username.as_deref().is_some_and(|name| !name.is_empty()),
+        Part::Password => login.password.is_some(),
+        Part::Code => login.totp.is_some(),
+    }
 }
 
-fn clock(cx: &mut Context<Sheet>) -> Task<()> {
-    cx.spawn(async move |sheet, cx| {
-        loop {
-            cx.background_executor().timer(TICK).await;
-            if sheet.update(cx, |_, cx| cx.notify()).is_err() {
-                break;
-            }
-        }
-    })
-}
-
-fn grouped(digits: &str) -> String {
-    let (left, right) = digits.split_at(digits.len() / 2);
-    format!("{left} {right}")
+fn detail(login: &Login) -> String {
+    let username = login
+        .username
+        .clone()
+        .filter(|username| !username.is_empty());
+    let address = login.uris.first().map(|uri| display(&uri.uri));
+    [username, address]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 impl EventEmitter<Outcome> for Sheet {}
@@ -75,318 +89,264 @@ impl EventEmitter<Outcome> for Sheet {}
 impl Sheet {
     pub fn new(options: Options, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let look = options.look;
-        let password = cx.new(|cx| Field::secret(look.text(Text::MasterPassword), window, cx));
-        let keyring = cx.observe(&options.keyring, |_, _, cx| cx.notify());
-        if matches!(options.keyring.read(cx).phase(), Phase::Locked(_)) {
-            password.focus_handle(cx).focus(window);
-        }
-        Self {
-            keyring: options.keyring,
+        let keyring = options.keyring;
+        let gate = cx.new(|cx| Gate::new(keyring.clone(), look, window, cx));
+        let search = cx.new(|cx| Field::new(look.text(Text::SearchVault), "", cx));
+        let subscriptions = [
+            cx.observe_in(&keyring, window, |sheet, _, window, cx| {
+                sheet.follow(window, cx)
+            }),
+            cx.subscribe(&search, |_, _, _: &Changed, cx| cx.notify()),
+        ];
+        let sheet = Self {
+            keyring,
             page: options.page,
             look,
-            password,
-            generated: None,
-            _keyring: keyring,
-            _clock: clock(cx),
+            gate,
+            search,
+            drafting: None,
+            _subscriptions: subscriptions,
+        };
+        sheet.focus(window, cx);
+        sheet
+    }
+
+    fn focus(&self, window: &mut Window, cx: &App) {
+        match self.keyring.read(cx).phase() {
+            Phase::Unlocked(_) => self.search.focus_handle(cx).focus(window),
+            _ => self.gate.read(cx).focus(window, cx),
         }
     }
 
-    fn page_url(&self, cx: &Context<Self>) -> Option<Url> {
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        let opened = matches!(self.keyring.read(cx).phase(), Phase::Unlocked(_));
+        if opened && self.gate.read(cx).holds_focus(window, cx) {
+            self.search.focus_handle(cx).focus(window);
+        }
+    }
+
+    fn page_url(&self, cx: &App) -> Option<Url> {
         let url = self.page.as_ref()?.read(cx).url()?;
         fillable(url).then(|| url.clone())
-    }
-
-    fn unlock(&mut self, cx: &mut Context<Self>) {
-        if self.password.read(cx).text().is_empty() {
-            return;
-        }
-        let password = self.password.update(cx, Field::take);
-        self.keyring
-            .update(cx, |keyring, cx| keyring.unlock(password, cx));
-    }
-
-    fn submit(&mut self, _: &Submit, _: &mut Window, cx: &mut Context<Self>) {
-        self.unlock(cx);
     }
 
     fn fill(&mut self, id: &CipherId, cx: &mut Context<Self>) {
         let Some(view) = self.page.clone() else {
             return;
         };
-        let keyring = self.keyring.read(cx);
-        let Phase::Unlocked(vault) = keyring.phase() else {
-            return;
-        };
-        let Some(login) = vault.login(id).cloned() else {
+        let login = self
+            .keyring
+            .read(cx)
+            .phase()
+            .vault()
+            .and_then(|vault| vault.login(id))
+            .cloned();
+        let Some(login) = login else {
             return;
         };
         fill::sign_in(&view, &login, cx);
         cx.emit(Outcome::Close);
     }
 
-    fn copy_code(&mut self, id: &CipherId, cx: &mut Context<Self>) {
-        let keyring = self.keyring.read(cx);
-        let Phase::Unlocked(vault) = keyring.phase() else {
-            return;
-        };
-        let code = vault
-            .login(id)
-            .and_then(Login::authenticator)
-            .map(|totp| Zeroizing::new(totp.code().digits));
-        if let Some(code) = code {
-            clipboard::copy_secret(code, cx);
-        }
-    }
-
-    fn generate(&mut self, cx: &mut Context<Self>) {
-        self.generated = password::generate().ok();
+    fn start_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let page = self.page_url(cx);
+        let keyring = self.keyring.clone();
+        let look = self.look;
+        let draft = cx.new(|cx| Draft::new(keyring, look, page.as_ref(), window, cx));
+        draft.read(cx).focus(window, cx);
+        let done = cx.subscribe_in(&draft, window, |sheet, _, _: &Done, window, cx| {
+            sheet.drafting = None;
+            sheet.search.focus_handle(cx).focus(window);
+            cx.notify();
+        });
+        self.drafting = Some(Drafting { draft, _done: done });
         cx.notify();
     }
 
-    fn use_generated(&mut self, cx: &mut Context<Self>) {
-        let (Some(view), Some(generated)) = (self.page.clone(), self.generated.take()) else {
-            return;
-        };
-        fill::new_password(&view, &generated, cx);
-        cx.emit(Outcome::Close);
+    fn status(&self, phase: &Phase) -> String {
+        let look = self.look;
+        match phase {
+            Phase::Unlocked(vault) => vault.email().unwrap_or_default().to_owned(),
+            Phase::Expired(_) => look.text(Text::SessionExpired).to_owned(),
+            Phase::Locked(_) => look.text(Text::VaultLocked).to_owned(),
+            Phase::Busy => look.text(Text::Working).to_owned(),
+            Phase::SignedOut | Phase::Challenged(_) => {
+                look.text(Text::SignInToBitwarden).to_owned()
+            }
+            Phase::Unavailable(reason) => (*reason).to_owned(),
+        }
     }
 
     fn header(&self, phase: &Phase, cx: &Context<Self>) -> Div {
         let look = self.look;
+        let muted = rgba(look.colors.muted);
         let title = self
             .page_url(cx)
             .as_ref()
             .and_then(site)
             .unwrap_or_else(|| look.text(Text::Passwords).to_owned());
-        let detail = match phase {
-            Phase::Unlocked(vault) => match self.page_url(cx) {
-                Some(page) => look.fill(
-                    Text::SavedLogins,
-                    &vault.matches_for_url(page.as_str()).len().to_string(),
-                ),
-                None => look.fill(Text::SavedLogins, &vault.logins().len().to_string()),
-            },
-            Phase::Locked(_) => look.text(Text::VaultLocked).to_owned(),
-            Phase::Busy => look.text(Text::Working).to_owned(),
-            Phase::SignedOut | Phase::Challenged(_) | Phase::Unavailable(_) => {
-                look.text(Text::SignedOut).to_owned()
-            }
-        };
-        div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .pl_3p5()
-            .pr_2()
-            .py_1p5()
-            .child(look.avatar(Icon::Globe.tinted(rgba(look.colors.text))))
-            .child(look.titled(title, detail))
+        let controls = phase.vault().is_some().then(|| {
+            [
+                look.icon_button("sync", Icon::RotateCw.tinted(muted))
+                    .on_click(cx.listener(|sheet, _, _, cx| {
+                        sheet.keyring.update(cx, Keyring::sync)
+                    })),
+                look.icon_button("lock", Icon::Lock.tinted(muted))
+                    .on_click(cx.listener(|sheet, _, _, cx| {
+                        sheet.keyring.update(cx, Keyring::lock)
+                    })),
+            ]
+        });
+        look.header()
+            .child(look.avatar(Icon::KeyRound.tinted(rgba(look.colors.text))))
+            .child(look.titled(title, self.status(phase)))
+            .children(controls.into_iter().flatten())
             .child(
-                look.icon_button("close", Icon::X.tinted(rgba(look.colors.muted)))
+                look.icon_button("close", Icon::X.tinted(muted))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Outcome::Close))),
             )
     }
 
-    fn input(&self, cx: &Context<Self>) -> Div {
-        let focus = self.password.focus_handle(cx);
-        div()
-            .flex_1()
-            .min_w_0()
-            .h(px(INPUT_HEIGHT_PX))
-            .px_3()
-            .flex()
-            .items_center()
-            .rounded(px(CONTROL_CORNER_PX))
-            .bg(rgba(self.look.colors.raised))
-            .cursor_text()
-            .on_mouse_down(MouseButton::Left, move |_, window, _| focus.focus(window))
-            .child(self.password.clone())
+    fn copy_buttons(&self, index: usize, login: &Login, cx: &Context<Self>) -> Div {
+        let look = self.look;
+        let buttons = COPIES
+            .into_iter()
+            .filter(|(_, part, _)| has(login, *part))
+            .map(|(name, part, icon)| {
+                let id = login.id.clone();
+                look.icon_button((name, index), icon.tinted(rgba(look.colors.muted)))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.stop_propagation();
+                        copy(&id, part, cx);
+                    }))
+            });
+        div().flex().flex_none().children(buttons)
     }
 
-    fn locked(&self, cx: &Context<Self>) -> Div {
+    fn login_row(
+        &self,
+        index: usize,
+        login: &Login,
+        page: Option<&Page>,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let look = self.look;
+        let id = login.id.clone();
+        let fills = page.is_some_and(|page| login.matches(page));
+        look.row(("login", index))
+            .py_1p5()
+            .gap_2p5()
+            .child(look.initial(&login.name))
+            .child(look.titled(login.name.clone(), detail(login)))
+            .child(self.copy_buttons(index, login, cx))
+            .when(fills, |row| {
+                row.child(look.button(("fill", index), look.text(Text::Fill), Emphasis::Primary))
+                    .on_click(cx.listener(move |sheet, _, _, cx| sheet.fill(&id, cx)))
+            })
+    }
+
+    fn logins(&self, vault: &Vault, cx: &Context<Self>) -> Vec<AnyElement> {
+        let look = self.look;
+        let query = self.search.read(cx).text().trim();
+        let url = self.page_url(cx);
+        let page = url.as_ref().and_then(|url| Page::parse(url.as_str()));
+        let found = match query.is_empty() {
+            true => vault.logins().iter().collect(),
+            false => vault.search(query),
+        };
+        let rows: Vec<AnyElement> = ranked(found, page.as_ref())
+            .into_iter()
+            .take(RESULT_LIMIT)
+            .enumerate()
+            .map(|(index, login)| {
+                self.login_row(index, login, page.as_ref(), cx)
+                    .into_any_element()
+            })
+            .collect();
+        if !rows.is_empty() {
+            return rows;
+        }
+        let empty = match query.is_empty() {
+            true => Text::NoLoginsForSite,
+            false => Text::NoMatchingLogins,
+        };
+        vec![look.note(look.text(empty)).into_any_element()]
+    }
+
+    fn vault(&self, vault: &Vault, cx: &Context<Self>) -> Div {
         let look = self.look;
         div()
-            .px_3()
-            .py_1()
             .flex()
             .flex_col()
-            .gap_2()
+            .child(div().px_3().py_1().child(look.input(&self.search, cx)))
             .child(
-                div().flex().gap_2().child(self.input(cx)).child(
-                    look.button("unlock", look.text(Text::Unlock), Emphasis::Primary)
-                        .on_click(cx.listener(|sheet, _, _, cx| sheet.unlock(cx))),
-                ),
+                div()
+                    .id("logins")
+                    .max_h(px(LIST_MAX_HEIGHT_PX))
+                    .overflow_y_scroll()
+                    .py_0p5()
+                    .flex()
+                    .flex_col()
+                    .children(self.logins(vault, cx)),
             )
-            .children(look.problem(self.keyring.read(cx).problem()))
     }
 
-    fn signed_out(&self, cx: &Context<Self>) -> Stateful<Div> {
+    fn footer(&self, cx: &Context<Self>) -> Div {
         let look = self.look;
-        look.row("sign-in")
-            .child(look.avatar(Icon::KeyRound.tinted(rgba(look.colors.text))))
-            .child(look.titled(
-                look.text(Text::SignInToBitwarden),
-                look.text(Text::SignInHint),
-            ))
-            .child(Icon::ChevronRight.tinted(rgba(look.colors.muted)))
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(Outcome::Manage)))
-    }
-
-    fn login_row(&self, index: usize, login: &Login, cx: &Context<Self>) -> Stateful<Div> {
-        let look = self.look;
-        let id = login.id.clone();
-        look.row(("login", index))
-            .child(look.initial(login_name(login)))
-            .child(look.titled(login_name(login).to_owned(), MASKED_PASSWORD))
-            .child(look.button(("fill", index), look.text(Text::Fill), Emphasis::Primary))
-            .on_click(cx.listener(move |sheet, _, _, cx| sheet.fill(&id, cx)))
-    }
-
-    fn code_row(&self, index: usize, login: &Login, cx: &Context<Self>) -> Option<Stateful<Div>> {
-        let look = self.look;
-        let code = login.authenticator()?.code();
-        let id = login.id.clone();
-        let left = look.fill(Text::SecondsLeft, &code.remaining_secs.to_string());
-        let detail = format!("{} · {left}", look.text(Text::Authenticator));
-        Some(
-            look.row(("code", index))
-                .child(look.avatar(Icon::Lock.tinted(rgba(look.colors.text))))
-                .child(
-                    look.titled(grouped(&code.digits), detail)
-                        .font_family("Cascadia Mono"),
-                )
-                .child(
-                    look.button(("copy", index), look.text(Text::Copy), Emphasis::Secondary)
-                        .child(Icon::Copy.tinted(rgba(look.colors.muted)))
-                        .flex_row_reverse(),
-                )
-                .on_click(cx.listener(move |sheet, _, _, cx| sheet.copy_code(&id, cx))),
-        )
-    }
-
-    fn unlocked(&self, vault: &Vault, page: Option<&Url>, cx: &Context<Self>) -> Vec<AnyElement> {
-        let found = page
-            .map(|page| vault.matches_for_url(page.as_str()))
-            .unwrap_or_default();
-        if found.is_empty() {
-            return vec![
-                self.look
-                    .note(self.look.text(Text::NoLoginsForSite))
-                    .into_any_element(),
-            ];
-        }
-        let logins = found
-            .iter()
-            .enumerate()
-            .map(|(index, login)| self.login_row(index, login, cx).into_any_element());
-        let codes = found
-            .iter()
-            .enumerate()
-            .filter_map(|(index, login)| self.code_row(index, login, cx))
-            .map(IntoElement::into_any_element);
-        logins.chain(codes).collect()
+        let muted = rgba(look.colors.muted);
+        div()
+            .px_4()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                look.link("add-login", look.text(Text::AddLogin))
+                    .child(Icon::Plus.tinted(muted))
+                    .flex_row_reverse()
+                    .on_click(cx.listener(|sheet, _, window, cx| sheet.start_draft(window, cx))),
+            )
+            .child(
+                look.link("manage", look.text(Text::ManagePasswords))
+                    .child(Icon::ChevronRight.tinted(muted))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Outcome::Manage))),
+            )
     }
 
     fn body(&self, phase: &Phase, cx: &Context<Self>) -> Vec<AnyElement> {
         let look = self.look;
-        match phase {
-            Phase::Busy => vec![look.note(look.text(Text::Working)).into_any_element()],
-            Phase::Unavailable(message) => {
-                vec![
-                    look.note(SharedString::from(message.to_string()))
-                        .into_any_element(),
-                ]
-            }
-            Phase::SignedOut | Phase::Challenged(_) => {
-                vec![self.signed_out(cx).into_any_element()]
-            }
-            Phase::Locked(_) => vec![self.locked(cx).into_any_element()],
-            Phase::Unlocked(vault) => self.unlocked(vault, self.page_url(cx).as_ref(), cx),
-        }
-    }
-
-    fn generator(&self, cx: &Context<Self>) -> AnyElement {
-        let look = self.look;
-        let Some(generated) = &self.generated else {
-            return look
-                .row("generate")
-                .child(look.avatar(Icon::Sparkle.tinted(rgba(look.colors.text))))
-                .child(look.titled(
-                    look.text(Text::GeneratePassword),
-                    look.text(Text::SavedAfterSignIn),
-                ))
-                .on_click(cx.listener(|sheet, _, _, cx| sheet.generate(cx)))
-                .into_any_element();
+        let gated = !matches!(phase, Phase::Unlocked(_) | Phase::Unavailable(_));
+        let gate = gated.then(|| self.gate.clone().into_any_element());
+        let Some(vault) = phase.vault() else {
+            return gate.into_iter().collect();
         };
-        div()
-            .mx_2p5()
-            .my_1()
-            .pl_3()
-            .pr_1p5()
-            .py_1p5()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .rounded(px(CONTROL_CORNER_PX))
-            .bg(rgba(look.colors.raised))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_xs()
-                    .font_family("Cascadia Mono")
-                    .child(generated.to_string()),
-            )
-            .child(
-                look.icon_button("regenerate", Icon::RotateCw.tinted(rgba(look.colors.muted)))
-                    .on_click(cx.listener(|sheet, _, _, cx| sheet.generate(cx))),
-            )
-            .child(
-                look.button("use-generated", look.text(Text::Use), Emphasis::Primary)
-                    .on_click(cx.listener(|sheet, _, _, cx| sheet.use_generated(cx))),
-            )
-            .into_any_element()
-    }
-
-    fn footer(&self, cx: &Context<Self>) -> Stateful<Div> {
-        let colors = self.look.colors;
-        let text = colors.text;
-        div()
-            .id("manage")
-            .px_4()
-            .pt_2()
-            .pb_1()
-            .flex()
-            .items_center()
-            .justify_between()
-            .text_xs()
-            .text_color(rgba(colors.muted))
-            .cursor_pointer()
-            .hover(move |footer| footer.text_color(rgba(text)))
-            .child(self.look.text(Text::ManageAllLogins))
-            .child(Icon::ChevronRight.tinted(rgba(colors.muted)))
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(Outcome::Manage)))
+        let contents = match &self.drafting {
+            Some(drafting) => drafting.draft.clone().into_any_element(),
+            None => self.vault(vault, cx).into_any_element(),
+        };
+        let problem = (!gated)
+            .then(|| look.problem(self.keyring.read(cx).problem()))
+            .flatten()
+            .map(IntoElement::into_any_element);
+        gate.into_iter()
+            .chain(problem)
+            .chain([
+                contents,
+                look.separator().into_any_element(),
+                self.footer(cx).into_any_element(),
+            ])
+            .collect()
     }
 }
 
 impl Render for Sheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let keyring = self.keyring.read(cx);
-        let phase = keyring.phase();
+        let phase = self.keyring.read(cx).phase();
         let look = self.look;
-        let generating = self.page_url(cx).is_some() && !matches!(phase, Phase::Busy);
         look.float()
             .w(px(WIDTH_PX))
-            .key_context(CONTEXT)
-            .on_action(cx.listener(Self::submit))
             .child(self.header(&phase, cx))
             .child(look.separator())
             .children(self.body(&phase, cx))
-            .when(generating, |sheet| {
-                sheet.child(look.separator()).child(self.generator(cx))
-            })
-            .child(look.separator())
-            .child(self.footer(cx))
     }
 }

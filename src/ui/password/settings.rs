@@ -3,7 +3,7 @@ use zeroize::Zeroizing;
 
 use super::{
     clipboard,
-    keyring::{Account, Keyring, Phase, Problem},
+    keyring::{Keyring, Phase, Problem},
 };
 use crate::{
     address::display,
@@ -29,7 +29,7 @@ fn method_value(method: Method) -> &'static str {
     }
 }
 
-fn method_name(method: Method, locale: Locale) -> &'static str {
+pub(super) fn method_name(method: Method, locale: Locale) -> &'static str {
     match method {
         Method::Authenticator => locale.text(Text::Authenticator),
         Method::Email | Method::NewDevice => locale.text(Text::Email),
@@ -75,6 +75,11 @@ pub fn passwords_state(keyring: &Keyring, locale: Locale) -> Passwords {
             logins: vault.logins().len(),
             problem,
         },
+        Phase::Expired(vault) => Passwords::Unlocked {
+            email: vault.email().map(str::to_owned),
+            logins: vault.logins().len(),
+            problem: Some(locale.text(Text::SessionExpired).to_owned()),
+        },
     }
 }
 
@@ -113,21 +118,9 @@ fn part(login: &Login, part: Part) -> Option<Zeroizing<String>> {
 }
 
 fn sign_in(host: Host, address: &str, email: &str, password: Secret, cx: &mut App) {
-    let email = email.trim().to_owned();
-    if email.is_empty() || password.0.is_empty() {
-        return;
-    }
     let server = server(host, address);
-    window::keyring(cx).update(cx, |keyring, cx| match server {
-        Ok(server) => keyring.sign_in(
-            Account {
-                server,
-                email,
-                password: password.0,
-            },
-            cx,
-        ),
-        Err(error) => keyring.report(&error, cx),
+    window::keyring(cx).update(cx, |keyring, cx| {
+        keyring.sign_in_to(server, email, password.0, cx)
     });
 }
 
@@ -151,12 +144,14 @@ fn answer(method: &str, code: Secret, cx: &mut App) {
     keyring.update(cx, |keyring, cx| keyring.answer(proof, cx));
 }
 
-fn copy(id: &CipherId, wanted: Part, cx: &mut App) {
+pub(super) fn copy(id: &CipherId, wanted: Part, cx: &mut App) {
     let keyring = window::keyring(cx);
-    let value = match keyring.read(cx).phase() {
-        Phase::Unlocked(vault) => vault.login(id).and_then(|login| part(login, wanted)),
-        _ => None,
-    };
+    let value = keyring
+        .read(cx)
+        .phase()
+        .vault()
+        .and_then(|vault| vault.login(id))
+        .and_then(|login| part(login, wanted));
     let Some(value) = value else {
         return;
     };
@@ -169,14 +164,14 @@ fn copy(id: &CipherId, wanted: Part, cx: &mut App) {
 impl Browser {
     fn reply_logins(&self, view: &WeakEntity<WebView>, query: &str, cx: &mut Context<Self>) {
         let keyring = window::keyring(cx);
-        let rows = match keyring.read(cx).phase() {
-            Phase::Unlocked(vault) => vault
+        let rows = match keyring.read(cx).phase().vault() {
+            Some(vault) => vault
                 .search(query)
                 .into_iter()
                 .take(RESULT_LIMIT)
                 .map(row)
                 .collect(),
-            _ => Vec::new(),
+            None => Vec::new(),
         };
         let json = Reply::logins(rows).json();
         if let Some(view) = view.upgrade() {

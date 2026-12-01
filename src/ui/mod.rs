@@ -22,7 +22,7 @@ mod menu;
 pub mod mini_player;
 mod onboarding;
 mod overlay;
-mod password;
+pub mod password;
 mod peek;
 mod permission;
 mod pill;

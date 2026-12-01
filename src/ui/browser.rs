@@ -28,7 +28,7 @@ use super::{
     menu::Layer,
     mini_player::Player,
     onboarding::Tour,
-    password::{AfterUnlock, Look, Offer, Options as SheetOptions, Outcome as SheetOutcome, Sheet},
+    password::{Inline, Look, Offer, Options as SheetOptions, Outcome as SheetOutcome, Sheet},
     peek::Peek,
     recovery::Notice as RecoveryNotice,
     resize::Handle,
@@ -109,7 +109,8 @@ pub struct Browser {
     pub(super) reveal: Option<Reveal>,
     pub(super) popover: Option<Popover>,
     pub(super) offer: Option<Offer>,
-    pub(super) after_unlock: Option<AfterUnlock>,
+    pub(super) save_after_unlock: Option<Offer>,
+    pub(super) gate: Option<Inline>,
     pub(super) peek: Peek,
     pub(super) thumbnails: Thumbnails,
     pub(super) palette: Option<Palette>,
@@ -195,7 +196,8 @@ impl Browser {
             reveal: None,
             popover: None,
             offer: None,
-            after_unlock: None,
+            save_after_unlock: None,
+            gate: None,
             peek: Peek::default(),
             thumbnails,
             palette: None,
@@ -680,7 +682,6 @@ impl Browser {
     }
 
     fn close_login_dropdown(&mut self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        self.after_unlock = None;
         self.with_view(cx, WebView::forget_login_field);
     }
 
@@ -1100,6 +1101,7 @@ impl Render for Browser {
         self.follow_sidebar(window);
         self.drop_stale_hover(window);
         self.show_views(cx);
+        self.follow_login_field(window, cx);
         self.route_escape(cx);
         let colors = self.colors();
         let chrome = !self.fullscreen.active();

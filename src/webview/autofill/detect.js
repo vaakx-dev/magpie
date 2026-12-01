@@ -1,6 +1,6 @@
 (send) => {
   if (!send) return;
-  const state = { field: null, frame: 0, scan: 0, found: false };
+  const state = { field: null, frame: 0 };
 
   const place = () => {
     state.frame = 0;
@@ -21,20 +21,6 @@
     state.field = null;
     send({ kind: "login_field_left" });
   };
-  const announce = () => {
-    if (state.found || form.passwords(document).length === 0) return;
-    state.found = true;
-    observer.disconnect();
-    send({ kind: "login_form" });
-  };
-  const scan = () => {
-    state.scan = 0;
-    announce();
-  };
-  const observer = new MutationObserver(() => {
-    if (!state.scan) state.scan = requestAnimationFrame(scan);
-  });
-
   const submitted = (root) => {
     const filled = form.passwords(root).filter((input) => input.value);
     if (filled.length === 0) return;
@@ -50,7 +36,6 @@
         return;
       }
       state.field = event.target;
-      announce();
       place();
     },
     true,
@@ -82,8 +67,4 @@
   );
   addEventListener("scroll", follow, { capture: true, passive: true });
   addEventListener("resize", follow, { passive: true });
-  addEventListener("DOMContentLoaded", () => {
-    announce();
-    if (!state.found) observer.observe(document.documentElement, { childList: true, subtree: true });
-  });
 }

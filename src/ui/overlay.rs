@@ -5,6 +5,7 @@ use crate::webview::{Escape, WebView};
 
 enum Dismissible {
     Popover,
+    Gate,
     Find,
     Offer,
     Permission(Entity<WebView>),
@@ -79,6 +80,7 @@ impl Browser {
             .is_some_and(|offer| self.shown_views().any(|view| offer.on(view)));
         [
             self.popover.is_some().then_some(Dismissible::Popover),
+            self.gate.is_some().then_some(Dismissible::Gate),
             self.find.is_some().then_some(Dismissible::Find),
             offered.then_some(Dismissible::Offer),
             self.prompted_view(cx).map(Dismissible::Permission),
@@ -102,6 +104,7 @@ impl Browser {
         };
         match topmost {
             Dismissible::Popover => self.step_back(window, cx),
+            Dismissible::Gate => self.dismiss_gate(window, cx),
             Dismissible::Find => self.close_find(&CloseFind, window, cx),
             Dismissible::Offer => self.dismiss_offer(cx),
             Dismissible::Permission(view) => self.dismiss_permission(&view, cx),

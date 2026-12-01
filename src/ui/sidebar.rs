@@ -408,6 +408,7 @@ impl Browser {
             .items_center()
             .gap(px(frame::GAP_PX))
             .child(self.address_bar(cx).flex_1().min_w_0())
+            .child(self.passwords_button(cx))
             .child(self.menu_button(cx))
     }
 
@@ -420,6 +421,7 @@ impl Browser {
             .gap_1()
             .child(controls)
             .child(self.sidebar_button(cx))
+            .child(self.passwords_button(cx))
             .child(self.menu_button(cx))
     }
 

@@ -63,13 +63,11 @@ pub struct Submission {
 pub enum Sighting {
     Focused(Spot),
     Left,
-    Found,
 }
 
 #[derive(Default)]
 pub struct Login {
     spot: Option<Spot>,
-    form: bool,
     filled: bool,
 }
 
@@ -80,8 +78,6 @@ enum Message {
     Field(Spot),
     #[serde(rename = "login_field_left")]
     Left,
-    #[serde(rename = "login_form")]
-    Form,
     #[serde(rename = "login_submitted")]
     Submitted { username: String, password: String },
 }
@@ -110,10 +106,6 @@ impl Login {
         self.spot.map(|spot| spot.field(zoom))
     }
 
-    pub fn form(&self) -> bool {
-        self.form
-    }
-
     pub fn focused(&self) -> bool {
         self.spot.is_some()
     }
@@ -121,15 +113,11 @@ impl Login {
     pub fn see(&mut self, sighting: Sighting) {
         match sighting {
             Sighting::Focused(_) if self.filled => {}
-            Sighting::Focused(spot) => {
-                self.spot = Some(spot);
-                self.form = true;
-            }
+            Sighting::Focused(spot) => self.spot = Some(spot),
             Sighting::Left => {
                 self.spot = None;
                 self.filled = false;
             }
-            Sighting::Found => self.form = true,
         }
     }
 
@@ -147,7 +135,6 @@ fn signal(message: Message, page: Url) -> Signal {
     match message {
         Message::Field(spot) => Signal::Login(Sighting::Focused(spot)),
         Message::Left => Signal::Login(Sighting::Left),
-        Message::Form => Signal::Login(Sighting::Found),
         Message::Submitted { username, password } => Signal::Submitted(Submission {
             page,
             username,
