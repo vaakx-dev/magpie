@@ -592,7 +592,7 @@ function vaultRows(logins) {
     const detail = [login.username, login.site].filter(Boolean).join(" · ")
     return row({
       title: plain(login.name, "title"),
-      description: plain(detail, "description"),
+      description: plain(detail, "description single-line"),
       controls: [node("div", { className: "actions" }, copies)],
     })
   })

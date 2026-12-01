@@ -13,8 +13,15 @@ pub struct Registration(oneshot::Receiver<()>);
 #[derive(Default)]
 pub struct Registrations(RefCell<Vec<Registration>>);
 
+pub struct Ticket(u64);
+
+pub struct Latest<T> {
+    generation: u64,
+    current: Option<T>,
+}
+
 #[derive(Default)]
-pub struct Slot(Rc<RefCell<Option<String>>>);
+pub struct Slot(Rc<RefCell<Latest<String>>>);
 
 pub fn add(
     webview: &ICoreWebView2,
@@ -49,20 +56,55 @@ impl Registrations {
     }
 }
 
+impl<T> Default for Latest<T> {
+    fn default() -> Self {
+        Self {
+            generation: 0,
+            current: None,
+        }
+    }
+}
+
+impl<T> Latest<T> {
+    pub fn clear(&mut self) -> Option<T> {
+        self.generation += 1;
+        self.current.take()
+    }
+
+    pub fn ticket(&self) -> Ticket {
+        Ticket(self.generation)
+    }
+
+    pub fn settle(&mut self, ticket: Ticket, value: T) -> Option<T> {
+        if ticket.0 != self.generation {
+            return Some(value);
+        }
+        self.current = Some(value);
+        None
+    }
+}
+
+fn remove_stale(webview: &ICoreWebView2, stale: Option<String>) -> Result<()> {
+    match stale {
+        Some(id) => remove(webview, &id),
+        None => Ok(()),
+    }
+}
+
 impl Slot {
     pub fn clear(&self, webview: &ICoreWebView2) -> Result<()> {
-        match self.0.borrow_mut().take() {
-            Some(id) => remove(webview, &id),
-            None => Ok(()),
-        }
+        let stale = self.0.borrow_mut().clear();
+        remove_stale(webview, stale)
     }
 
     pub fn replace(&self, webview: &ICoreWebView2, source: &str) -> Result<Registration> {
         self.clear(webview)?;
+        let ticket = self.0.borrow().ticket();
         let slot = Rc::clone(&self.0);
+        let owner = webview.clone();
         add(webview, source, move |result| {
-            *slot.borrow_mut() = Some(result?);
-            Ok(())
+            let superseded = slot.borrow_mut().settle(ticket, result?);
+            remove_stale(&owner, superseded)
         })
     }
 }

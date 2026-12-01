@@ -15,7 +15,7 @@ use super::{
     toolbar::icon_button,
 };
 use crate::{
-    address::{Destination, destination},
+    address::{Destination, destination, display},
     autocomplete::{completes, suggestions},
     config::Search,
     download::{Download, State},
@@ -192,7 +192,7 @@ fn open_item(query: &str, typed: Destination, target: Target, locale: Locale) ->
         ),
         Destination::Address(url) => (
             Mark::Site(url.to_string()),
-            locale.fill(Text::OpenAddress, url.as_str()),
+            locale.fill(Text::OpenAddress, &display(url.as_str())),
             url,
         ),
     };
@@ -232,7 +232,7 @@ fn result_item(result: SearchResult, query: &str, target: Target, locale: Locale
     let mark = Mark::Site(result.url.clone());
     let completes = completes(query, &result.url);
     let label = match result.title.is_empty() {
-        true => result.url,
+        true => display(&result.url),
         false => result.title,
     };
     Some(Item {
@@ -483,8 +483,8 @@ impl CommandBar {
             .child(mark);
         match item.detail {
             Detail::Hint(hint) => row
-                .child(div().flex_1().truncate().child(item.label))
-                .child(div().text_xs().text_color(muted).child(hint)),
+                .child(div().flex_1().min_w_0().truncate().child(item.label))
+                .child(div().flex_none().text_xs().text_color(muted).child(hint)),
             Detail::Download(id, download) => row
                 .child(self.download_summary(item.label, &download))
                 .children(self.download_actions(index, id, &download, cx)),

@@ -37,6 +37,7 @@ use super::{
 use crate::{backdrop::Backdrop, storage::permissions::Origin};
 
 const CLEAR_DATA_METHOD: &str = "Storage.clearDataForOrigin";
+const RELOAD_METHOD: &str = "Page.reload";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rounded {
@@ -240,16 +241,28 @@ impl Native {
     }
 
     pub fn clear_site_data(&self, origin: &Origin) -> impl Future<Output = Result<()>> + use<> {
+        let parameters = serde_json::json!({ "origin": origin, "storageTypes": "all" });
+        self.call_devtools(CLEAR_DATA_METHOD, &parameters)
+    }
+
+    pub fn reload_bypassing_cache(&self) -> impl Future<Output = Result<()>> + use<> {
+        self.call_devtools(RELOAD_METHOD, &serde_json::json!({ "ignoreCache": true }))
+    }
+
+    fn call_devtools(
+        &self,
+        method: &str,
+        parameters: &serde_json::Value,
+    ) -> impl Future<Output = Result<()>> + use<> {
         let (sender, receiver) = oneshot::channel();
         let completed =
             CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, _| {
                 sender.send(result).ok();
                 Ok(())
             }));
-        let parameters = serde_json::json!({ "origin": origin, "storageTypes": "all" });
         let started = unsafe {
             self.webview.CallDevToolsProtocolMethod(
-                &HSTRING::from(CLEAR_DATA_METHOD),
+                &HSTRING::from(method),
                 &HSTRING::from(parameters.to_string()),
                 &completed,
             )

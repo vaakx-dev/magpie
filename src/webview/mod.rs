@@ -27,7 +27,7 @@ mod reader;
 pub mod revival;
 mod runtime;
 mod scheme;
-mod script;
+pub mod script;
 mod scrollbar;
 mod signal;
 pub mod sleep;
@@ -98,6 +98,7 @@ use token::Token;
 
 const PAINT_SETTLE: Duration = Duration::from_millis(1500);
 const NEW_TAB_TITLE: &str = "New Tab";
+const MAX_QUEUED_POPUPS: usize = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Visit {
@@ -451,6 +452,14 @@ impl WebView {
         }
     }
 
+    pub fn hard_reload(&mut self, cx: &mut Context<Self>) {
+        let Some(native) = &self.native else {
+            return self.recreate_if_crashed(cx);
+        };
+        let reloading = native.reload_bypassing_cache();
+        cx.spawn(async move |_, _| report(reloading.await)).detach();
+    }
+
     fn recreate_if_crashed(&mut self, cx: &mut Context<Self>) {
         if self.crashed {
             self.create(cx);
@@ -727,6 +736,7 @@ impl WebView {
     fn end(&mut self, cx: &mut Context<Self>) {
         self.crashed = true;
         self.loading = false;
+        self.forget_page_state(cx);
         self.present();
         match self.revival.ended(Instant::now(), self.visibility) {
             Revive::Now => self.reload(cx),
@@ -834,16 +844,22 @@ impl WebView {
         })
     }
 
-    fn start_loading(&mut self, page: &Url) {
+    fn forget_page_state(&mut self, cx: &mut Context<Self>) {
+        self.matches = None;
+        self.settle_where(|_| Some(Access::Denied), cx);
+    }
+
+    fn start_loading(&mut self, page: &Url, cx: &mut Context<Self>) {
         self.paint(self.backdrop(Some(page)));
         self.revive();
         self.loading = true;
         self.track = None;
         self.login = Login::default();
+        self.forget_page_state(cx);
     }
 
     fn follow_source(&mut self, url: Url, cx: &mut Context<Self>) {
-        self.leave_origin(&url, cx);
+        self.leave_origin(&url);
         self.url = Some(url);
         self.emit_visit(Event::Updated, cx);
     }
@@ -876,9 +892,10 @@ impl WebView {
             Signal::Track(track) => replace(&mut self.track, Some(track)),
             Signal::Title(title) => self.retitle(title, cx),
             Signal::Started(page) => {
-                self.start_loading(&page);
+                self.start_loading(&page, cx);
                 true
             }
+            Signal::Cancelled => replace(&mut self.loading, false),
             Signal::Source(url) => {
                 self.follow_source(url, cx);
                 true
@@ -933,6 +950,7 @@ impl WebView {
             | Signal::Started(_)
             | Signal::Source(_)
             | Signal::Finished
+            | Signal::Cancelled
             | Signal::Permission(_)
             | Signal::Login(_)
             | Signal::Crashed(_) => {}
@@ -951,7 +969,17 @@ impl WebView {
         &self.asked
     }
 
+    fn queued(&self, kind: Kind) -> usize {
+        self.prompts
+            .iter()
+            .filter(|prompt| prompt.kind == kind)
+            .count()
+    }
+
     fn ask(&mut self, prompt: PermissionPrompt) {
+        if prompt.kind == Kind::Popups && self.queued(Kind::Popups) >= MAX_QUEUED_POPUPS {
+            return;
+        }
         if self.origin().as_ref() == Some(&prompt.origin) {
             self.asked.insert(prompt.kind);
         }
@@ -975,12 +1003,10 @@ impl WebView {
         }
     }
 
-    fn leave_origin(&mut self, next: &Url, cx: &mut Context<Self>) {
-        if Origin::of(next) == self.origin() {
-            return;
+    fn leave_origin(&mut self, next: &Url) {
+        if Origin::of(next) != self.origin() {
+            self.asked.clear();
         }
-        self.asked.clear();
-        self.settle_where(|_| Some(Access::Denied), cx);
     }
 
     pub fn answer_once(&mut self, access: Access, cx: &mut Context<Self>) {

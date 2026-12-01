@@ -22,10 +22,18 @@ fn on_youtube(url: &Url) -> bool {
 
 pub(super) fn watch(url: &Url) -> Option<Url> {
     let id = short_id(url).filter(|_| on_youtube(url))?;
+    let kept: Vec<(String, String)> = url
+        .query_pairs()
+        .into_owned()
+        .filter(|(name, _)| name != VIDEO_PARAM)
+        .collect();
     let mut watch = url.clone();
     watch.set_path(WATCH_PATH);
     watch.set_query(None);
     watch.set_fragment(None);
-    watch.query_pairs_mut().append_pair(VIDEO_PARAM, &id);
+    watch
+        .query_pairs_mut()
+        .append_pair(VIDEO_PARAM, &id)
+        .extend_pairs(kept);
     Some(watch)
 }

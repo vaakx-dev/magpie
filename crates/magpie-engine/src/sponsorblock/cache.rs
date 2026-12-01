@@ -5,7 +5,7 @@ use std::{
 
 use super::{category::Categories, segment::Segment, video::VideoId};
 
-type Key = (VideoId, Categories);
+pub type Key = (VideoId, Categories);
 
 struct Entry {
     segments: Vec<Segment>,

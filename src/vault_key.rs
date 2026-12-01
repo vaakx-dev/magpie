@@ -4,7 +4,10 @@ use std::{
     slice,
 };
 
-use magpie_engine::bitwarden::{Error, SymmetricKey, Vault};
+use magpie_engine::{
+    bitwarden::{Error, SymmetricKey, Vault},
+    file,
+};
 use windows::{
     Win32::{
         Foundation::{HLOCAL, LocalFree},
@@ -96,7 +99,7 @@ impl VaultKey {
 
     pub fn save(&self, vault: &Vault) -> Result<(), Error> {
         let key = vault.key()?.bytes();
-        Ok(fs::write(&self.0, protect(&key)?)?)
+        Ok(file::replace(&self.0, &protect(&key)?)?)
     }
 
     pub fn unlock(&self, vault: &mut Vault) -> Result<(), Error> {

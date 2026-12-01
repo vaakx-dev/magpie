@@ -3,7 +3,10 @@ use std::borrow::Borrow;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::download::{Download, State, shelf, size};
+use crate::{
+    address::display,
+    download::{Download, State, shelf, size},
+};
 
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -19,6 +22,7 @@ enum Status {
 struct Entry<'a> {
     name: String,
     url: &'a str,
+    address: String,
     path: String,
     status: Status,
     pausable: bool,
@@ -41,6 +45,7 @@ fn entry(download: &Download) -> Entry<'_> {
     Entry {
         name: download.name(),
         url: &download.url,
+        address: display(&download.url),
         path: download.path.to_string_lossy().into_owned(),
         status: status(download.state),
         pausable: download.pausable,

@@ -92,6 +92,7 @@ fn history_groups_visits_by_local_calendar_day_newest_first() {
             "url": "https://www.morning.example/a",
             "title": "",
             "host": "www.morning.example",
+            "address": "morning.example/a",
             "visited": LOCAL_MIDNIGHT + 8 * HOUR_SECS,
         })
     );
@@ -225,6 +226,7 @@ fn downloads_put_active_transfers_first_with_progress_and_status() {
         json!({
             "name": "live.mp4",
             "url": "https://files.example.com/live.mp4",
+            "address": "files.example.com/live.mp4",
             "path": r"C:\Downloads\live.mp4",
             "status": "active",
             "pausable": true,

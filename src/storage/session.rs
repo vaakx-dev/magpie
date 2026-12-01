@@ -377,6 +377,22 @@ impl Space {
         }
     }
 
+    fn neighbor(&self, id: TabId) -> Option<TabId> {
+        let index = self.today.iter().position(|tab| tab.id == id);
+        let next = index.and_then(|index| self.today.get(index + 1));
+        let previous = index
+            .and_then(|index| index.checked_sub(1))
+            .and_then(|index| self.today.get(index));
+        let first_other = self.today.iter().find(|tab| tab.id != id);
+        next.or(previous).or(first_other).map(|tab| tab.id)
+    }
+
+    pub fn leave(&mut self, id: TabId) {
+        if self.active == Some(id) {
+            self.active = self.neighbor(id);
+        }
+    }
+
     pub fn activate(&mut self, id: TabId, now: Epoch) -> bool {
         let Some(tab) = self.tab_mut(id) else {
             return false;

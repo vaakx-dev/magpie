@@ -7,6 +7,7 @@ use super::{
     NextTab, PreviousTab, ReopenClosedTab, SelectTab, ToggleFavorite,
     browser::Browser,
     command::{Mode, Target},
+    favicon::Favicons,
     internal::history_changed,
     space::{self, THEMES},
     window,
@@ -327,21 +328,14 @@ impl Browser {
         self.refresh_pages(&[Page::Settings], cx);
     }
 
-    fn drop_tab(&mut self, space: SpaceId, id: TabId, cx: &mut Context<Self>) {
-        let showing = self
-            .store
-            .session
-            .space_mut(space)
-            .filter(|space| space.active == Some(id));
-        if let Some(space) = showing {
-            space.active = space.today.first().map(|tab| tab.id);
-        }
+    fn drop_tab(&mut self, id: TabId, cx: &mut Context<Self>) {
         self.live.remove(&id);
         self.show_active(cx);
     }
 
     pub(super) fn close(&mut self, id: TabId, cx: &mut Context<Self>) {
         let space = self.current_mut();
+        space.leave(id);
         let removed = match space.section(id) {
             Some(Section::Today) => space.remove(id),
             Some(Section::Pinned) | None => None,
@@ -350,7 +344,7 @@ impl Browser {
         if let Some(tab) = removed {
             self.closed.push(Closed { tab, space });
         }
-        self.drop_tab(space, id, cx);
+        self.drop_tab(id, cx);
     }
 
     pub(super) fn remove_pinned(&mut self, id: TabId, cx: &mut Context<Self>) {
@@ -362,9 +356,12 @@ impl Browser {
             .session
             .space_mut(space)
             .filter(|space| space.section(id) == Some(Section::Pinned))
-            .and_then(|space| space.remove(id));
+            .and_then(|space| {
+                space.leave(id);
+                space.remove(id)
+            });
         if removed.is_some() {
-            self.drop_tab(space, id, cx);
+            self.drop_tab(id, cx);
             self.refresh_pages(&[Page::Bookmarks], cx);
         }
     }
@@ -697,6 +694,9 @@ impl Browser {
     ) -> impl Future<Output = windows::core::Result<()>> + use<> {
         report(self.store.clear_browsing_data());
         history_changed(cx);
+        window::each_browser(cx, |browser, cx| {
+            browser.favicons.update(cx, Favicons::forget)
+        });
         self.runtime
             .clear_browsing_data(&self.store.profiles().ids())
     }

@@ -19,15 +19,23 @@ actions!(
     [
         Backspace,
         Delete,
+        BackspaceWord,
+        DeleteWord,
         Left,
         Right,
+        WordLeft,
+        WordRight,
         Home,
         End,
         SelectLeft,
         SelectRight,
+        SelectWordLeft,
+        SelectWordRight,
         SelectHome,
         SelectEnd,
         SelectAll,
+        Undo,
+        Redo,
         Paste,
         Copy,
         Cut
@@ -76,18 +84,27 @@ pub fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("backspace", Backspace, context),
         KeyBinding::new("delete", Delete, context),
+        KeyBinding::new("ctrl-backspace", BackspaceWord, context),
+        KeyBinding::new("ctrl-delete", DeleteWord, context),
         KeyBinding::new("left", Left, context),
         KeyBinding::new("right", Right, context),
+        KeyBinding::new("ctrl-left", WordLeft, context),
+        KeyBinding::new("ctrl-right", WordRight, context),
         KeyBinding::new("home", Home, context),
         KeyBinding::new("end", End, context),
         KeyBinding::new("shift-left", SelectLeft, context),
         KeyBinding::new("shift-right", SelectRight, context),
+        KeyBinding::new("ctrl-shift-left", SelectWordLeft, context),
+        KeyBinding::new("ctrl-shift-right", SelectWordRight, context),
         KeyBinding::new("shift-home", SelectHome, context),
         KeyBinding::new("shift-end", SelectEnd, context),
         KeyBinding::new("ctrl-a", SelectAll, context),
         KeyBinding::new("ctrl-v", Paste, context),
         KeyBinding::new("ctrl-c", Copy, context),
         KeyBinding::new("ctrl-x", Cut, context),
+        KeyBinding::new("ctrl-z", Undo, context),
+        KeyBinding::new("ctrl-y", Redo, context),
+        KeyBinding::new("ctrl-shift-z", Redo, context),
     ]
 }
 
@@ -192,6 +209,14 @@ impl Field {
         self.select(|buffer| buffer.move_by(Motion::Right), cx);
     }
 
+    fn word_left(&mut self, _: &WordLeft, _: &mut Window, cx: &mut Context<Self>) {
+        self.select(|buffer| buffer.move_by(Motion::WordLeft), cx);
+    }
+
+    fn word_right(&mut self, _: &WordRight, _: &mut Window, cx: &mut Context<Self>) {
+        self.select(|buffer| buffer.move_by(Motion::WordRight), cx);
+    }
+
     fn home(&mut self, _: &Home, _: &mut Window, cx: &mut Context<Self>) {
         self.select(|buffer| buffer.move_by(Motion::Home), cx);
     }
@@ -208,6 +233,14 @@ impl Field {
         self.select(|buffer| buffer.select_by(Motion::Right), cx);
     }
 
+    fn select_word_left(&mut self, _: &SelectWordLeft, _: &mut Window, cx: &mut Context<Self>) {
+        self.select(|buffer| buffer.select_by(Motion::WordLeft), cx);
+    }
+
+    fn select_word_right(&mut self, _: &SelectWordRight, _: &mut Window, cx: &mut Context<Self>) {
+        self.select(|buffer| buffer.select_by(Motion::WordRight), cx);
+    }
+
     fn select_home(&mut self, _: &SelectHome, _: &mut Window, cx: &mut Context<Self>) {
         self.select(|buffer| buffer.select_by(Motion::Home), cx);
     }
@@ -221,11 +254,27 @@ impl Field {
     }
 
     fn backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
-        self.edit(Buffer::backspace, cx);
+        self.edit(|buffer| buffer.erase(Motion::Left), cx);
     }
 
     fn delete(&mut self, _: &Delete, _: &mut Window, cx: &mut Context<Self>) {
-        self.edit(Buffer::delete, cx);
+        self.edit(|buffer| buffer.erase(Motion::Right), cx);
+    }
+
+    fn backspace_word(&mut self, _: &BackspaceWord, _: &mut Window, cx: &mut Context<Self>) {
+        self.edit(|buffer| buffer.erase(Motion::WordLeft), cx);
+    }
+
+    fn delete_word(&mut self, _: &DeleteWord, _: &mut Window, cx: &mut Context<Self>) {
+        self.edit(|buffer| buffer.erase(Motion::WordRight), cx);
+    }
+
+    fn undo(&mut self, _: &Undo, _: &mut Window, cx: &mut Context<Self>) {
+        self.edit(Buffer::undo, cx);
+    }
+
+    fn redo(&mut self, _: &Redo, _: &mut Window, cx: &mut Context<Self>) {
+        self.edit(Buffer::redo, cx);
     }
 
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
@@ -578,18 +627,26 @@ impl Render for Field {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::delete))
+            .on_action(cx.listener(Self::backspace_word))
+            .on_action(cx.listener(Self::delete_word))
             .on_action(cx.listener(Self::left))
             .on_action(cx.listener(Self::right))
+            .on_action(cx.listener(Self::word_left))
+            .on_action(cx.listener(Self::word_right))
             .on_action(cx.listener(Self::home))
             .on_action(cx.listener(Self::end))
             .on_action(cx.listener(Self::select_left))
             .on_action(cx.listener(Self::select_right))
+            .on_action(cx.listener(Self::select_word_left))
+            .on_action(cx.listener(Self::select_word_right))
             .on_action(cx.listener(Self::select_home))
             .on_action(cx.listener(Self::select_end))
             .on_action(cx.listener(Self::select_all))
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::cut))
+            .on_action(cx.listener(Self::undo))
+            .on_action(cx.listener(Self::redo))
             .child(Line { field: cx.entity() })
     }
 }

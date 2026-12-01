@@ -42,13 +42,10 @@ fn claim(addresses: &[String]) -> ControlFlow<(), Option<Instance>> {
             return ControlFlow::Continue(None);
         }
     };
-    match running.hand_off(addresses) {
-        Ok(()) => ControlFlow::Break(()),
-        Err(error) => {
-            eprintln!("magpie: could not reach the running Magpie: {error}");
-            ControlFlow::Continue(None)
-        }
+    if let Err(error) = running.hand_off(addresses) {
+        eprintln!("magpie: could not reach the running Magpie, so this launch stops: {error}");
     }
+    ControlFlow::Break(())
 }
 
 pub fn run() {

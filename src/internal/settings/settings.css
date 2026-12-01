@@ -159,6 +159,12 @@ label.row {
   overflow-wrap: anywhere;
 }
 
+.description.single-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .description.error {
   color: var(--danger);
   font-weight: 500;

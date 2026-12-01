@@ -67,6 +67,12 @@ fn sealed_login(id: &str, name: &str, uris: &[(&str, Option<MatchRule>)]) -> Sea
     }
 }
 
+fn foreign_login(id: &str) -> Sealed {
+    let mut login = sealed_login(id, "Foreign", &[]);
+    login.name = seal("Foreign", &SymmetricKey::from_bytes(&[9; 64]).unwrap());
+    login
+}
+
 fn protected_key() -> CipherString {
     CipherString::encrypt(&user_key_bytes(), &reference_key()).unwrap()
 }
@@ -483,6 +489,17 @@ fn vault_is_locked_on_open_unlocks_offline_and_lock_forgets_everything() {
 }
 
 #[test]
+fn unlock_skips_an_item_that_fails_to_decrypt_and_keeps_the_rest() {
+    let (_folder, vault) = unlocked_vault(vec![
+        sealed_login("mail", "Mail", &[("example.com", None)]),
+        foreign_login("foreign"),
+        sealed_login("bank", "Bank", &[("bank.test", None)]),
+    ]);
+    assert_eq!(vault.status(), Status::Unlocked);
+    assert_eq!(names(vault.logins().iter().collect()), ["Mail", "Bank"]);
+}
+
+#[test]
 fn item_with_its_own_key_decrypts_through_the_user_key() {
     let item_key_bytes: Vec<u8> = (100..164).collect();
     let item_key = SymmetricKey::from_bytes(&item_key_bytes).unwrap();
@@ -538,9 +555,13 @@ fn sync_body() -> String {
     let mut deleted = login.clone();
     deleted["deletedDate"] = json!("2026-01-01T00:00:00Z");
     let note = json!({ "id": "note", "type": 2, "name": seal("Note", &user_key()), "login": null });
+    let mut garbled = login.clone();
+    garbled["id"] = json!("garbled");
+    garbled["login"]["username"] = json!("not a cipher string");
+    let foreign = serde_json::to_value(foreign_login("foreign")).unwrap();
     json!({
         "profile": { "id": "user-1", "email": EMAIL, "key": protected_key() },
-        "ciphers": [login, organization, deleted, note],
+        "ciphers": [garbled, login, organization, deleted, note, foreign],
     })
     .to_string()
 }
@@ -565,6 +586,10 @@ fn reply(request: &Request) -> (u16, String) {
             json!({ "access_token": "access-1", "expires_in": 3600, "refresh_token": "refresh-2" })
                 .to_string(),
         ),
+        "/identity/connect/token" if request.body.contains("refresh_token=revoked-token") => (
+            200,
+            json!({ "access_token": "access-revoked", "expires_in": 3600 }).to_string(),
+        ),
         "/identity/connect/token" => (
             400,
             json!({ "error": "invalid_grant", "error_description": "Two factor required.", "TwoFactorProviders2": { "0": null, "7": null } })
@@ -573,6 +598,7 @@ fn reply(request: &Request) -> (u16, String) {
         "/api/sync?excludeDomains=true" if request.head.contains("Bearer access-1") => (200, sync_body()),
         "/api/ciphers" if request.head.contains("Bearer access-1") => (200, created(&request.body)),
         "/api/ciphers/mail" if request.head.starts_with("PUT") => (200, request.body.clone()),
+        _ if request.head.contains("Bearer access-revoked") => (401, String::new()),
         _ => (404, "{}".to_owned()),
     }
 }
@@ -731,6 +757,20 @@ fn background_pull_refreshes_the_token_once_and_absorbs_the_server_logins() {
     );
     vault.lock();
     assert!(matches!(vault.pull(), Err(Error::Locked)));
+}
+
+#[test]
+fn a_rejected_access_token_reads_as_an_expired_session() {
+    let (address, _requests) = serve();
+    let folder = tempfile::tempdir().unwrap();
+    let mut stored = snapshot(Vec::new());
+    stored.server = Server::parse(&address).unwrap();
+    stored.refresh_token = seal("revoked-token", &user_key());
+    stored.save(folder.path()).unwrap();
+    let mut vault = Vault::open(folder.path()).unwrap();
+    vault.unlock(PASSWORD).unwrap();
+
+    assert!(matches!(vault.sync(), Err(Error::Expired)));
 }
 
 #[test]

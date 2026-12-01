@@ -95,6 +95,11 @@ impl Favicons {
         .detach();
     }
 
+    pub fn forget(&mut self, cx: &mut Context<Self>) {
+        self.sites.clear();
+        cx.notify();
+    }
+
     pub fn store(&mut self, page: &Url, png: Vec<u8>, cx: &mut Context<Self>) {
         let Some(site) = web_site(page) else {
             return;

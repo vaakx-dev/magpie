@@ -2,7 +2,10 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::{link::host, local_time::LocalTime};
-use crate::storage::history::{History, Visit};
+use crate::{
+    address::display,
+    storage::history::{History, Visit},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 enum Period {
@@ -18,6 +21,7 @@ struct Entry<'a> {
     url: &'a str,
     title: &'a str,
     host: String,
+    address: String,
     visited: u64,
 }
 
@@ -45,6 +49,7 @@ fn entry(visit: &Visit) -> Entry<'_> {
         url: &visit.url,
         title: &visit.title,
         host: host(&visit.url),
+        address: display(&visit.url),
         visited: visit.last_visit.0,
     }
 }
