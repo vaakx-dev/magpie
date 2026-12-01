@@ -179,8 +179,7 @@
     else openReader();
   };
 
-  const port = browser.runtime.connectNative(NATIVE_APP);
-  port.onMessage.addListener((message) => {
+  const receive = (message) => {
     switch (message.kind) {
       case "page":
         forceDark = message.dark;
@@ -202,6 +201,18 @@
         toggleReader();
         return;
     }
+  };
+
+  const connect = () => {
+    const native = browser.runtime.connectNative(NATIVE_APP);
+    native.onMessage.addListener(receive);
+    return native;
+  };
+
+  let port = connect();
+  addEventListener("pagehide", () => port.disconnect());
+  addEventListener("pageshow", (event) => {
+    if (event.persisted) port = connect();
   });
   const iconSize = (link) => {
     const declared = Array.from(link.sizes, (size) => parseInt(size, 10) || 0);

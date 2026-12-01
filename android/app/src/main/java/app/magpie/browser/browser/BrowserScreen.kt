@@ -180,10 +180,17 @@ fun BrowserScreen(browser: Browser) {
         Panel.Bookmarks -> BookmarksSheet(browser, onDismiss = close)
         Panel.Downloads -> DownloadsSheet(browser.downloads, onDismiss = close)
         Panel.Passwords -> PasswordSheet(browser, onDismiss = close)
-        Panel.Settings -> SettingsScreen(browser, onBack = close, onPasswords = { panel = Panel.Passwords })
+        Panel.Settings -> SettingsPanel(browser, onBack = close)
         Panel.Menu, Panel.Find, null -> Unit
     }
     tab?.let { Asks(browser, it) }
+}
+
+@Composable
+private fun SettingsPanel(browser: Browser, onBack: () -> Unit) {
+    var passwords by remember { mutableStateOf(false) }
+    SettingsScreen(browser, onBack = onBack, onPasswords = { passwords = true })
+    if (passwords) PasswordSheet(browser, onDismiss = { passwords = false })
 }
 
 @Composable

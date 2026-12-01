@@ -9,6 +9,7 @@ import app.magpie.browser.theme.Message
 import app.magpie.browser.theme.SecretField
 import app.magpie.browser.theme.SolidButton
 import app.magpie.browser.theme.TextAction
+import app.magpie.browser.theme.ToggleEntry
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.AlertPrompt
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.AuthPrompt
@@ -21,12 +22,20 @@ import org.mozilla.geckoview.GeckoSession.PromptDelegate.TextPrompt
 private fun AuthPrompt.passwordOnly(): Boolean = authOptions.flags and AuthPrompt.AuthOptions.Flags.ONLY_PASSWORD != 0
 
 @Composable
+private fun ScriptMessage(prompt: Prompt, message: String?) {
+    message?.let { Message(it) }
+    prompt.escape?.let { limit ->
+        ToggleEntry(null, "Prevent more dialogs from this page", limit.blocked, onChange = { limit.blocked = it })
+    }
+}
+
+@Composable
 private fun Alert(prompt: Prompt, request: AlertPrompt, site: String) {
     Dialog(
         title = request.title ?: "$site says",
         onDismiss = prompt::dismiss,
         confirm = { SolidButton("OK", onClick = prompt::dismiss) },
-        body = request.message?.let { { Message(it) } },
+        body = { ScriptMessage(prompt, request.message) },
     )
 }
 
@@ -37,7 +46,7 @@ private fun Question(prompt: Prompt, request: ButtonPrompt, site: String) {
         onDismiss = prompt::dismiss,
         confirm = { SolidButton("OK", onClick = { prompt.answer(request.confirm(ButtonPrompt.Type.POSITIVE)) }) },
         cancel = { TextAction("Cancel", onClick = { prompt.answer(request.confirm(ButtonPrompt.Type.NEGATIVE)) }) },
-        body = request.message?.let { { Message(it) } },
+        body = { ScriptMessage(prompt, request.message) },
     )
 }
 
@@ -51,7 +60,7 @@ private fun Input(prompt: Prompt, request: TextPrompt, site: String) {
         confirm = { SolidButton("OK", onClick = submit) },
         cancel = { TextAction("Cancel", onClick = prompt::dismiss) },
     ) {
-        request.message?.let { Message(it) }
+        ScriptMessage(prompt, request.message)
         Field(text, null, onDone = submit)
     }
 }

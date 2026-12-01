@@ -39,6 +39,13 @@ import org.mozilla.geckoview.WebResponse
 const val PROGRESS_DONE = 100
 
 private const val BLANK = "about:blank"
+private const val TOP_LEVEL = GeckoSession.HistoryDelegate.VISIT_TOP_LEVEL
+private const val PASSING_VISIT =
+    GeckoSession.HistoryDelegate.VISIT_REDIRECT_SOURCE or
+        GeckoSession.HistoryDelegate.VISIT_REDIRECT_SOURCE_PERMANENT or
+        GeckoSession.HistoryDelegate.VISIT_UNRECOVERABLE_ERROR
+
+private fun worthRemembering(flags: Int): Boolean = flags and TOP_LEVEL != 0 && flags and PASSING_VISIT == 0
 
 private fun strings(array: JSONArray): List<String> = (0 until array.length()).map(array::getString)
 
@@ -94,6 +101,8 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         get() = if (fullScreen && !portraitVideo) SCREEN_ORIENTATION_USER_LANDSCAPE else SCREEN_ORIENTATION_UNSPECIFIED
 
     val saved: SavedTab get() = SavedTab(url, title)
+
+    private val shown: Boolean get() = browser.tab == this && browser.foreground
 
     fun load(address: String) {
         url = address
@@ -189,13 +198,26 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         val navigation = Navigation(userGesture = request.hasUserGesture, typed = request.isDirectNavigation)
         when (handoff(navigation)) {
             Handoff.Open -> leave(request.uri)
-            Handoff.Confirm -> appLink = appLink ?: request.uri
+            Handoff.Confirm -> if (shown) appLink = appLink ?: request.uri
         }
+    }
+
+    private fun forgetPage() {
+        progress = PROGRESS_DONE
+        fullScreen = false
+        portraitVideo = false
+        media = null
+        held = null
+        appLink = null
+        port = null
+        prompts.clear()
+        permissions.clear()
     }
 
     private fun end() {
         dormant = true
-        val presence = if (browser.tab == this) Presence.Shown else Presence.Hidden
+        forgetPage()
+        val presence = if (shown) Presence.Shown else Presence.Hidden
         when (revival.ended(SystemClock.elapsedRealtime(), presence)) {
             Revive.Now -> wake()
             Revive.WhenShown -> Unit
@@ -226,18 +248,15 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     }
 
     override fun onLoadRequest(session: GeckoSession, request: LoadRequest): GeckoResult<AllowOrDeny> {
-        if (leavesBrowser(request.uri)) {
-            handOff(request)
-            return GeckoResult.deny()
-        }
-        val cleaned = browser.clean(request.uri)
-        if (cleaned == request.uri) return GeckoResult.allow()
-        session.loadUri(cleaned)
+        if (!leavesBrowser(request.uri)) return GeckoResult.allow()
+        handOff(request)
         return GeckoResult.deny()
     }
 
     override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession> =
         GeckoResult.fromValue(browser.adopt(space).session)
+
+    override fun onPageStart(session: GeckoSession, url: String) = prompts.newPage()
 
     override fun onProgressChange(session: GeckoSession, progress: Int) {
         this.progress = progress
@@ -269,9 +288,9 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     override fun onExternalResponse(session: GeckoSession, response: WebResponse) = browser.downloads.save(response, retention)
 
     override fun onVisited(session: GeckoSession, url: String, lastVisitedURL: String?, flags: Int): GeckoResult<Boolean> {
-        val topLevel = flags and GeckoSession.HistoryDelegate.VISIT_TOP_LEVEL != 0
-        if (topLevel) browser.history.record(url)
-        return GeckoResult.fromValue(topLevel)
+        val kept = worthRemembering(flags)
+        if (kept) browser.history.record(url)
+        return GeckoResult.fromValue(kept)
     }
 
     override fun onActivated(session: GeckoSession, mediaSession: MediaSession) {

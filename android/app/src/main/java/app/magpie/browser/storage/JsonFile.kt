@@ -39,6 +39,9 @@ class JsonFile(private val path: File, scope: CoroutineScope) {
             file.readFully().decodeToString()
         } catch (missing: FileNotFoundException) {
             return null
+        } catch (unreadable: IOException) {
+            setAside()
+            return null
         }
         return try {
             decode(JSONObject(text))

@@ -55,4 +55,15 @@ class JsonFileTest {
         assertFalse(file().exists())
         assertEquals("{\"note\": ", File(folder.root, "state.json.corrupt").readText())
     }
+
+    @Test
+    fun aFileWithTheWrongShapeIsSetAsideAndStartsFresh() {
+        file().writeText("{\"other\": 1}")
+        val store = JsonFile(file(), killed)
+        assertNull(store.note())
+        assertTrue(File(folder.root, "state.json.corrupt").exists())
+        store.write { note("fresh") }
+        store.flush()
+        assertEquals("fresh", JsonFile(file(), killed).note())
+    }
 }
