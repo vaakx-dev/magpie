@@ -15,6 +15,7 @@ import app.magpie.browser.external.fallback
 import app.magpie.browser.external.handoff
 import app.magpie.browser.external.leavesBrowser
 import app.magpie.browser.media.Media
+import app.magpie.browser.password.Login
 import app.magpie.browser.permission.Requests
 import app.magpie.browser.prompt.Prompts
 import app.magpie.browser.space.Profile
@@ -73,6 +74,7 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     var held by mutableStateOf<ContextElement?>(null); private set
     var dormant by mutableStateOf(false); private set
     var appLink by mutableStateOf<String?>(null); private set
+    var loginTapped by mutableStateOf(false); private set
     private var portraitVideo by mutableStateOf(false)
     private var port: WebExtension.Port? = null
     private val revival = Revival()
@@ -172,6 +174,18 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         appLink = null
     }
 
+    fun settleLoginTap() {
+        loginTapped = false
+    }
+
+    fun fill(login: Login) = send(
+        JSONObject()
+            .put("kind", "fill")
+            .put("page", url)
+            .put("username", login.username)
+            .put("password", login.password),
+    )
+
     private fun send(message: JSONObject) {
         port?.postMessage(message)
     }
@@ -209,6 +223,7 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         media = null
         held = null
         appLink = null
+        loginTapped = false
         port = null
         prompts.clear()
         permissions.clear()
@@ -337,7 +352,10 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
 
     override fun onPortMessage(message: Any, port: WebExtension.Port) {
         val json = message as? JSONObject ?: return
-        if (json.optString("kind") == "icons") browser.favicons.learn(json.getString("page"), strings(json.getJSONArray("urls")), retention)
+        when (json.optString("kind")) {
+            "icons" -> browser.favicons.learn(json.getString("page"), strings(json.getJSONArray("urls")), retention)
+            "login_field" -> loginTapped = true
+        }
     }
 
     override fun onDisconnect(port: WebExtension.Port) {

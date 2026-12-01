@@ -63,6 +63,7 @@ import app.magpie.browser.history.HistorySheet
 import app.magpie.browser.menu.MenuPopup
 import app.magpie.browser.onboarding.Onboarding
 import app.magpie.browser.password.PasswordSheet
+import app.magpie.browser.password.Service
 import app.magpie.browser.permission.SitePrompt
 import app.magpie.browser.permission.SystemPrompt
 import app.magpie.browser.prompt.PromptView
@@ -110,6 +111,9 @@ private fun Modifier.clearOfChrome(edge: Edge, chrome: Dp): Modifier = when (edg
 @Composable
 private fun Modifier.aboveKeyboard() = windowInsetsPadding(WindowInsets.imeAnimationTarget)
 
+private suspend fun offersVault(browser: Browser, tab: Tab): Boolean =
+    browser.settings.passwordService == Service.BuiltIn && browser.vault.offers(tab.url)
+
 @Composable
 fun BrowserScreen(browser: Browser) {
     if (!browser.settings.onboardingDone) return Onboarding(browser)
@@ -120,6 +124,11 @@ fun BrowserScreen(browser: Browser) {
     val density = LocalDensity.current
     val hero = remember(browser) { Hero(browser, scope, density) }
     LaunchedEffect(tab?.id) { if (tab?.blank == true) panel = Panel.Typing }
+    LaunchedEffect(tab, tab?.loginTapped) {
+        if (tab?.loginTapped != true) return@LaunchedEffect
+        tab.settleLoginTap()
+        if (offersVault(browser, tab) && panel == null) panel = Panel.Passwords
+    }
     LaunchedEffect(browser.linked) {
         if (browser.linked == null) return@LaunchedEffect
         panel = null

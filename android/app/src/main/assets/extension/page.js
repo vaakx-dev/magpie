@@ -23,6 +23,8 @@
   const WEB_ICON = /^https?:/;
   const VECTOR_ICON = /\.svg($|[?#])/i;
   const TOUCH_ICON_SIZE = 180;
+  const USERNAME_HINTS = /user|email|login|account|identifier/i;
+  const TEXT_TYPES = ["text", "email", "tel", ""];
   const KEPT_ATTRIBUTES = new Set(["href", "src", "srcset", "sizes", "alt", "title", "colspan", "rowspan", "datetime", "controls", "poster"]);
   const READER_STYLE = `
     :host { all: initial; position: fixed !important; inset: 0 !important; z-index: 2147483647 !important; display: block !important; }
@@ -179,6 +181,56 @@
     else openReader();
   };
 
+  const visible = (input) => input.getClientRects().length > 0 && getComputedStyle(input).visibility !== "hidden";
+  const editable = (input) => !input.disabled && !input.readOnly && visible(input);
+  const fields = (root) => [...root.querySelectorAll("input")].filter(editable);
+  const secret = (input) => input.type === "password";
+  const passwords = (root) => fields(root).filter(secret);
+  const textual = (input) => TEXT_TYPES.includes(input.getAttribute("type")?.toLowerCase() ?? "");
+  const hinted = (input) =>
+    input.autocomplete === "username" ||
+    input.type === "email" ||
+    USERNAME_HINTS.test(`${input.name} ${input.id} ${input.placeholder} ${input.getAttribute("aria-label") ?? ""}`);
+  const formOf = (element) => element.closest("form") ?? document;
+
+  const usernameIn = (root) => {
+    const inputs = fields(root);
+    const first = inputs.find(secret);
+    const before = (input) => !first || input.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING;
+    const candidates = inputs.filter((input) => textual(input) && before(input));
+    return candidates.find(hinted) ?? (first ? candidates.at(-1) : undefined);
+  };
+
+  const loginField = (element) => {
+    if (!(element instanceof HTMLInputElement) || !editable(element)) return false;
+    if (secret(element)) return true;
+    const root = formOf(element);
+    const signIn = passwords(root).length > 0 || element.autocomplete === "username";
+    return signIn && usernameIn(root) === element;
+  };
+
+  const loginForm = () => {
+    const focused = document.activeElement;
+    if (loginField(focused)) return formOf(focused);
+    return passwords(document)[0]?.closest("form") ?? document;
+  };
+
+  const type = (input, value) => {
+    input.focus();
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  const fillLogin = ({ page, username, password }) => {
+    if (new URL(page).origin !== location.origin) return;
+    const root = loginForm();
+    const usernameInput = usernameIn(root);
+    const passwordInput = passwords(root)[0];
+    if (usernameInput && username) type(usernameInput, username);
+    if (passwordInput && password) type(passwordInput, password);
+  };
+
   const receive = (message) => {
     switch (message.kind) {
       case "page":
@@ -199,6 +251,9 @@
         return;
       case "reader":
         toggleReader();
+        return;
+      case "fill":
+        fillLogin(message);
         return;
     }
   };
@@ -228,7 +283,15 @@
     if (urls.length > 0) port.postMessage({ kind: "icons", page: location.href, urls });
   };
 
+  let loginAsked = false;
+  const askForLogin = (event) => {
+    if (loginAsked || !loginField(event.target)) return;
+    loginAsked = true;
+    port.postMessage({ kind: "login_field" });
+  };
+
   paintCanvas(BLANK_CANVAS);
+  addEventListener("click", askForLogin, true);
   requestAnimationFrame(measureOnceBodied);
   document.addEventListener("DOMContentLoaded", measureOnceBodied);
   addEventListener("load", measureOnceBodied);

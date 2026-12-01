@@ -59,8 +59,20 @@ fun Field(state: TextFieldState, label: String?, keyboard: KeyboardType = Keyboa
 }
 
 @Composable
-fun SecretField(state: TextFieldState, label: String) {
-    SecureTextField(state = state, label = { Text(label) }, shape = CONTROL_SHAPE, colors = colors(), modifier = FIELD_PADDING)
+fun SecretField(state: TextFieldState, label: String, modifier: Modifier = Modifier, onDone: (() -> Unit)? = null) {
+    SecureTextField(
+        state = state,
+        label = { Text(label) },
+        shape = CONTROL_SHAPE,
+        colors = colors(),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Password,
+            imeAction = if (onDone == null) ImeAction.Default else ImeAction.Done,
+            autoCorrectEnabled = false,
+        ),
+        onKeyboardAction = onDone?.let { done -> KeyboardActionHandler { done() } },
+        modifier = FIELD_PADDING.then(modifier),
+    )
 }
 
 @Composable

@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Person
@@ -26,12 +28,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.magpie.browser.browser.Browser
+import app.magpie.browser.browser.Tab
 import app.magpie.browser.clipboard.Content
 import app.magpie.browser.clipboard.copy
 import app.magpie.browser.theme.Choices
@@ -48,6 +53,8 @@ import app.magpie.browser.theme.SolidButton
 import app.magpie.browser.theme.TextAction
 import app.magpie.browser.theme.Title
 import kotlinx.coroutines.launch
+
+private val LIST_MAX_HEIGHT = 360.dp
 
 @Composable
 private fun Busy(busy: Boolean) {
@@ -76,15 +83,15 @@ private fun SignIn(status: Status, busy: Boolean, onSignIn: (String, String, Str
     val email = rememberTextFieldState(status.email)
     val password = rememberTextFieldState()
     val address = if (server == Server.SelfHosted) selfHosted.text.trim().toString() else server.address
-    Section("Server")
+    val ready = !busy && address.isNotEmpty() && email.text.isNotBlank() && password.text.isNotEmpty()
+    val submit = { if (ready) onSignIn(address, email.text.trim().toString(), password.text.toString()) }
+    Note("Sign in to Bitwarden to fill your logins on any site.")
     Choices(Server.entries, server, Server::label) { server = it }
     if (server == Server.SelfHosted) Field(selfHosted, "Server address", KeyboardType.Uri)
     Field(email, "Email", KeyboardType.Email)
-    SecretField(password, "Master password")
+    SecretField(password, "Master password", onDone = submit)
     Problem(status.error)
-    Action("Sign in", enabled = !busy && address.isNotEmpty() && email.text.isNotBlank() && password.text.isNotEmpty()) {
-        onSignIn(address, email.text.trim().toString(), password.text.toString())
-    }
+    Action("Sign in", enabled = ready, onClick = submit)
 }
 
 private fun hint(method: Method): String = when (method) {
@@ -107,12 +114,14 @@ private fun TwoStep(
 ) {
     var method by remember(status.methods) { mutableStateOf(status.methods.first()) }
     val code = rememberTextFieldState()
+    val ready = !busy && code.text.isNotBlank()
+    val submit = { if (ready) onAnswer(method, code.text.trim().toString()) }
     Section("Two-step login")
     if (status.methods.size > 1) Choices(status.methods, method, Method::label) { method = it }
     Note(if (method == Method.Email && emailSent) "Code sent. Check your email." else hint(method))
-    Field(code, "Verification code", keyboard(method))
+    Field(code, "Verification code", keyboard(method), onDone = submit)
     Problem(status.error)
-    Action("Verify", enabled = !busy && code.text.isNotBlank()) { onAnswer(method, code.text.trim().toString()) }
+    Action("Verify", enabled = ready, onClick = submit)
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         TextAction("Cancel", onCancel, enabled = !busy)
         if (method == Method.Email) TextAction("Send email code", onSendEmail, enabled = !busy)
@@ -127,59 +136,83 @@ private fun Unlock(
     onSignOut: () -> Unit,
 ) {
     val password = rememberTextFieldState()
+    val focus = remember { FocusRequester() }
+    val ready = !busy && password.text.isNotEmpty()
+    val submit = { if (ready) onUnlock(password.text.toString()) }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     Note("Locked · ${status.email}")
-    SecretField(password, "Master password")
+    SecretField(password, "Master password", Modifier.focusRequester(focus), onDone = submit)
     Problem(status.error)
-    Action("Unlock", enabled = !busy && password.text.isNotEmpty()) { onUnlock(password.text.toString()) }
+    Action("Unlock", enabled = ready, onClick = submit)
     TextAction("Sign out", onSignOut, Modifier.padding(horizontal = 12.dp), enabled = !busy)
 }
 
+private class LoginActions(val copySecret: (String, String) -> Unit, val copyCode: (Login) -> Unit)
+
 @Composable
-private fun LoginEntry(login: Login, onCopy: (String, String) -> Unit, onCopyCode: () -> Unit) {
-    Entry(null, login.name, detail = login.username, onClick = { onCopy("Password", login.password) }) {
+private fun LoginEntry(login: Login, actions: LoginActions, fill: ((Login) -> Unit)?) {
+    val copyPassword = { actions.copySecret("Password", login.password) }
+    Entry(null, login.name, detail = login.username, onClick = fill?.let { { it(login) } } ?: copyPassword) {
+        fill?.let { IconAction(Icons.AutoMirrored.Outlined.Login, "Fill", onClick = { it(login) }) }
         if (login.username.isNotEmpty()) {
-            IconAction(Icons.Outlined.Person, "Copy username", onClick = { onCopy("Username", login.username) })
+            IconAction(Icons.Outlined.Person, "Copy username", onClick = { actions.copySecret("Username", login.username) })
         }
-        IconAction(Icons.Outlined.Key, "Copy password", onClick = { onCopy("Password", login.password) })
-        if (login.totp.isNotEmpty()) IconAction(Icons.Outlined.Timer, "Copy verification code", onCopyCode)
+        IconAction(Icons.Outlined.Key, "Copy password", onClick = copyPassword)
+        if (login.totp.isNotEmpty()) IconAction(Icons.Outlined.Timer, "Copy verification code", onClick = { actions.copyCode(login) })
     }
 }
 
-@Composable
-private fun Logins(browser: Browser, status: Status, onLock: () -> Unit, onSignOut: () -> Unit) {
-    val vault = browser.vault
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val site = browser.tab?.takeUnless { it.blank }?.url.orEmpty()
-    val search = rememberTextFieldState()
-    val query = search.text.trim().toString()
-    var logins by remember { mutableStateOf(emptyList<Login>()) }
-    var generated by remember { mutableStateOf("") }
-    val copySecret = { label: String, secret: String -> copy(context, label, secret, Content.Secret) }
-    LaunchedEffect(query, site) { logins = if (query.isBlank()) vault.matches(site) else vault.search(query) }
+private fun LazyListScope.group(title: String, logins: List<Login>, empty: String, actions: LoginActions, fill: ((Login) -> Unit)?) {
+    item(key = title) {
+        Section(title)
+        if (logins.isEmpty()) Note(empty)
+    }
+    items(logins, key = { "$title/${it.id}" }) { LoginEntry(it, actions, fill) }
+}
 
+@Composable
+private fun Account(status: Status, onGenerate: () -> Unit, onLock: () -> Unit, onSignOut: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
+        Modifier.fillMaxWidth().padding(start = GUTTER, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(status.email, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextAction("Generate", onClick = { scope.launch { vault.generatePassword()?.let { generated = it } } })
+        TextAction("Generate", onGenerate)
         TextAction("Lock", onLock)
         TextAction("Sign out", onSignOut)
     }
+}
+
+@Composable
+private fun Logins(vault: Vault, page: Tab?, status: Status, onFill: (Tab, Login) -> Unit, onLock: () -> Unit, onSignOut: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val site = page?.url.orEmpty()
+    val search = rememberTextFieldState()
+    val query = search.text.trim().toString()
+    var matches by remember { mutableStateOf(emptyList<Login>()) }
+    var results by remember { mutableStateOf(emptyList<Login>()) }
+    var generated by remember { mutableStateOf("") }
+    val copySecret = { label: String, secret: String -> copy(context, label, secret, Content.Secret) }
+    fun copyCode(login: Login) {
+        scope.launch { vault.totp(login.totp).takeIf { it.isNotEmpty() }?.let { copySecret("Verification code", it) } }
+    }
+    val actions = LoginActions(copySecret, ::copyCode)
+    val fill = page?.let { tab -> { login: Login -> onFill(tab, login) } }
+    LaunchedEffect(site) { matches = if (site.isEmpty()) emptyList() else vault.matches(site) }
+    LaunchedEffect(query) { results = if (query.isEmpty()) emptyList() else vault.search(query) }
+
+    Account(status, onGenerate = { scope.launch { vault.generatePassword()?.let { generated = it } } }, onLock, onSignOut)
     if (generated.isNotEmpty()) {
         Entry(Icons.Outlined.Key, generated, detail = "Generated password", onClick = { copySecret("Password", generated) }) {
             Icon(Icons.Outlined.ContentCopy, "Copy generated password")
         }
     }
     Field(search, "Search vault")
-    Section(if (query.isBlank()) "For this site" else "Results")
-    if (logins.isEmpty()) Note(if (query.isBlank()) "No logins for this site." else "No matches.")
-    LazyColumn(Modifier.heightIn(max = 360.dp)) {
-        items(logins, key = { it.id }) { login ->
-            LoginEntry(login, onCopy = copySecret, onCopyCode = { scope.launch { vault.totp(login.totp).takeIf { it.isNotEmpty() }?.let { copySecret("Verification code", it) } } })
-        }
+    LazyColumn(Modifier.heightIn(max = LIST_MAX_HEIGHT)) {
+        if (page != null) group("For this site", matches, "No logins for this site.", actions, fill)
+        if (query.isNotEmpty()) group("Results", results, "No matches.", actions, fill = null)
     }
 }
 
@@ -198,6 +231,10 @@ fun PasswordSheet(browser: Browser, onDismiss: () -> Unit) {
             busy = false
         }
     }
+    fun signedIn(reply: Status): Status {
+        if (reply.lock == Lock.Unlocked) browser.settings.passwordService = Service.BuiltIn
+        return reply
+    }
     LaunchedEffect(Unit) { status = vault.status() }
 
     Sheet(onDismiss) {
@@ -206,12 +243,12 @@ fun PasswordSheet(browser: Browser, onDismiss: () -> Unit) {
         val current = status ?: return@Sheet
         when (current.lock) {
             Lock.Unavailable -> Note(current.error.ifEmpty { "Bitwarden needs Magpie's core library, which isn't in this build." })
-            Lock.SignedOut -> SignIn(current, busy) { server, email, password -> run { vault.signIn(server, email, password) } }
+            Lock.SignedOut -> SignIn(current, busy) { server, email, password -> run { signedIn(vault.signIn(server, email, password)) } }
             Lock.Challenged -> TwoStep(
                 current,
                 busy,
                 emailSent,
-                onAnswer = { method, code -> run { vault.answer(method, code) } },
+                onAnswer = { method, code -> run { signedIn(vault.answer(method, code)) } },
                 onSendEmail = { run { vault.sendEmailCode().also { emailSent = it.error.isEmpty() } } },
                 onCancel = { run { vault.lock() } },
             )
@@ -221,7 +258,17 @@ fun PasswordSheet(browser: Browser, onDismiss: () -> Unit) {
                 onUnlock = { password -> run { vault.unlock(password) } },
                 onSignOut = { signingOut = true },
             )
-            Lock.Unlocked -> Logins(browser, current, onLock = { run { vault.lock() } }, onSignOut = { signingOut = true })
+            Lock.Unlocked -> Logins(
+                vault,
+                browser.tab?.takeUnless { it.blank },
+                current,
+                onFill = { tab, login ->
+                    tab.fill(login)
+                    onDismiss()
+                },
+                onLock = { run { vault.lock() } },
+                onSignOut = { signingOut = true },
+            )
         }
     }
     if (!signingOut) return
