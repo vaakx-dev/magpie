@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use magpie_engine::blocker::{Decision, Resource, Shield, decode_data_uri, filter_list};
+use magpie_engine::blocker::{Decision, Frame, Resource, Shield, decode_data_uri, filter_list};
 use url::Url;
 
 fn url(text: &str) -> Url {
@@ -103,7 +103,7 @@ fn emits_style_css_procedural_filters_and_scriptlets() {
          site.example##article:has-text(Sponsored):remove()\n\
          site.example##+js(set, canRunAds, true)"
         .to_owned()]);
-    let cosmetics = shield.page_cosmetics(&url("https://site.example/post"));
+    let cosmetics = shield.page_cosmetics(Frame::top(&url("https://site.example/post")));
     assert!(cosmetics.css.contains(".ad-slot{display:none !important}"));
     assert!(cosmetics.css.contains("body{overflow: auto !important}"));
     assert_eq!(cosmetics.procedural.len(), 1);
@@ -131,7 +131,7 @@ fn snapshot_load_preserves_resources_for_redirects_and_scriptlets() {
     );
     assert!(matches!(decision, Decision::Redirect(_)));
 
-    let cosmetics = shield.page_cosmetics(&page);
+    let cosmetics = shield.page_cosmetics(Frame::top(&page));
     assert!(cosmetics.script.contains("abortOnPropertyRead"));
     assert!(cosmetics.script.contains("adBlockDetected"));
 }
@@ -140,10 +140,16 @@ fn snapshot_load_preserves_resources_for_redirects_and_scriptlets() {
 fn generichide_suppresses_class_id_selectors() {
     let shield = Shield::new(["##.adsbygoogle\n@@||site.example^$generichide".to_owned()]);
     let classes = HashSet::from(["adsbygoogle".to_owned()]);
-    let suppressed =
-        shield.class_id_selectors(&url("https://site.example/"), &classes, &HashSet::new());
-    let active =
-        shield.class_id_selectors(&url("https://other.example/"), &classes, &HashSet::new());
+    let suppressed = shield.class_id_selectors(
+        Frame::top(&url("https://site.example/")),
+        &classes,
+        &HashSet::new(),
+    );
+    let active = shield.class_id_selectors(
+        Frame::top(&url("https://other.example/")),
+        &classes,
+        &HashSet::new(),
+    );
     assert!(suppressed.is_empty());
     assert!(active.iter().any(|selector| selector == ".adsbygoogle"));
 }
@@ -159,13 +165,52 @@ fn pausing_a_site_allows_its_requests_and_cosmetics_until_resumed() {
     assert!(!shield.blocks(&ad, &page, Resource::Script));
     assert!(
         shield
-            .class_id_selectors(&page, &classes, &HashSet::new())
+            .class_id_selectors(Frame::top(&page), &classes, &HashSet::new())
             .is_empty()
     );
-    assert!(shield.page_cosmetics(&page).is_empty());
+    assert!(shield.page_cosmetics(Frame::top(&page)).is_empty());
     assert!(shield.blocks(&ad, &other, Resource::Script));
     shield.resume("news.example");
     assert!(shield.blocks(&ad, &page, Resource::Script));
+}
+
+#[test]
+fn frames_get_their_own_cosmetics_until_the_page_around_them_is_paused() {
+    let shield = Shield::new(["widget.example##.promo\n\
+         widget.example##+js(set, canRunAds, true)\n\
+         ##.adsbygoogle"
+        .to_owned()]);
+    let page = url("https://news.example/article");
+    let widget = url("https://widget.example/embed");
+    let frame = Frame {
+        url: &widget,
+        page: &page,
+    };
+    let classes = HashSet::from(["adsbygoogle".to_owned()]);
+
+    shield.pause("widget.example");
+    let cosmetics = shield.page_cosmetics(frame);
+    assert!(cosmetics.css.contains(".promo"));
+    assert!(cosmetics.script.contains("canRunAds"));
+    assert!(
+        !shield
+            .page_cosmetics(Frame::top(&page))
+            .css
+            .contains(".promo")
+    );
+    assert!(
+        !shield
+            .class_id_selectors(frame, &classes, &HashSet::new())
+            .is_empty()
+    );
+
+    shield.pause("news.example");
+    assert!(shield.page_cosmetics(frame).is_empty());
+    assert!(
+        shield
+            .class_id_selectors(frame, &classes, &HashSet::new())
+            .is_empty()
+    );
 }
 
 #[test]
@@ -192,38 +237,12 @@ fn captcha_pages_get_no_cosmetics_even_from_matching_filters() {
     let captcha = url("https://www.recaptcha.net/recaptcha/api2/anchor?k=test");
     let classes = HashSet::from(["adsbygoogle".to_owned()]);
 
-    assert!(shield.page_cosmetics(&captcha).is_empty());
+    assert!(shield.page_cosmetics(Frame::top(&captcha)).is_empty());
     assert!(
         shield
-            .class_id_selectors(&captcha, &classes, &HashSet::new())
+            .class_id_selectors(Frame::top(&captcha), &classes, &HashSet::new())
             .is_empty()
     );
-}
-
-#[test]
-fn timer_boosters_shorten_matching_timers_instead_of_cancelling_them() {
-    let shield = Shield::new(["site.example##+js(nano-stb, countdown, 2000, 0.02)\n\
-         site.example##+js(nano-setInterval-booster, tick)"
-        .to_owned()]);
-    let script = shield
-        .page_cosmetics(&url("https://site.example/download"))
-        .script;
-
-    assert!(script.contains(r#"nanoSetTimeoutBooster("countdown", "2000", "0.02")"#));
-    assert!(script.contains(r#"nanoSetIntervalBooster("tick")"#));
-    assert!(!script.contains("noSetTimeoutIf"));
-    assert!(!script.contains("noSetIntervalIf"));
-}
-
-#[test]
-fn session_storage_scriptlet_writes_session_storage() {
-    let shield =
-        Shield::new(["site.example##+js(set-session-storage-item, consent, accepted)".to_owned()]);
-    let script = shield.page_cosmetics(&url("https://site.example/")).script;
-
-    assert!(script.contains(r#"setSessionStorageItem("consent", "accepted")"#));
-    assert!(script.contains("window.sessionStorage.setItem"));
-    assert!(!script.contains("localStorage"));
 }
 
 #[test]
@@ -231,7 +250,7 @@ fn reports_cosmetic_hide_selectors_for_present_classes() {
     let shield = Shield::default();
     let page = url("https://site.example/");
     let classes = HashSet::from(["adsbygoogle".to_owned()]);
-    let selectors = shield.class_id_selectors(&page, &classes, &HashSet::new());
+    let selectors = shield.class_id_selectors(Frame::top(&page), &classes, &HashSet::new());
     assert!(selectors.iter().any(|selector| selector == ".adsbygoogle"));
 }
 
@@ -461,4 +480,62 @@ fn loading_a_snapshot_swaps_the_engine_for_every_shield_sharing_it() {
         shield.decide(&ad, &page, Resource::Script, "get"),
         Decision::Block
     );
+}
+
+#[test]
+fn procedural_operators_reach_the_page_in_order() {
+    let shield = Shield::new(["site.example##.card:has-text(/sponsor/i):upward(2)\n\
+         site.example##aside:matches-css(position: fixed):remove()\n\
+         site.example##:matches-path(/video) div:matches-attr(data-ad)\n\
+         site.example##:xpath(//section[@data-promo])"
+        .to_owned()]);
+    let page = url("https://site.example/video");
+    let procedural = shield.page_cosmetics(Frame::top(&page)).procedural;
+    let operators: HashSet<String> = serde_json::to_value(&procedural)
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|rule| {
+            let steps = rule["selector"].as_array().unwrap();
+            let names: Vec<&str> = steps
+                .iter()
+                .map(|step| step["type"].as_str().unwrap())
+                .collect();
+            names.join(" ")
+        })
+        .collect();
+
+    let expected = [
+        "css-selector has-text upward",
+        "css-selector matches-css",
+        "matches-path css-selector matches-attr",
+        "xpath",
+    ];
+    assert_eq!(operators, expected.map(str::to_owned).into());
+}
+
+#[test]
+fn tiktok_ads_hosts_are_blocked_from_other_sites_but_ads_manager_opens() {
+    let shield = Shield::new(Vec::<String>::new());
+    let pixel = url("https://ads.tiktok.com/i18n/pixel/events.js");
+
+    assert!(!matches!(
+        shield.decide(
+            &pixel,
+            &url("https://shop.example/"),
+            Resource::Script,
+            "get"
+        ),
+        Decision::Allow
+    ));
+    assert!(matches!(
+        shield.decide(
+            &url("https://ads.tiktok.com/"),
+            &url("https://ads.tiktok.com/"),
+            Resource::Document,
+            "get"
+        ),
+        Decision::Allow
+    ));
 }

@@ -1,0 +1,2 @@
+! Magpie filters, applied with every subscribed list
+||ads.tiktok.com^$third-party

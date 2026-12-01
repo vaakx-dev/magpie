@@ -9,6 +9,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 
 pub const BASELINE: &str = include_str!("baseline.txt");
+const OWN: &str = include_str!("own.txt");
 
 const DATA_URI_PREFIX: &str = "data:";
 const BASE64_MARKER: &str = ";base64,";
@@ -24,6 +25,38 @@ pub enum Decision {
 pub struct DecodedDataUri {
     pub mime: String,
     pub body: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trust {
+    Untrusted,
+    Trusted,
+}
+
+pub struct List {
+    pub text: String,
+    pub trust: Trust,
+}
+
+impl From<String> for List {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            trust: Trust::Untrusted,
+        }
+    }
+}
+
+impl List {
+    fn options(&self) -> ParseOptions {
+        match self.trust {
+            Trust::Trusted => ParseOptions {
+                permissions: resources::TRUSTED,
+                ..ParseOptions::default()
+            },
+            Trust::Untrusted => ParseOptions::default(),
+        }
+    }
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -44,10 +77,12 @@ pub fn attach_resources(engine: &mut Engine) {
     engine.use_resources(resources::bundle());
 }
 
-pub fn engine(lists: impl IntoIterator<Item = String>) -> Engine {
+pub fn engine(lists: impl IntoIterator<Item = impl Into<List>>) -> Engine {
     let mut filters = FilterSet::new(false);
-    for list in lists {
-        filters.add_filter_list(list, ParseOptions::default());
+    let own = List::from(OWN.to_owned());
+    for list in lists.into_iter().map(Into::into).chain([own]) {
+        let options = list.options();
+        filters.add_filter_list(list.text, options);
     }
     let mut built = Engine::new_with_filter_set(filters);
     attach_resources(&mut built);
@@ -109,9 +144,20 @@ pub fn page_cosmetics(engine: &Engine, page: &str) -> PageCosmetics {
     }
     PageCosmetics {
         css,
-        script: resources.injected_script,
+        script: isolated(resources.injected_script),
         procedural,
         generichide: resources.generichide,
+    }
+}
+
+fn isolated(script: String) -> String {
+    match script.is_empty() {
+        true => script,
+        false => format!(
+            "(() => {{
+{script}}})();
+"
+        ),
     }
 }
 

@@ -1,12 +1,12 @@
 use std::{fs, io, path::Path};
 
-use magpie_shield::{BASELINE, engine};
+use magpie_shield::{BASELINE, List, engine};
 
 use super::list::{SUBSCRIPTIONS, Source, fresh, save, subscriptions};
 
-const FILE: &str = "engine-v2.dat";
+const FILE: &str = "engine-v3.dat";
 
-fn serialized(lists: impl IntoIterator<Item = String>) -> Vec<u8> {
+fn serialized(lists: impl IntoIterator<Item = impl Into<List>>) -> Vec<u8> {
     engine(lists).serialize()
 }
 
@@ -44,12 +44,24 @@ mod tests {
 
     use super::{FILE, refreshed_from};
 
-    const CACHED: (&str, &str) = ("cached.txt", "http://127.0.0.1:9/cached.txt");
-    const UNREACHABLE: (&str, &str) = ("unreachable.txt", "http://127.0.0.1:9/unreachable.txt");
+    use magpie_shield::Trust;
+
+    use super::Source;
+
+    const CACHED: Source = Source {
+        file: "cached.txt",
+        address: "http://127.0.0.1:9/cached.txt",
+        trust: Trust::Untrusted,
+    };
+    const UNREACHABLE: Source = Source {
+        file: "unreachable.txt",
+        address: "http://127.0.0.1:9/unreachable.txt",
+        trust: Trust::Untrusted,
+    };
 
     fn folder_with_cached_list() -> tempfile::TempDir {
         let folder = tempfile::tempdir().unwrap();
-        fs::write(folder.path().join(CACHED.0), "||ads.example^\n").unwrap();
+        fs::write(folder.path().join(CACHED.file), "||ads.example^\n").unwrap();
         folder
     }
 

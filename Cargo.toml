@@ -16,7 +16,7 @@ repository = "https://github.com/vaakx-dev/magpie"
 authors = ["vaakx-dev"]
 
 [workspace.dependencies]
-adblock = { version = "0.13", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+adblock = { version = "0.13", default-features = false, features = ["css-validation", "embedded-domain-resolver", "full-regex-handling"] }
 
 [dependencies]
 futures = "0.3"

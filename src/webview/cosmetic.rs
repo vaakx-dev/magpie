@@ -3,29 +3,35 @@ use std::{collections::HashSet, mem, sync::Arc};
 use serde::{Deserialize, Serialize};
 use url::Url;
 use webview2_com::{
-    Microsoft::Web::WebView2::Win32::*, NavigationStartingEventHandler,
-    WebMessageReceivedEventHandler,
+    FrameChildFrameCreatedEventHandler, FrameCreatedEventHandler,
+    FrameWebMessageReceivedEventHandler, Microsoft::Web::WebView2::Win32::*,
+    NavigationStartingEventHandler, WebMessageReceivedEventHandler,
 };
-use windows::core::{HSTRING, Result};
+use windows::core::{HSTRING, Interface, Result};
 
 use super::{
     native::Native,
     script::Slot,
-    signal::{address, text},
+    signal::{CurrentPage, address, text},
 };
-use magpie_engine::blocker::{PageCosmetics, ProceduralOrActionFilter, Shield, stylesheet};
+use magpie_engine::blocker::{
+    Frame, HIDER_SCRIPT, PageCosmetics, ProceduralOrActionFilter, Shield, stylesheet,
+};
 
 const SCRIPT: &str = include_str!("cosmetic.js");
 const PAGE_HOOK: &str = "magpie.cosmeticPage";
 
 #[derive(Deserialize)]
+struct Names {
+    classes: HashSet<String>,
+    ids: HashSet<String>,
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum Message {
     Page,
-    Names {
-        classes: HashSet<String>,
-        ids: HashSet<String>,
-    },
+    Names(Names),
 }
 
 #[derive(Serialize)]
@@ -41,12 +47,37 @@ enum Reply {
     Css { css: String },
 }
 
+enum Target {
+    Page(ICoreWebView2),
+    Frame(ICoreWebView2Frame2),
+}
+
+#[derive(Clone)]
+struct Frames {
+    shield: Arc<Shield>,
+    page: CurrentPage,
+}
+
 fn json<T: Serialize + ?Sized>(value: &T) -> String {
     serde_json::to_string(value).expect("cosmetic data serializes")
 }
 
-fn post(webview: &ICoreWebView2, reply: &Reply) -> Result<()> {
-    unsafe { webview.PostWebMessageAsJson(&HSTRING::from(json(reply))) }
+impl Target {
+    fn post(&self, reply: &Reply) -> Result<()> {
+        let message = HSTRING::from(json(reply));
+        match self {
+            Target::Page(webview) => unsafe { webview.PostWebMessageAsJson(&message) },
+            Target::Frame(frame) => unsafe { frame.PostWebMessageAsJson(&message) },
+        }
+    }
+
+    fn run(&self, script: &str) -> Result<()> {
+        let script = HSTRING::from(script);
+        match self {
+            Target::Page(webview) => unsafe { webview.ExecuteScript(&script, None) },
+            Target::Frame(frame) => unsafe { frame.ExecuteScript(&script, None) },
+        }
+    }
 }
 
 fn page_reply(cosmetics: PageCosmetics) -> Reply {
@@ -58,7 +89,7 @@ fn page_reply(cosmetics: PageCosmetics) -> Reply {
 }
 
 fn document_start(shield: &Shield, page: &Url) -> String {
-    let mut cosmetics = shield.page_cosmetics(page);
+    let mut cosmetics = shield.page_cosmetics(Frame::top(page));
     let scriptlets = mem::take(&mut cosmetics.script);
     let host = json(page.host_str().unwrap_or_default());
     let reply = json(&page_reply(cosmetics));
@@ -68,51 +99,96 @@ fn document_start(shield: &Shield, page: &Url) -> String {
     )
 }
 
-fn answer_page(shield: &Shield, webview: &ICoreWebView2, page: &Url) -> Result<()> {
-    let cosmetics = shield.page_cosmetics(page);
+fn answer_page(shield: &Shield, target: &Target, frame: Frame) -> Result<()> {
+    let cosmetics = shield.page_cosmetics(frame);
     if !cosmetics.script.is_empty() {
-        unsafe { webview.ExecuteScript(&HSTRING::from(&cosmetics.script), None) }?;
+        target.run(&cosmetics.script)?;
     }
     if cosmetics.css.is_empty() && cosmetics.procedural.is_empty() && !cosmetics.generichide {
         return Ok(());
     }
-    post(webview, &page_reply(cosmetics))
+    target.post(&page_reply(cosmetics))
 }
 
-fn answer_names(
-    shield: &Shield,
-    webview: &ICoreWebView2,
-    page: &Url,
-    classes: HashSet<String>,
-    ids: HashSet<String>,
-) -> Result<()> {
-    let hidden = shield.class_id_selectors(page, &classes, &ids);
+fn answer_names(shield: &Shield, target: &Target, frame: Frame, names: Names) -> Result<()> {
+    let hidden = shield.class_id_selectors(frame, &names.classes, &names.ids);
     if hidden.is_empty() {
         return Ok(());
     }
-    post(
-        webview,
-        &Reply::Css {
-            css: stylesheet(&hidden),
-        },
-    )
+    target.post(&Reply::Css {
+        css: stylesheet(&hidden),
+    })
 }
 
-fn answer(
-    shield: &Shield,
-    webview: &ICoreWebView2,
-    args: &ICoreWebView2WebMessageReceivedEventArgs,
-) -> Result<()> {
-    let Some(page) = address(|value| unsafe { args.Source(value) })? else {
-        return Ok(());
+fn answer(shield: &Shield, target: &Target, frame: Frame, message: Message) -> Result<()> {
+    match message {
+        Message::Page => answer_page(shield, target, frame),
+        Message::Names(names) => answer_names(shield, target, frame, names),
+    }
+}
+
+fn received(args: &ICoreWebView2WebMessageReceivedEventArgs) -> Result<Option<(Url, Message)>> {
+    let Some(source) = address(|value| unsafe { args.Source(value) })? else {
+        return Ok(None);
     };
     let json = text(|value| unsafe { args.WebMessageAsJson(value) })?;
-    let Ok(message) = serde_json::from_str::<Message>(&json) else {
-        return Ok(());
-    };
-    match message {
-        Message::Page => answer_page(shield, webview, &page),
-        Message::Names { classes, ids } => answer_names(shield, webview, &page, classes, ids),
+    Ok(serde_json::from_str(&json)
+        .ok()
+        .map(|message| (source, message)))
+}
+
+impl Frames {
+    fn answer(
+        &self,
+        sender: &ICoreWebView2Frame,
+        args: &ICoreWebView2WebMessageReceivedEventArgs,
+    ) -> Result<()> {
+        let Some((source, message)) = received(args)? else {
+            return Ok(());
+        };
+        let Some(page) = self.page.borrow().clone() else {
+            return Ok(());
+        };
+        let frame = Frame {
+            url: &source,
+            page: &page,
+        };
+        answer(&self.shield, &Target::Frame(sender.cast()?), frame, message)
+    }
+
+    fn answer_requests(&self, frame: &ICoreWebView2Frame) -> Result<()> {
+        let frames = self.clone();
+        let handler = FrameWebMessageReceivedEventHandler::create(Box::new(move |sender, args| {
+            match (sender, args) {
+                (Some(sender), Some(args)) => frames.answer(&sender, &args),
+                _ => Ok(()),
+            }
+        }));
+        unsafe {
+            frame
+                .cast::<ICoreWebView2Frame2>()?
+                .add_WebMessageReceived(&handler, &mut 0)
+        }
+    }
+
+    fn watch_children(&self, frame: &ICoreWebView2Frame) -> Result<()> {
+        let frames = self.clone();
+        let handler =
+            FrameChildFrameCreatedEventHandler::create(Box::new(move |_, args| frames.adopt(args)));
+        unsafe {
+            frame
+                .cast::<ICoreWebView2Frame7>()?
+                .add_FrameCreated(&handler, &mut 0)
+        }
+    }
+
+    fn adopt(&self, created: Option<ICoreWebView2FrameCreatedEventArgs>) -> Result<()> {
+        let Some(created) = created else {
+            return Ok(());
+        };
+        let frame = unsafe { created.Frame() }?;
+        self.answer_requests(&frame)?;
+        self.watch_children(&frame)
     }
 }
 
@@ -134,16 +210,34 @@ fn prepare_each_page(webview: &ICoreWebView2, shield: Arc<Shield>) -> Result<()>
 
 fn answer_requests(webview: &ICoreWebView2, shield: Arc<Shield>) -> Result<()> {
     let handler = WebMessageReceivedEventHandler::create(Box::new(move |sender, args| {
-        match (sender, args) {
-            (Some(sender), Some(args)) => answer(&shield, &sender, &args),
-            _ => Ok(()),
-        }
+        let (Some(sender), Some(args)) = (sender, args) else {
+            return Ok(());
+        };
+        let Some((page, message)) = received(&args)? else {
+            return Ok(());
+        };
+        answer(&shield, &Target::Page(sender), Frame::top(&page), message)
     }));
     unsafe { webview.add_WebMessageReceived(&handler, &mut 0) }
 }
 
-pub fn wire(native: &Native, shield: Arc<Shield>) -> Result<()> {
-    native.install(SCRIPT)?;
+fn answer_frames(webview: &ICoreWebView2, frames: Frames) -> Result<()> {
+    let handler = FrameCreatedEventHandler::create(Box::new(move |_, args| frames.adopt(args)));
+    unsafe {
+        webview
+            .cast::<ICoreWebView2_4>()?
+            .add_FrameCreated(&handler, &mut 0)
+    }
+}
+
+pub fn wire(native: &Native, shield: Arc<Shield>, page: CurrentPage) -> Result<()> {
+    native.install(&format!(
+        "(() => {{
+{HIDER_SCRIPT}
+{SCRIPT}
+}})();"
+    ))?;
     prepare_each_page(&native.webview, Arc::clone(&shield))?;
-    answer_requests(&native.webview, shield)
+    answer_requests(&native.webview, Arc::clone(&shield))?;
+    answer_frames(&native.webview, Frames { shield, page })
 }
