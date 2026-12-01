@@ -69,7 +69,11 @@ const incognito = (tabId) => {
   return incognitoByTab.get(tabId);
 };
 
-const active = (page, incognito) => blocking && blocker !== undefined && !pausedIn(incognito).has(site(page));
+const domains = (host) => host.split(".").map((_, index, labels) => labels.slice(index).join("."));
+
+const pausedOn = (names, host) => host !== undefined && domains(host).some((domain) => names.has(domain));
+
+const active = (page, incognito) => blocking && blocker !== undefined && !pausedOn(pausedIn(incognito), site(page));
 
 const requestPage = ({ frameAncestors, documentUrl, originUrl }) => frameAncestors?.at(-1)?.url ?? documentUrl ?? originUrl ?? "";
 
@@ -135,12 +139,23 @@ const inject = (code, { tabId, frameId, url }) => {
   if (code && WEB_PAGE.test(url)) browser.tabs.executeScript(tabId, { code, frameId, runAt: "document_start" });
 };
 
+const youtubeOn = (name, incognito) => blocking && !pausedOn(pausedIn(incognito), name);
+
+const youtubeEverywhere = (name) => youtubeOn(name, false) && youtubeOn(name, true);
+
 const youtubeMatches = () =>
-  blocking
-    ? Object.entries(YOUTUBE_SITES)
-        .filter(([name]) => !paused.has(name))
-        .flatMap(([, matches]) => matches)
-    : [];
+  Object.entries(YOUTUBE_SITES)
+    .filter(([name]) => youtubeEverywhere(name))
+    .flatMap(([, matches]) => matches);
+
+const injectYoutube = async ({ tabId, frameId, url }) => {
+  const name = site(url);
+  if (frameId !== TOP_FRAME || !Object.hasOwn(YOUTUBE_SITES, name) || youtubeEverywhere(name)) return;
+  if (!youtubeOn(name, await incognito(tabId))) return;
+  browser.scripting
+    .executeScript({ target: { tabId, frameIds: [frameId] }, world: "MAIN", injectImmediately: true, files: YOUTUBE_SCRIPT.js })
+    .catch(() => {});
+};
 
 const registerYoutube = (registered, matches) => {
   if (registered && matches.length > 0) return browser.scripting.updateContentScripts([{ id: YOUTUBE_SCRIPT.id, matches }]);
@@ -229,5 +244,6 @@ browser.runtime.onMessage.addListener(async (message, sender) => {
 browser.tabs.onCreated.addListener((tab) => incognitoByTab.set(tab.id, Promise.resolve(tab.incognito)));
 browser.tabs.onRemoved.addListener((tabId) => incognitoByTab.delete(tabId));
 browser.webNavigation.onCommitted.addListener(hide);
+browser.webNavigation.onCommitted.addListener(injectYoutube);
 browser.webNavigation.onCommitted.addListener((details) => inject(focus.script, details));
 browser.webNavigation.onCommitted.addListener((details) => inject(sponsorBlock, details));

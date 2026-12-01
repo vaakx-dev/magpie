@@ -164,7 +164,7 @@ private fun Logins(browser: Browser, status: Status, onLock: () -> Unit, onSignO
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(status.email, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextAction("Generate", onClick = { scope.launch { generated = vault.generatePassword() } })
+        TextAction("Generate", onClick = { scope.launch { vault.generatePassword()?.let { generated = it } } })
         TextAction("Lock", onLock)
         TextAction("Sign out", onSignOut)
     }
@@ -205,7 +205,7 @@ fun PasswordSheet(browser: Browser, onDismiss: () -> Unit) {
         Busy(busy || status == null)
         val current = status ?: return@Sheet
         when (current.lock) {
-            Lock.Unavailable -> Note("Bitwarden needs Magpie's core library, which isn't in this build.")
+            Lock.Unavailable -> Note(current.error.ifEmpty { "Bitwarden needs Magpie's core library, which isn't in this build." })
             Lock.SignedOut -> SignIn(current, busy) { server, email, password -> run { vault.signIn(server, email, password) } }
             Lock.Challenged -> TwoStep(
                 current,

@@ -89,7 +89,7 @@ private fun Leave(prompt: Prompt, request: BeforeUnloadPrompt) {
 }
 
 @Composable
-fun PromptView(prompt: Prompt, site: String) = key(prompt) {
+fun PromptView(prompt: Prompt, site: String, upload: Upload) = key(prompt) {
     when (val request = prompt.request) {
         is AlertPrompt -> Alert(prompt, request, site)
         is ButtonPrompt -> Question(prompt, request, site)
@@ -97,6 +97,6 @@ fun PromptView(prompt: Prompt, site: String) = key(prompt) {
         is AuthPrompt -> SignIn(prompt, request)
         is BeforeUnloadPrompt -> Leave(prompt, request)
         is ChoicePrompt -> ChoiceSheet(prompt, request)
-        is FilePrompt -> FilePicker(prompt, request)
+        is FilePrompt -> FilePicker(prompt, request, upload)
     }
 }

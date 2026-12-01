@@ -3,7 +3,9 @@ package app.magpie.browser.prompt
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
@@ -21,13 +23,31 @@ private fun displayName(context: Context, uri: Uri): String? =
 private fun safeName(name: String?): String =
     name?.replace(SEPARATORS, "_")?.takeIf { it.trim('.', ' ').isNotEmpty() } ?: UNNAMED
 
-private fun copy(context: Context, uri: Uri): Uri {
-    val folder = File(context.cacheDir, "$UPLOADS/${UUID.randomUUID()}").apply { mkdirs() }
+private fun copy(context: Context, uri: Uri, folder: File): Uri {
     val file = File(folder, safeName(displayName(context, uri)))
     val input = context.contentResolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
     input.use { source -> file.outputStream().use { source.copyTo(it) } }
     return Uri.fromFile(file)
 }
 
-suspend fun uploads(context: Context, picked: List<Uri>): List<Uri> =
-    withContext(Dispatchers.IO) { picked.map { copy(context, it) } }
+class Uploads(private val context: Context, scope: CoroutineScope) {
+    private val root = File(context.cacheDir, UPLOADS)
+    private val leftovers = scope.launch(Dispatchers.IO) { root.deleteRecursively() }
+
+    private fun folder(tab: Long): File = File(root, tab.toString())
+
+    suspend fun copy(tab: Long, picked: List<Uri>): List<Uri> {
+        leftovers.join()
+        return withContext(Dispatchers.IO) {
+            val batch = File(folder(tab), UUID.randomUUID().toString()).apply { mkdirs() }
+            val copied = runCatching { picked.map { copy(context, it, batch) } }
+            if (copied.isFailure) batch.deleteRecursively()
+            copied.getOrThrow()
+        }
+    }
+
+    suspend fun clear(tab: Long) {
+        leftovers.join()
+        withContext(Dispatchers.IO) { folder(tab).deleteRecursively() }
+    }
+}

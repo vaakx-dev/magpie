@@ -19,6 +19,7 @@ import app.magpie.browser.Magpie
 import app.magpie.browser.MainActivity
 import app.magpie.browser.R
 import app.magpie.browser.browser.Tab
+import app.magpie.browser.storage.Retention
 import app.magpie.browser.theme.host
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -34,6 +35,18 @@ private const val ACTION_PAUSE = "app.magpie.browser.media.PAUSE"
 private const val CONTROLS = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
     PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP
 private const val UNKNOWN_POSITION = PlaybackState.PLAYBACK_POSITION_UNKNOWN
+private const val PRIVATE_TITLE = "Private tab"
+private const val PRIVATE_DETAIL = "Playing in Magpie"
+
+private data class Caption(val title: String, val detail: String)
+
+private fun caption(tab: Tab, media: Media): Caption = when (tab.retention) {
+    Retention.Memory -> Caption(PRIVATE_TITLE, PRIVATE_DETAIL)
+    Retention.Disk -> Caption(media.title.ifBlank { tab.label }, media.artist.ifBlank { host(tab.url) })
+}
+
+private fun visibility(tab: Tab?): Int =
+    if (tab?.retention == Retention.Memory) Notification.VISIBILITY_SECRET else Notification.VISIBILITY_PUBLIC
 
 class Playback : Service() {
     private val browser get() = (application as Magpie).browser
@@ -82,18 +95,15 @@ class Playback : Service() {
 
     private fun describe(tab: Tab, media: Media) {
         val state = if (media.playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        val caption = caption(tab, media)
         session.setPlaybackState(PlaybackState.Builder().setActions(CONTROLS).setState(state, UNKNOWN_POSITION, 1f).build())
         session.setMetadata(
             MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, title(tab, media))
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, artist(tab, media))
+                .putString(MediaMetadata.METADATA_KEY_TITLE, caption.title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, caption.detail)
                 .build(),
         )
     }
-
-    private fun title(tab: Tab, media: Media): String = media.title.ifBlank { tab.label }
-
-    private fun artist(tab: Tab, media: Media): String = media.artist.ifBlank { host(tab.url) }
 
     private fun command(action: String): PendingIntent =
         PendingIntent.getService(this, action.hashCode(), Intent(this, Playback::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)
@@ -112,12 +122,13 @@ class Playback : Service() {
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_playback)
             .setContentIntent(openApp)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setVisibility(visibility(tab))
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0))
         val media = tab?.media ?: return builder.setContentTitle(SESSION_TAG).build()
+        val caption = caption(tab, media)
         return builder
-            .setContentTitle(title(tab, media))
-            .setContentText(artist(tab, media))
+            .setContentTitle(caption.title)
+            .setContentText(caption.detail)
             .addAction(toggle(media))
             .build()
     }

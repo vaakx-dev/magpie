@@ -74,6 +74,7 @@ import app.magpie.browser.favicon.Favicon
 import app.magpie.browser.menu.Divider
 import app.magpie.browser.menu.Floating
 import app.magpie.browser.menu.Item
+import app.magpie.browser.privacy.Secret
 import app.magpie.browser.settings.ConfirmClearBrowsingData
 import app.magpie.browser.settings.Edge
 import app.magpie.browser.settings.MenuSide
@@ -467,6 +468,7 @@ private fun ConfirmCloseAll(switcher: Switcher) {
 fun TabSwitcher(browser: Browser, hero: Hero, notices: @Composable BoxScope.() -> Unit, onSettings: () -> Unit) {
     val switcher = remember(browser) { Switcher(browser) }
     val background = MaterialTheme.colorScheme.background
+    if (switcher.mode == Mode.Private) Secret()
     BackHandler { if (switcher.selection != null) switcher.selection = null else hero.zoomTo(Side.Page) }
     Box(Modifier.fillMaxSize().drawBehind { backdrop(background, hero) }.pointerInput(Unit) {}) {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {

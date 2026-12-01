@@ -20,10 +20,12 @@ fun documentTypes(mimeTypes: Array<String>?): Array<String> {
     return types.ifEmpty { listOf(ANY_TYPE) }.toTypedArray()
 }
 
-private suspend fun response(context: Context, request: FilePrompt, picked: List<Uri>): PromptResponse {
+typealias Upload = suspend (List<Uri>) -> List<Uri>
+
+private suspend fun response(context: Context, request: FilePrompt, picked: List<Uri>, upload: Upload): PromptResponse {
     if (picked.isEmpty()) return request.dismiss()
     val files = try {
-        uploads(context, picked)
+        upload(picked)
     } catch (unreadable: IOException) {
         return request.dismiss()
     } catch (forbidden: SecurityException) {
@@ -45,10 +47,10 @@ private fun MultipleFiles(types: Array<String>, onPick: (List<Uri>) -> Unit) {
 }
 
 @Composable
-fun FilePicker(prompt: Prompt, request: FilePrompt) {
+fun FilePicker(prompt: Prompt, request: FilePrompt, upload: Upload) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val types = documentTypes(request.mimeTypes)
-    val deliver: (List<Uri>) -> Unit = { picked -> scope.launch { prompt.answer(response(context, request, picked)) } }
+    val deliver: (List<Uri>) -> Unit = { picked -> scope.launch { prompt.answer(response(context, request, picked, upload)) } }
     if (request.type == FilePrompt.Type.MULTIPLE) MultipleFiles(types, deliver) else SingleFile(types, deliver)
 }

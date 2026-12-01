@@ -120,6 +120,11 @@ fun BrowserScreen(browser: Browser) {
     val density = LocalDensity.current
     val hero = remember(browser) { Hero(browser, scope, density) }
     LaunchedEffect(tab?.id) { if (tab?.blank == true) panel = Panel.Typing }
+    LaunchedEffect(browser.linked) {
+        if (browser.linked == null) return@LaunchedEffect
+        panel = null
+        hero.hide()
+    }
     val swipe = remember { Swipe() }
     val fullScreen = tab?.fullScreen == true
     val edge = browser.settings.addressBar
@@ -197,7 +202,7 @@ private fun Notices(browser: Browser, swipe: Swipe, modifier: Modifier) {
 
 @Composable
 private fun Asks(browser: Browser, tab: Tab) {
-    tab.prompts.current?.let { PromptView(it, site = Uri.parse(tab.url).host ?: "This page") }
+    tab.prompts.current?.let { PromptView(it, site = Uri.parse(tab.url).host ?: "This page", upload = { picked -> browser.uploads.copy(tab.id, picked) }) }
     tab.permissions.site?.let { SitePrompt(it) }
     tab.permissions.system?.let { SystemPrompt(it) }
     tab.held?.let { ContextMenu(browser, tab, it) }

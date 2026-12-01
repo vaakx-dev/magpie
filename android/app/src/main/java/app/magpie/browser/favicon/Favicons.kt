@@ -14,7 +14,11 @@ import app.magpie.browser.storage.Retention
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -82,6 +86,7 @@ private fun decode(bytes: ByteArray): Bitmap? {
 
 class Favicons(context: Context, private val scope: CoroutineScope) {
     private val folder = File(context.cacheDir, FOLDER)
+    private var fetching = fetches()
     private val memory = LruCache<Origin, ImageBitmap>(MEMORY_ICONS)
     private val missing = mutableSetOf<Origin>()
     private val learned = mutableSetOf<Origin>()
@@ -91,18 +96,18 @@ class Favicons(context: Context, private val scope: CoroutineScope) {
 
     fun cached(origin: Origin): ImageBitmap? = memory[origin]
 
-    suspend fun icon(origin: Origin, retention: Retention): ImageBitmap? {
-        memory[origin]?.let { return it }
-        if (origin in missing) return null
-        return loading.getOrPut(origin) { scope.async { settle(origin, find(origin, retention)) } }.await()
+    suspend fun icon(origin: Origin, retention: Retention): ImageBitmap? = when (retention) {
+        Retention.Memory -> memory[origin] ?: withContext(Dispatchers.IO) { read(origin)?.asImageBitmap() }
+        Retention.Disk -> remembered(origin)
     }
 
     fun learn(page: String, icons: List<String>, retention: Retention) {
+        if (retention == Retention.Memory) return
         val origin = Origin.of(page) ?: return
         if (!learned.add(origin)) return
         val hints = icons.filter { Origin.of(it) != null }.take(MAX_HINTS)
-        scope.launch {
-            val icon = fetch(origin, hints, retention) ?: return@launch
+        fetching.launch {
+            val icon = fetch(origin, hints) ?: return@launch
             memory.put(origin, icon)
             missing.remove(origin)
             revision++
@@ -110,11 +115,22 @@ class Favicons(context: Context, private val scope: CoroutineScope) {
     }
 
     fun clear() {
+        fetching.cancel()
+        fetching = fetches()
+        loading.clear()
         memory.evictAll()
         missing.clear()
         learned.clear()
         revision++
-        scope.launch(Dispatchers.IO) { folder.deleteRecursively() }
+        scope.launch(Dispatchers.IO) { synchronized(folder) { folder.deleteRecursively() } }
+    }
+
+    private fun fetches(): CoroutineScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
+
+    private suspend fun remembered(origin: Origin): ImageBitmap? {
+        memory[origin]?.let { return it }
+        if (origin in missing) return null
+        return loading.getOrPut(origin) { fetching.async { settle(origin, find(origin)) } }.await()
     }
 
     private fun settle(origin: Origin, found: ImageBitmap?): ImageBitmap? {
@@ -124,12 +140,12 @@ class Favicons(context: Context, private val scope: CoroutineScope) {
         return known
     }
 
-    private suspend fun find(origin: Origin, retention: Retention): ImageBitmap? =
-        withContext(Dispatchers.IO) { read(origin)?.asImageBitmap() } ?: fetch(origin, origin.guesses, retention)
+    private suspend fun find(origin: Origin): ImageBitmap? =
+        withContext(Dispatchers.IO) { read(origin)?.asImageBitmap() } ?: fetch(origin, origin.guesses)
 
-    private suspend fun fetch(origin: Origin, urls: List<String>, retention: Retention): ImageBitmap? = withContext(Dispatchers.IO) {
+    private suspend fun fetch(origin: Origin, urls: List<String>): ImageBitmap? = withContext(Dispatchers.IO) {
         val bitmap = urls.firstNotNullOfOrNull { url -> download(url)?.let(::decode) } ?: return@withContext null
-        if (retention == Retention.Disk) write(origin, bitmap)
+        synchronized(folder) { if (isActive) write(origin, bitmap) }
         bitmap.asImageBitmap()
     }
 

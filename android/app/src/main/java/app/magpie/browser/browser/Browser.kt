@@ -18,6 +18,7 @@ import app.magpie.browser.media.Playback
 import app.magpie.browser.password.Vault
 import app.magpie.browser.permission.Permissions
 import app.magpie.browser.privacy.Filter
+import app.magpie.browser.prompt.Uploads
 import app.magpie.browser.settings.Settings
 import app.magpie.browser.site.Site
 import app.magpie.browser.space.Profile
@@ -52,6 +53,7 @@ class Browser(private val context: Context) {
     val history = History(JsonFile(context, HISTORY_FILE, scope), preferences)
     val downloads = Downloads(context, scope)
     val favicons = Favicons(context, scope)
+    val uploads = Uploads(context, scope)
     val vault = Vault(context)
     val zooms = Zooms(JsonFile(context, ZOOMS_FILE, scope))
     var privateZooms = zooms.inMemory()
@@ -63,6 +65,8 @@ class Browser(private val context: Context) {
 
     val tabs = mutableStateListOf<Tab>()
     var space by mutableStateOf(spaces.saved.first())
+        private set
+    var linked by mutableStateOf<Long?>(null)
         private set
     private val selected = mutableStateMapOf<String, Tab>()
     val closed = ClosedTabs()
@@ -96,9 +100,12 @@ class Browser(private val context: Context) {
 
     fun openPrivate(): Tab = open(Space.PRIVATE)
 
-    fun adopt(space: Space): Tab = create(space).also {
-        tabs.insertAfter(selected[space.id], it)
-        select(it)
+    fun adopt(space: Space): Tab = place(create(space))
+
+    fun openLink(address: String) {
+        val target = space.takeIf { it.profile is Profile.Named } ?: spaces.saved.first()
+        val tab = create(target).also { it.restore(SavedTab(clean(address), "")) }
+        linked = place(tab).id
     }
 
     fun select(tab: Tab) {
@@ -127,6 +134,12 @@ class Browser(private val context: Context) {
     fun neighbour(step: Int): Tab? {
         val siblings = spaceTabs
         return siblings.getOrNull(siblings.indexOf(tab) + step)
+    }
+
+    fun exit() {
+        if (!settings.privacy.clearOnExit) return
+        discard(tabs.toList())
+        clearBrowsingData()
     }
 
     fun clearBrowsingData() {
@@ -210,6 +223,12 @@ class Browser(private val context: Context) {
         extension?.let(tab::connect)
     }
 
+    private fun place(tab: Tab): Tab {
+        tabs.insertAfter(selected[tab.space.id], tab)
+        select(tab)
+        return tab
+    }
+
     private fun restore(space: Space, saved: SavedTab, index: Int): Tab = create(space).also {
         it.restore(saved)
         tabs.add(index, it)
@@ -228,11 +247,16 @@ class Browser(private val context: Context) {
     }
 
     private fun settle(removed: List<Tab>, before: List<Tab>) {
-        removed.forEach { it.session.close() }
+        removed.forEach(::end)
         if (tabs.none { it.space == Space.PRIVATE }) endPrivateSession()
         val remaining = tabs.toSet()
         removed.map(Tab::space).distinct().forEach { space -> reselect(space, before, remaining) }
         wakeSelected()
+    }
+
+    private fun end(tab: Tab) {
+        tab.session.close()
+        scope.launch { uploads.clear(tab.id) }
     }
 
     private fun reselect(space: Space, before: List<Tab>, remaining: Set<Tab>) {
@@ -250,7 +274,7 @@ class Browser(private val context: Context) {
         SavedTabs(space.id.takeIf { space.profile is Profile.Named }, spaces.saved.map(::savedSpace))
 
     private fun savedSpace(space: Space): SavedSpace {
-        val kept = tabs.filter { it.space == space && it.saveable }
+        val kept = if (settings.privacy.clearOnExit) emptyList() else tabs.filter { it.space == space && it.saveable }
         val active = kept.indexOf(selected[space.id]).takeIf { it >= 0 }
         return SavedSpace(space.id, kept.map { it.saved }, active)
     }
