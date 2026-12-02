@@ -45,6 +45,8 @@ enum Reply {
     },
     #[serde(rename = "cosmetic:css")]
     Css { css: String },
+    #[serde(rename = "cosmetic:collapse")]
+    Collapse { url: String },
 }
 
 enum Target {
@@ -228,6 +230,12 @@ fn answer_frames(webview: &ICoreWebView2, frames: Frames) -> Result<()> {
             .cast::<ICoreWebView2_4>()?
             .add_FrameCreated(&handler, &mut 0)
     }
+}
+
+pub fn collapse(webview: &ICoreWebView2, blocked: &Url) -> Result<()> {
+    Target::Page(webview.clone()).post(&Reply::Collapse {
+        url: blocked.to_string(),
+    })
 }
 
 pub fn wire(native: &Native, shield: Arc<Shield>, page: CurrentPage) -> Result<()> {

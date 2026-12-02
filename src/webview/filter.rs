@@ -8,6 +8,7 @@ use windows::{
 };
 
 use super::{
+    cosmetic,
     runtime::Runtime,
     scheme,
     signal::{CurrentPage, address, text},
@@ -26,6 +27,7 @@ const PREFETCH: &str = "prefetch";
 
 enum Action {
     BlockResource,
+    BlockElement,
     BlockSpeculation,
     Redirect(DecodedDataUri),
 }
@@ -45,7 +47,7 @@ pub struct Filter {
 impl Action {
     fn response(&self) -> Option<Response> {
         match self {
-            Self::BlockResource => Some(Response {
+            Self::BlockResource | Self::BlockElement => Some(Response {
                 status: 204,
                 reason: w!("No Content"),
                 headers: w!(""),
@@ -74,6 +76,20 @@ fn resource(context: COREWEBVIEW2_WEB_RESOURCE_CONTEXT, url: &Url, page: &Url) -
         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET => Resource::WebSocket,
         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING => Resource::Ping,
         _ => Resource::Other,
+    }
+}
+
+fn blocked(resource: Resource) -> Action {
+    match resource {
+        Resource::Image | Resource::Media | Resource::Subdocument => Action::BlockElement,
+        _ => Action::BlockResource,
+    }
+}
+
+fn announce(webview: &ICoreWebView2, url: &Url, action: &Action) -> Result<()> {
+    match action {
+        Action::BlockElement => cosmetic::collapse(webview, url),
+        _ => Ok(()),
     }
 }
 
@@ -157,13 +173,11 @@ impl Filter {
         let Some(page) = page.as_ref() else {
             return Ok(None);
         };
-        let decision =
-            self.runtime
-                .shield()
-                .decide(url, page, resource(context, url, page), method);
+        let resource = resource(context, url, page);
+        let decision = self.runtime.shield().decide(url, page, resource, method);
         Ok(match decision {
             Decision::Allow => None,
-            Decision::Block => Some(Action::BlockResource),
+            Decision::Block => Some(blocked(resource)),
             Decision::Redirect(uri) => Some(match decode_data_uri(&uri) {
                 Some(decoded) => Action::Redirect(decoded),
                 None => Action::BlockResource,
@@ -171,10 +185,10 @@ impl Filter {
         })
     }
 
-    fn apply(
+    fn respond(
         &self,
         args: &ICoreWebView2WebResourceRequestedEventArgs,
-        action: Action,
+        action: &Action,
     ) -> Result<()> {
         if let Action::Redirect(decoded) = action {
             let headers = HSTRING::from(format!(
@@ -221,7 +235,11 @@ impl Filter {
         Ok(())
     }
 
-    fn check(&self, args: &ICoreWebView2WebResourceRequestedEventArgs) -> Result<()> {
+    fn check(
+        &self,
+        webview: &ICoreWebView2,
+        args: &ICoreWebView2WebResourceRequestedEventArgs,
+    ) -> Result<()> {
         let request = unsafe { args.Request() }?;
         let Some(url) = address(|value| unsafe { request.Uri(value) })? else {
             return Ok(());
@@ -233,7 +251,10 @@ impl Filter {
         let method = text(|value| unsafe { request.Method(value) })?;
         let privacy = self.runtime.privacy();
         match self.decide(args, &headers, &url, &method, privacy)? {
-            Some(action) => self.apply(args, action),
+            Some(action) => {
+                self.respond(args, &action)?;
+                announce(webview, &url, &action)
+            }
             None => self.dress(&headers, &url, privacy),
         }
     }
@@ -248,9 +269,11 @@ pub fn wire(webview: &ICoreWebView2, filter: Filter) -> Result<()> {
             COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
         )
     }?;
-    let handler = WebResourceRequestedEventHandler::create(Box::new(move |_, args| match args {
-        Some(args) => filter.check(&args),
-        None => Ok(()),
+    let handler = WebResourceRequestedEventHandler::create(Box::new(move |sender, args| {
+        match (sender, args) {
+            (Some(sender), Some(args)) => filter.check(&sender, &args),
+            _ => Ok(()),
+        }
     }));
     unsafe { webview.add_WebResourceRequested(&handler, &mut 0) }
 }

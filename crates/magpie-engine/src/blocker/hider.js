@@ -1,7 +1,9 @@
 function hider(postNames) {
   const NAMES_DELAY_MS = 50;
   const PROCEDURAL_DELAY_MS = 80;
-  const seen = { classes: new Set(), ids: new Set() };
+  const COLLAPSIBLE = "img, iframe, frame, object, embed, video, audio, input[type='image' i]";
+  const blocked = new Set();
+  let seen = { classes: new Set(), ids: new Set() };
   let fresh = { classes: [], ids: [] };
   let namesQueued = false;
   let proceduralQueued = false;
@@ -167,9 +169,23 @@ function hider(postNames) {
 
   const scanDocument = () => scan(document.documentElement);
 
+  const showsBlocked = (element) => [element.currentSrc, element.src, element.data].some((source) => blocked.has(source));
+
+  const collapseWithin = (node) => {
+    if (blocked.size === 0 || !(node instanceof Element)) return;
+    [node, ...node.querySelectorAll(COLLAPSIBLE)]
+      .filter((element) => element.matches(COLLAPSIBLE) && showsBlocked(element))
+      .forEach((element) => element.style.setProperty("display", "none", "important"));
+  };
+
+  const added = (node) => {
+    collapseWithin(node);
+    scan(node);
+  };
+
   const observe = (records) => {
     records.forEach((record) => {
-      if (record.type !== "attributes") return record.addedNodes.forEach(scan);
+      if (record.type !== "attributes") return record.addedNodes.forEach(added);
       if (generichide) return;
       note(record.target);
       queueNames();
@@ -193,8 +209,14 @@ function hider(postNames) {
     learn(page) {
       generichide = Boolean(page.generichide);
       proceduralRules = page.procedural ?? [];
+      seen = { classes: new Set(), ids: new Set() };
+      fresh = { classes: [], ids: [] };
       runProcedural();
       scanDocument();
+    },
+    collapse(url) {
+      blocked.add(url);
+      collapseWithin(document.documentElement);
     },
   };
 }
