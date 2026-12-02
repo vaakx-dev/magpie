@@ -1,4 +1,5 @@
 function jsonPath(query) {
+  const { parse: parseJson } = nativeJson();
   const KEY = /^(?:\*|\/(?:\\.|[^/])+\/[a-z]*|[^.[\]=!^*$+]+)/;
   const COMPARISON = /^(==|!=|\^=|\*=|\$=)(.*)$/s;
   const ASSIGNMENT = /^(\+?=)(.*)$/s;
@@ -38,7 +39,7 @@ function jsonPath(query) {
     const negated = text[2] === "!";
     const { steps, rest } = parse(text.slice(negated ? 3 : 2, end));
     const [, operator, expected] = COMPARISON.exec(rest) ?? [];
-    const target = operator && JSON.parse(expected);
+    const target = operator && parseJson(expected);
     const test = operator ? (value) => COMPARE[operator](value, target) : () => true;
     return { step: { kind: "filter", negated, steps, test }, rest: text.slice(end + 1) };
   };
@@ -94,19 +95,20 @@ function jsonPath(query) {
   const change = (nodes) => {
     switch (operator) {
       case "=":
-        return nodes.forEach(({ owner, key }) => (owner[key] = JSON.parse(raw)));
+        return nodes.forEach(({ owner, key }) => (owner[key] = parseJson(raw)));
       case "+=":
-        return nodes.forEach(({ value }) => reachable(value) && Object.assign(value, JSON.parse(raw)));
+        return nodes.forEach(({ value }) => reachable(value) && Object.assign(value, parseJson(raw)));
       default:
         return remove(nodes);
     }
   };
+  const selectFrom = (holder) => select([{ owner: holder, key: "root", value: holder.root }], steps);
   return {
     assigns: operator !== undefined,
+    matches: (root) => selectFrom({ root }).length > 0,
     edit(root) {
       const holder = { root };
-      const nodes = select([{ owner: holder, key: "root", value: root }], steps);
-      change(nodes);
+      change(selectFrom(holder));
       return holder.root;
     },
   };

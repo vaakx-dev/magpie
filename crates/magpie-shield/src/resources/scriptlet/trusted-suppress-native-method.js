@@ -8,7 +8,7 @@ function trustedSuppressNativeMethod(method, signature = "", how = "abort", stac
     const tests = Object.entries(expected).map(([key, nested]) => [key, predicate(nested)]);
     return (value) => reachable(value) && tests.every(([key, test]) => test(value[key]));
   };
-  const tests = signature === "" ? [] : signature.split("|").map((part) => predicate(JSON.parse(part)));
+  const tests = signature === "" ? [] : signature.split("|").map((part) => predicate(nativeJson().parse(part)));
   const matchesStack = matcher(stackNeedle);
   const suppress = how === "prevent" ? () => undefined : aborter();
   proxyApply(method, ({ args, call }) => {

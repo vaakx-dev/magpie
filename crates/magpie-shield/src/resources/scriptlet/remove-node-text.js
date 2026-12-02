@@ -1,4 +1,4 @@
-function removeNodeText(nodeName, needle) {
+function removeNodeText(nodeName, needle, ...extra) {
   const matches = matcher(needle);
-  editNodeText(nodeName, (text) => (matches(text) ? "" : text));
+  editNodeText(nodeName, (text) => (matches(text) ? "" : text), extra);
 }
