@@ -39,7 +39,8 @@ import org.mozilla.geckoview.WebExtension
 
 private const val PREFERENCES = "magpie"
 private const val TABS_FILE = "tabs.json"
-private const val ZOOMS_FILE = "zoom.json"
+private const val ZOOMS_FILE = "text-zoom.json"
+private const val PAGE_ZOOMS_FILE = "zoom.json"
 private const val HISTORY_FILE = "history.json"
 
 private val Tab.saveable: Boolean get() = space.profile is Profile.Named && !blank
@@ -55,7 +56,7 @@ class Browser(private val context: Context) {
     val favicons = Favicons(context, scope)
     val uploads = Uploads(context, scope)
     val vault = Vault(context)
-    val zooms = Zooms(JsonFile(context, ZOOMS_FILE, scope))
+    val zooms = Zooms(JsonFile(context, ZOOMS_FILE, scope)).also { context.deleteFile(PAGE_ZOOMS_FILE) }
     var privateZooms = zooms.inMemory()
         private set
     val permissions = Permissions(preferences)
@@ -310,6 +311,7 @@ class Browser(private val context: Context) {
 
     private fun followTabs() {
         scope.launch { snapshotFlow { savedTabs() }.drop(1).collect(tabStore::save) }
+        scope.launch { snapshotFlow { tab?.zoom ?: Zoom.DEFAULT }.collect(engine::scaleText) }
     }
 
     private fun connect(ready: WebExtension) {

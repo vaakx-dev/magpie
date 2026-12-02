@@ -98,7 +98,7 @@ private fun ZoomLevel(zoom: Zoom, onReset: (() -> Unit)?) {
 @Composable
 private fun ZoomBand(tab: Tab?) {
     val stepper = { step: Step -> tab?.let { { it.zoom(step) } } }
-    Line(leading = { Glyph(Icons.Outlined.ZoomIn) }, label = "Zoom") {
+    Line(leading = { Glyph(Icons.Outlined.ZoomIn) }, label = "Text size") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ZoomButton(Icons.Outlined.Remove, "Zoom out", stepper(Step.Out))
             ZoomLevel(tab?.zoom ?: Zoom.DEFAULT, stepper(Step.Reset))

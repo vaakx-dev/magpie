@@ -128,7 +128,6 @@ fn a_snapshot_that_arrives_after_the_startup_fallback_refreshes_open_pages() {
     assert_eq!(
         refreshed,
         json!([
-            { "api": "tabs.executeScript", "frameId": 0, "refresh": false, "css": false, "scriptlet": true },
             { "api": "tabs.insertCSS", "frameId": 0, "refresh": false, "css": true, "scriptlet": false },
             { "api": "tabs.sendMessage", "frameId": 0, "refresh": true, "css": false, "scriptlet": false },
         ])

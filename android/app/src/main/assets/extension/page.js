@@ -54,8 +54,7 @@
     ${ACTIVE} :is(${KEPT}) { filter: ${RESTORE} !important; }
     ${ACTIVE} :is(${KEPT}) :is(${KEPT}) { filter: none !important; }
   `;
-  const zoom = document.createElement("style");
-  document.documentElement.append(dark, zoom);
+  document.documentElement.append(dark);
   const painter = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
 
   let forceDark = false;
@@ -110,10 +109,6 @@
 
   const renderDark = () => {
     dark.media = forceDark && !pageDark ? "all" : "not all";
-  };
-
-  const renderZoom = (factor) => {
-    zoom.textContent = factor === 1 ? "" : `:root { zoom: ${factor} !important; }`;
   };
 
   const measure = () => {
@@ -237,7 +232,6 @@
         forceDark = message.dark;
         backgroundPlay = message.backgroundPlay;
         renderDark();
-        renderZoom(message.zoom);
         return;
       case "background":
         backgroundPlay = message.enabled;
@@ -245,9 +239,6 @@
       case "dark":
         forceDark = message.enabled;
         renderDark();
-        return;
-      case "zoom":
-        renderZoom(message.zoom);
         return;
       case "reader":
         toggleReader();

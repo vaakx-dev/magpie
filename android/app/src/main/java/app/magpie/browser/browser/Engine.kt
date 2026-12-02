@@ -162,6 +162,10 @@ class Engine(context: Context, private val settings: Settings, private val scope
         runtime.settings.preferredColorScheme = COLOR_SCHEMES.getValue(theme)
     }
 
+    fun scaleText(zoom: Zoom) {
+        runtime.settings.fontSizeFactor = zoom.factor.toFloat()
+    }
+
     fun clear(profile: Profile.Named) {
         runtime.storageController.clearDataForSessionContext(profile.id)
     }
