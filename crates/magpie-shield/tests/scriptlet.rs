@@ -191,7 +191,8 @@ fn fetch_response_editors_change_only_matching_requests() {
 
 #[test]
 fn trusted_edit_inbound_object_edits_only_matching_arguments_without_recursing() {
-    let rule = "site.example##+js(trusted-edit-inbound-object, JSON.stringify, 0, .context.adSignals)";
+    let rule =
+        "site.example##+js(trusted-edit-inbound-object, JSON.stringify, 0, .context.adSignals)";
     let probe = "(() => {\n\
                    const request = { context: { adSignals: 1, client: 'web' } };\n\
                    return [JSON.stringify({ a: 1 }), JSON.stringify(request), request.context.adSignals];\n\
@@ -218,7 +219,8 @@ fn set_constants_on_one_pending_root_all_apply() {
 
 #[test]
 fn json_prune_item_remover_drops_array_items_holding_the_path() {
-    let rule = "site.example##+js(json-prune, entries.[-].command.reelWatchEndpoint.adClientParams.isAd)";
+    let rule =
+        "site.example##+js(json-prune, entries.[-].command.reelWatchEndpoint.adClientParams.isAd)";
     let probe = "JSON.parse('{\"entries\":[\
                    {\"command\":{\"reelWatchEndpoint\":{\"adClientParams\":{\"isAd\":true}}}},\
                    {\"command\":{\"reelWatchEndpoint\":{\"videoId\":\"abc\"}}}\
@@ -252,7 +254,11 @@ fn node_text_editors_write_trusted_script_text_and_honor_excludes() {
                  document.createTreeWalker = () => { let index = 0; return { nextNode: () => nodes[index++] ?? null }; };";
 
     assert_eq!(
-        seen(trusted(rules), setup, "nodes.map((node) => node.textContent)"),
+        seen(
+            trusted(rules),
+            setup,
+            "nodes.map((node) => node.textContent)"
+        ),
         json!(["", "adConfig = 2; keep", "viewer = 3;"])
     );
 }
