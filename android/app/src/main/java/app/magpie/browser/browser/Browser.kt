@@ -17,6 +17,7 @@ import app.magpie.browser.history.History
 import app.magpie.browser.media.Playback
 import app.magpie.browser.password.Vault
 import app.magpie.browser.permission.Permissions
+import app.magpie.browser.privacy.Filter
 import app.magpie.browser.prompt.Uploads
 import app.magpie.browser.settings.Settings
 import app.magpie.browser.site.Site
@@ -189,6 +190,9 @@ class Browser(private val context: Context) {
     fun clean(url: String): String = engine.clean(url)
 
     fun redirect(url: String): String? = settings.focus.redirect(url)
+
+    fun blocksPopup(target: String, opener: String, retention: Retention): Boolean =
+        Filter.blocksPopup(target, opener, settings.privacy, retention)
 
     fun skips(request: String): GeckoResult<Any> {
         val sponsorBlock = settings.sponsorBlock

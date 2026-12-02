@@ -1,6 +1,6 @@
 use url::{Url, form_urlencoded};
 
-use crate::host::within;
+use magpie_shield::host::within;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Referrer {

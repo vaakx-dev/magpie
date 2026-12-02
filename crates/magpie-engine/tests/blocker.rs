@@ -113,7 +113,7 @@ fn emits_style_css_procedural_filters_and_scriptlets() {
 
 #[test]
 fn snapshot_load_preserves_resources_for_redirects_and_scriptlets() {
-    let serialized = magpie_shield::engine([
+    let serialized = magpie_shield::Blocker::new([
         "||ads.example/gpt.js$script,redirect=googletagservices_gpt.js\n\
          site.example##+js(aopr, adBlockDetected)"
             .to_owned(),
@@ -468,7 +468,7 @@ fn loading_a_snapshot_swaps_the_engine_for_every_shield_sharing_it() {
         Decision::Allow
     );
 
-    let snapshot = magpie_shield::engine(["||ads.example^".to_owned()]).serialize();
+    let snapshot = magpie_shield::Blocker::new(["||ads.example^".to_owned()]).serialize();
     shield.load(&snapshot).expect("deserialize snapshot");
     assert_eq!(
         private.decide(&ad, &page, Resource::Script, "get"),
@@ -538,4 +538,31 @@ fn tiktok_ads_hosts_are_blocked_from_other_sites_but_ads_manager_opens() {
         ),
         Decision::Allow
     ));
+}
+
+#[test]
+fn popups_are_blocked_only_where_the_shield_is_active() {
+    let shield = Shield::new(["||popads.example^$popup".to_owned()]);
+    let popup = url("https://popads.example/go");
+    let page = url("https://www.stream.example/watch");
+    assert!(shield.blocks_popup(&popup, &page));
+    assert!(!shield.blocks_popup(&url("https://accounts.example/oauth"), &page));
+
+    shield.pause("stream.example");
+    assert!(!shield.blocks_popup(&popup, &page));
+    shield.resume("stream.example");
+    shield.disable();
+    assert!(!shield.blocks_popup(&popup, &page));
+}
+
+#[test]
+fn loading_a_snapshot_brings_its_popup_rules() {
+    let shield = Shield::default();
+    let popup = url("https://popads.example/go");
+    let page = url("https://stream.example/");
+    assert!(!shield.blocks_popup(&popup, &page));
+
+    let snapshot = magpie_shield::Blocker::new(["||popads.example^$popup".to_owned()]).serialize();
+    shield.load(&snapshot).expect("deserialize snapshot");
+    assert!(shield.blocks_popup(&popup, &page));
 }

@@ -1,4 +1,6 @@
-use magpie_blocker::{check_request, class_id_css, exchange, load_snapshot, page_cosmetics};
+use magpie_blocker::{
+    blocks_popup, check_request, class_id_css, exchange, load_snapshot, page_cosmetics,
+};
 use magpie_shield::PageCosmetics;
 
 const PAGE: &str = "https://news.example.com/";
@@ -47,7 +49,7 @@ fn blocks_known_ads_before_any_snapshot_loads() {
 
 #[test]
 fn snapshot_supports_redirects_scriptlets_and_class_id_cosmetics() {
-    let snapshot = magpie_shield::engine(["||ads.example/ads.js$script,redirect=noopjs\n\
+    let snapshot = magpie_shield::Blocker::new(["||ads.example/ads.js$script,redirect=noopjs\n\
          ##.ad-banner\n\
          site.example##.promo\n\
          site.example##body:style(overflow: auto !important)\n\
@@ -79,7 +81,7 @@ fn snapshot_supports_redirects_scriptlets_and_class_id_cosmetics() {
     let css_len = class_id_css(write_exchange(names.as_bytes()));
     assert!(read_exchange(css_len).contains(".ad-banner{display:none !important}"));
 
-    let baseline = magpie_shield::baseline_engine().serialize();
+    let baseline = magpie_shield::Blocker::baseline().serialize();
     assert!(load_snapshot(write_exchange(&baseline)));
 }
 
@@ -97,7 +99,7 @@ fn lengths_past_the_exchange_buffer_are_refused_without_trapping() {
     let oversized = write_exchange(names.to_string().as_bytes()) + 1;
     assert_eq!(class_id_css(oversized), 0);
 
-    let snapshot = magpie_shield::baseline_engine().serialize();
+    let snapshot = magpie_shield::Blocker::baseline().serialize();
     assert!(!load_snapshot(write_exchange(&snapshot) + 1));
 }
 
@@ -113,7 +115,7 @@ fn allows_captchas_across_baseline_and_loaded_snapshots() {
         ""
     );
 
-    let snapshot = magpie_shield::engine(["||doubleclick.net^\n\
+    let snapshot = magpie_shield::Blocker::new(["||doubleclick.net^\n\
          ||recaptcha.net^$important\n\
          ||a.hcaptcha.com^\n\
          ||challenges.cloudflare.com^$important\n\
@@ -175,4 +177,22 @@ fn allows_captchas_across_baseline_and_loaded_snapshots() {
             .css
             .contains(".ad-slot")
     );
+}
+
+fn popup_blocked(target: &str, opener: &str) -> bool {
+    blocks_popup(write_exchange([target, opener].join("\n").as_bytes()))
+}
+
+#[test]
+fn loaded_snapshots_block_matching_popups() {
+    let snapshot =
+        magpie_shield::Blocker::new(["||popads.example^$popup,third-party".to_owned()]).serialize();
+    assert!(load_snapshot(write_exchange(&snapshot)));
+
+    assert!(popup_blocked("https://popads.example/go", PAGE));
+    assert!(!popup_blocked(
+        "https://popads.example/account",
+        "https://popads.example/"
+    ));
+    assert!(!popup_blocked("https://accounts.example/oauth", PAGE));
 }

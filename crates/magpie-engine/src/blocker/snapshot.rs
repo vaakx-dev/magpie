@@ -1,13 +1,13 @@
 use std::{fs, io, path::Path};
 
-use magpie_shield::{BASELINE, List, engine};
+use magpie_shield::{BASELINE, Blocker, List};
 
 use super::list::{SUBSCRIPTIONS, Source, fresh, save, subscriptions};
 
-const FILE: &str = "engine-v3.dat";
+const FILE: &str = "engine-v4.dat";
 
 fn serialized(lists: impl IntoIterator<Item = impl Into<List>>) -> Vec<u8> {
-    engine(lists).serialize()
+    Blocker::new(lists).serialize()
 }
 
 pub fn cached(folder: &Path) -> Option<Vec<u8>> {

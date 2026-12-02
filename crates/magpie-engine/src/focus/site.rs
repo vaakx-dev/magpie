@@ -1,4 +1,4 @@
-use crate::host::within;
+use magpie_shield::host::within;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Site {

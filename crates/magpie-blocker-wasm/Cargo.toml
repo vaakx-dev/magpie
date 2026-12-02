@@ -12,7 +12,6 @@ name = "magpie_blocker"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-adblock = { workspace = true }
 magpie-shield = { path = "../magpie-shield" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

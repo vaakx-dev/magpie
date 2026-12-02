@@ -1,10 +1,6 @@
 use std::{cell::RefCell, collections::HashSet};
 
-use adblock::Engine;
-use magpie_shield::{
-    Decision, attach_resources, baseline_engine, check, class_id_css as names_css,
-    page_cosmetics as cosmetics_for,
-};
+use magpie_shield::{Blocker, Decision};
 use serde::Deserialize;
 
 const FIELD_SEPARATOR: char = '\n';
@@ -12,7 +8,7 @@ const BLOCK_PREFIX: &str = "B";
 const REDIRECT_PREFIX: &str = "R";
 
 thread_local! {
-    static ENGINE: RefCell<Engine> = RefCell::new(baseline_engine());
+    static BLOCKER: RefCell<Blocker> = RefCell::new(Blocker::baseline());
     static EXCHANGE: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -40,12 +36,19 @@ fn decision_bytes(fields: &str) -> Vec<u8> {
     else {
         return Vec::new();
     };
-    let decision = ENGINE.with_borrow(|engine| check(engine, url, source, kind, method));
+    let decision = BLOCKER.with_borrow(|blocker| blocker.check(url, source, kind, method));
     match decision {
         Decision::Allow => Vec::new(),
         Decision::Block => BLOCK_PREFIX.as_bytes().to_vec(),
         Decision::Redirect(uri) => format!("{REDIRECT_PREFIX}{uri}").into_bytes(),
     }
+}
+
+fn popup_blocked(fields: &str) -> bool {
+    let Some((target, opener)) = fields.split_once(FIELD_SEPARATOR) else {
+        return false;
+    };
+    BLOCKER.with_borrow(|blocker| blocker.blocks_popup(target, opener))
 }
 
 #[unsafe(no_mangle)]
@@ -62,12 +65,10 @@ pub extern "C" fn load_snapshot(length: usize) -> bool {
     let Some(serialized) = snapshot.get(..length) else {
         return false;
     };
-    let mut fresh = Engine::default();
-    attach_resources(&mut fresh);
-    if fresh.deserialize(serialized).is_err() {
+    let Ok(fresh) = Blocker::deserialize(serialized) else {
         return false;
-    }
-    ENGINE.set(fresh);
+    };
+    BLOCKER.set(fresh);
     true
 }
 
@@ -82,11 +83,16 @@ pub extern "C" fn check_request(length: usize) -> usize {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn blocks_popup(length: usize) -> bool {
+    EXCHANGE.with_borrow(|bytes| received(bytes, length).is_some_and(popup_blocked))
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn page_cosmetics(length: usize) -> usize {
     let payload = EXCHANGE.with_borrow(|bytes| {
         received(bytes, length)
             .and_then(|page| {
-                let cosmetics = ENGINE.with_borrow(|engine| cosmetics_for(engine, page));
+                let cosmetics = BLOCKER.with_borrow(|blocker| blocker.page_cosmetics(page));
                 serde_json::to_vec(&cosmetics).ok()
             })
             .unwrap_or_default()
@@ -101,8 +107,8 @@ pub extern "C" fn class_id_css(length: usize) -> usize {
             .get(..length)
             .and_then(|request| serde_json::from_slice::<NamesRequest>(request).ok())
             .map(|request| {
-                ENGINE.with_borrow(|engine| {
-                    names_css(engine, &request.page, &request.classes, &request.ids)
+                BLOCKER.with_borrow(|blocker| {
+                    blocker.class_id_css(&request.page, &request.classes, &request.ids)
                 })
             })
             .unwrap_or_default()

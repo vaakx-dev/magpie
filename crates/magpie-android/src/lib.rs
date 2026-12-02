@@ -2,6 +2,7 @@ mod address;
 mod focus;
 pub mod guard;
 mod java;
+mod popup;
 mod sponsorblock;
 mod update;
 mod vault;
@@ -28,6 +29,7 @@ fn filters(
 ) -> jbyteArray {
     java::text(env, data_dir)
         .and_then(|data_dir| snapshot(&PathBuf::from(data_dir).join(FILTERS_FOLDER)))
+        .inspect(|snapshot| popup::adopt(snapshot))
         .map_or(null_mut(), |snapshot| java::bytes(env, &snapshot))
 }
 
@@ -198,6 +200,22 @@ pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_refreshedFilters<
 ) -> jbyteArray {
     guard::call(null_mut(), || {
         filters(&mut env, &data_dir, snapshot::refreshed)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_blocksPopup<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    target: JString<'local>,
+    opener: JString<'local>,
+) -> jboolean {
+    guard::call(JNI_FALSE, || {
+        let blocked = match (java::text(&mut env, &target), java::text(&mut env, &opener)) {
+            (Some(target), Some(opener)) => popup::blocks(&target, &opener),
+            _ => false,
+        };
+        java::boolean(blocked)
     })
 }
 

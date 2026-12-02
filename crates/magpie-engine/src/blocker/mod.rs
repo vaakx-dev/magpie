@@ -5,20 +5,18 @@ pub mod snapshot;
 use std::{
     collections::{BTreeSet, HashSet},
     sync::{
-        Arc, RwLock, RwLockWriteGuard,
+        Arc, RwLock, RwLockReadGuard, RwLockWriteGuard,
         atomic::{AtomicBool, Ordering},
     },
 };
 
-use adblock::{Engine, engine::DeserializationError};
+use magpie_shield::{Blocker, host::within};
 use url::Url;
-
-use crate::host::within;
 
 pub use list::filter_list;
 pub use magpie_shield::{
-    Decision, DecodedDataUri, List, PageCosmetics, ProceduralOrActionFilter, Trust,
-    decode_data_uri, stylesheet,
+    Decision, DecodedDataUri, List, PageCosmetics, Popups, ProceduralOrActionFilter, SnapshotError,
+    Trust, decode_data_uri, stylesheet,
 };
 
 pub const YOUTUBE_SCRIPT: &str = include_str!("youtube.js");
@@ -58,7 +56,7 @@ impl Resource {
 }
 
 pub struct Shield {
-    engine: Arc<RwLock<Engine>>,
+    blocker: Arc<RwLock<Blocker>>,
     paused: RwLock<BTreeSet<String>>,
     enabled: AtomicBool,
 }
@@ -89,7 +87,7 @@ pub fn web_site(url: &Url) -> Option<String> {
 impl Default for Shield {
     fn default() -> Self {
         Self {
-            engine: Arc::new(RwLock::new(magpie_shield::baseline_engine())),
+            blocker: Arc::new(RwLock::new(Blocker::baseline())),
             paused: RwLock::default(),
             enabled: AtomicBool::new(true),
         }
@@ -99,7 +97,7 @@ impl Default for Shield {
 impl Shield {
     pub fn new(lists: impl IntoIterator<Item = impl Into<List>>) -> Self {
         Self {
-            engine: Arc::new(RwLock::new(magpie_shield::engine(lists))),
+            blocker: Arc::new(RwLock::new(Blocker::new(lists))),
             paused: RwLock::default(),
             enabled: AtomicBool::new(true),
         }
@@ -107,7 +105,7 @@ impl Shield {
 
     pub fn private(&self) -> Self {
         Self {
-            engine: Arc::clone(&self.engine),
+            blocker: Arc::clone(&self.blocker),
             paused: RwLock::new(self.paused_sites()),
             enabled: AtomicBool::new(self.enabled()),
         }
@@ -151,19 +149,21 @@ impl Shield {
         })
     }
 
-    fn engine_mut(&self) -> RwLockWriteGuard<'_, Engine> {
-        self.engine.write().expect("shield lock poisoned")
+    fn blocker(&self) -> RwLockReadGuard<'_, Blocker> {
+        self.blocker.read().expect("shield lock poisoned")
+    }
+
+    fn blocker_mut(&self) -> RwLockWriteGuard<'_, Blocker> {
+        self.blocker.write().expect("shield lock poisoned")
     }
 
     fn paused_mut(&self) -> RwLockWriteGuard<'_, BTreeSet<String>> {
         self.paused.write().expect("shield lock poisoned")
     }
 
-    pub fn load(&self, snapshot: &[u8]) -> Result<(), DeserializationError> {
-        let mut fresh = Engine::default();
-        magpie_shield::attach_resources(&mut fresh);
-        fresh.deserialize(snapshot)?;
-        let replaced = std::mem::replace(&mut *self.engine_mut(), fresh);
+    pub fn load(&self, snapshot: &[u8]) -> Result<(), SnapshotError> {
+        let fresh = Blocker::deserialize(snapshot)?;
+        let replaced = std::mem::replace(&mut *self.blocker_mut(), fresh);
         drop(replaced);
         Ok(())
     }
@@ -172,38 +172,33 @@ impl Shield {
         if !self.active_on(page) {
             return Decision::Allow;
         }
-        let engine = self.engine.read().expect("shield lock poisoned");
-        magpie_shield::check(
-            &engine,
-            url.as_str(),
-            page.as_str(),
-            resource.kind(),
-            method,
-        )
+        self.blocker()
+            .check(url.as_str(), page.as_str(), resource.kind(), method)
     }
 
     pub fn blocks(&self, url: &Url, page: &Url, resource: Resource) -> bool {
         !matches!(self.decide(url, page, resource, "get"), Decision::Allow)
     }
 
+    pub fn blocks_popup(&self, target: &Url, opener: &Url) -> bool {
+        self.active_on(opener)
+            && self
+                .blocker()
+                .blocks_popup(target.as_str(), opener.as_str())
+    }
+
     pub fn page_cosmetics(&self, frame: Frame) -> PageCosmetics {
         if !self.active_on(frame.page) {
             return PageCosmetics::default();
         }
-        let engine = self.engine.read().expect("shield lock poisoned");
-        magpie_shield::page_cosmetics(&engine, frame.url.as_str())
+        self.blocker().page_cosmetics(frame.url.as_str())
     }
 
     pub fn page_selectors(&self, page: &Url) -> Vec<String> {
-        if !self.active_on(page) || captcha::exempt(page.as_str()) {
+        if !self.active_on(page) {
             return Vec::new();
         }
-        let engine = self.engine.read().expect("shield lock poisoned");
-        engine
-            .url_cosmetic_resources(page.as_str())
-            .hide_selectors
-            .into_iter()
-            .collect()
+        self.blocker().hide_selectors(page.as_str())
     }
 
     pub fn class_id_selectors(
@@ -215,7 +210,7 @@ impl Shield {
         if !self.active_on(frame.page) {
             return Vec::new();
         }
-        let engine = self.engine.read().expect("shield lock poisoned");
-        magpie_shield::class_id_selectors(&engine, frame.url.as_str(), classes, ids)
+        self.blocker()
+            .class_id_selectors(frame.url.as_str(), classes, ids)
     }
 }

@@ -1,18 +1,27 @@
 pub mod captcha;
+pub mod host;
+mod popup;
 mod resources;
+mod snapshot;
 
 use std::collections::HashSet;
 
 pub use adblock::cosmetic_filter_cache::ProceduralOrActionFilter;
-use adblock::{Engine, FilterSet, lists::ParseOptions, request::Request};
+use adblock::{
+    Engine, FilterSet, cosmetic_filter_cache::UrlSpecificResources, lists::ParseOptions,
+    request::Request,
+};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+pub use popup::Popups;
 use serde::{Deserialize, Serialize};
+pub use snapshot::SnapshotError;
 
 pub const BASELINE: &str = include_str!("baseline.txt");
 const OWN: &str = include_str!("own.txt");
 
 const DATA_URI_PREFIX: &str = "data:";
 const BASE64_MARKER: &str = ";base64,";
+const HIDDEN: &str = "display:none !important";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
@@ -73,81 +82,25 @@ impl PageCosmetics {
     }
 }
 
-pub fn attach_resources(engine: &mut Engine) {
+pub struct Blocker {
+    engine: Engine,
+    popups: Popups,
+}
+
+fn with_resources(mut engine: Engine) -> Engine {
     engine.use_resources(resources::bundle());
+    engine
 }
 
-pub fn engine(lists: impl IntoIterator<Item = impl Into<List>>) -> Engine {
-    let mut filters = FilterSet::new(false);
-    let own = List::from(OWN.to_owned());
-    for list in lists.into_iter().map(Into::into).chain([own]) {
-        let options = list.options();
-        filters.add_filter_list(list.text, options);
-    }
-    let mut built = Engine::new_with_filter_set(filters);
-    attach_resources(&mut built);
-    built
-}
-
-pub fn baseline_engine() -> Engine {
-    engine([BASELINE.to_owned()])
+fn css_rule(selector: &str, style: &str) -> String {
+    format!("{selector}{{{style}}}\n")
 }
 
 pub fn stylesheet(selectors: &[String]) -> String {
     selectors
         .iter()
-        .map(|selector| format!("{selector}{{display:none !important}}\n"))
+        .map(|selector| css_rule(selector, HIDDEN))
         .collect()
-}
-
-pub fn check(engine: &Engine, url: &str, source: &str, kind: &str, method: &str) -> Decision {
-    if captcha::exempt(url) {
-        return Decision::Allow;
-    }
-    let Ok(request) = Request::new(url, source, kind, method) else {
-        return Decision::Allow;
-    };
-    let result = engine.check_network_request(&request);
-    if let Some(redirect) = result.redirect {
-        return Decision::Redirect(redirect);
-    }
-    match result.should_block() {
-        true => Decision::Block,
-        false => Decision::Allow,
-    }
-}
-
-pub fn page_cosmetics(engine: &Engine, page: &str) -> PageCosmetics {
-    if captcha::exempt(page) {
-        return PageCosmetics::default();
-    }
-    let resources = engine.url_cosmetic_resources(page);
-    let mut css = String::new();
-    for selector in resources.hide_selectors {
-        css.push_str(&selector);
-        css.push_str("{display:none !important}\n");
-    }
-    let mut procedural = Vec::new();
-    for raw in resources.procedural_actions {
-        let Ok(filter) = serde_json::from_str::<ProceduralOrActionFilter>(&raw) else {
-            continue;
-        };
-        match filter.as_css() {
-            Some((selector, style)) => {
-                css.push_str(&selector);
-                css.push('{');
-                css.push_str(&style);
-                css.push_str("}\n");
-            }
-            None => procedural.push(filter),
-        }
-    }
-    PageCosmetics {
-        css,
-        script: isolated(resources.injected_script),
-        procedural,
-        generichide: resources.generichide,
-    }
 }
 
 fn isolated(script: String) -> String {
@@ -161,29 +114,124 @@ fn isolated(script: String) -> String {
     }
 }
 
-pub fn class_id_selectors(
-    engine: &Engine,
-    page: &str,
-    classes: &HashSet<String>,
-    ids: &HashSet<String>,
-) -> Vec<String> {
-    if captcha::exempt(page) {
-        return Vec::new();
+impl Blocker {
+    pub fn new(lists: impl IntoIterator<Item = impl Into<List>>) -> Self {
+        let own = List::from(OWN.to_owned());
+        let lists: Vec<List> = lists.into_iter().map(Into::into).chain([own]).collect();
+        let popups = Popups::extract(lists.iter().map(|list| list.text.as_str()));
+        let mut filters = FilterSet::new(false);
+        for list in lists {
+            let options = list.options();
+            filters.add_filter_list(list.text, options);
+        }
+        Self {
+            engine: with_resources(Engine::new_with_filter_set(filters)),
+            popups,
+        }
     }
-    let resources = engine.url_cosmetic_resources(page);
-    match resources.generichide {
-        true => Vec::new(),
-        false => engine.hidden_class_id_selectors(classes, ids, &resources.exceptions),
-    }
-}
 
-pub fn class_id_css(
-    engine: &Engine,
-    page: &str,
-    classes: &HashSet<String>,
-    ids: &HashSet<String>,
-) -> String {
-    stylesheet(&class_id_selectors(engine, page, classes, ids))
+    pub fn baseline() -> Self {
+        Self::new([BASELINE.to_owned()])
+    }
+
+    pub fn serialize(&self) -> Vec<u8> {
+        snapshot::join(self.popups.source(), &self.engine.serialize())
+    }
+
+    pub fn deserialize(snapshot: &[u8]) -> Result<Self, SnapshotError> {
+        let (popups, serialized) = snapshot::split(snapshot)?;
+        let mut engine = with_resources(Engine::default());
+        engine
+            .deserialize(serialized)
+            .map_err(SnapshotError::Engine)?;
+        Ok(Self {
+            engine,
+            popups: Popups::parse(popups),
+        })
+    }
+
+    pub fn check(&self, url: &str, source: &str, kind: &str, method: &str) -> Decision {
+        if captcha::exempt(url) {
+            return Decision::Allow;
+        }
+        let Ok(request) = Request::new(url, source, kind, method) else {
+            return Decision::Allow;
+        };
+        let result = self.engine.check_network_request(&request);
+        if let Some(redirect) = result.redirect {
+            return Decision::Redirect(redirect);
+        }
+        match result.should_block() {
+            true => Decision::Block,
+            false => Decision::Allow,
+        }
+    }
+
+    pub fn blocks_popup(&self, target: &str, opener: &str) -> bool {
+        self.popups.blocks(target, opener)
+    }
+
+    fn cosmetic_resources(&self, page: &str) -> Option<UrlSpecificResources> {
+        (!captcha::exempt(page)).then(|| self.engine.url_cosmetic_resources(page))
+    }
+
+    pub fn hide_selectors(&self, page: &str) -> Vec<String> {
+        self.cosmetic_resources(page)
+            .map(|resources| resources.hide_selectors.into_iter().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn page_cosmetics(&self, page: &str) -> PageCosmetics {
+        let Some(resources) = self.cosmetic_resources(page) else {
+            return PageCosmetics::default();
+        };
+        let mut css: String = resources
+            .hide_selectors
+            .iter()
+            .map(|selector| css_rule(selector, HIDDEN))
+            .collect();
+        let mut procedural = Vec::new();
+        let filters = resources
+            .procedural_actions
+            .iter()
+            .filter_map(|raw| serde_json::from_str::<ProceduralOrActionFilter>(raw).ok());
+        for filter in filters {
+            match filter.as_css() {
+                Some((selector, style)) => css.push_str(&css_rule(&selector, &style)),
+                None => procedural.push(filter),
+            }
+        }
+        PageCosmetics {
+            css,
+            script: isolated(resources.injected_script),
+            procedural,
+            generichide: resources.generichide,
+        }
+    }
+
+    pub fn class_id_selectors(
+        &self,
+        page: &str,
+        classes: &HashSet<String>,
+        ids: &HashSet<String>,
+    ) -> Vec<String> {
+        match self.cosmetic_resources(page) {
+            Some(resources) if !resources.generichide => {
+                self.engine
+                    .hidden_class_id_selectors(classes, ids, &resources.exceptions)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn class_id_css(
+        &self,
+        page: &str,
+        classes: &HashSet<String>,
+        ids: &HashSet<String>,
+    ) -> String {
+        stylesheet(&self.class_id_selectors(page, classes, ids))
+    }
 }
 
 pub fn decode_data_uri(uri: &str) -> Option<DecodedDataUri> {
