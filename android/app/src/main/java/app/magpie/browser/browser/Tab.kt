@@ -157,7 +157,6 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     fun zoom(step: Step) {
         zoom = zoom.step(step)
         zooms.set(url, zoom)
-        sendZoom()
     }
 
     fun clearHeld() {
@@ -190,17 +189,6 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         port?.postMessage(message)
     }
 
-    private fun pageState(address: String): JSONObject =
-        browser.page(address, retention).put("zoom", zooms.of(address).factor)
-
-    private fun sendZoom() = send(JSONObject().put("kind", "zoom").put("zoom", zoom.factor))
-
-    private fun followSiteZoom() {
-        val saved = zooms.of(url)
-        if (saved == zoom) return
-        zoom = saved
-        sendZoom()
-    }
 
     private fun leave(uri: String) {
         if (browser.apps.open(uri)) return
@@ -250,7 +238,7 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         hasUserGesture: Boolean,
     ) {
         this.url = url.orEmpty()
-        followSiteZoom()
+        zoom = zooms.of(this.url)
         browser.redirect(this.url)?.let(::replace)
     }
 
@@ -347,7 +335,7 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     override fun onConnect(port: WebExtension.Port) {
         this.port = port
         port.setDelegate(this)
-        port.postMessage(pageState(port.sender.url))
+        port.postMessage(browser.page(port.sender.url, retention))
     }
 
     override fun onPortMessage(message: Any, port: WebExtension.Port) {

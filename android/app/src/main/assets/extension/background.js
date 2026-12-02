@@ -9,6 +9,7 @@ const WEB_PAGE = /^https?:/;
 const WWW = /^www\./;
 const TOP_FRAME = 0;
 const STARTUP_TIMEOUT_MS = 1500;
+const SCRIPTLET_POLICY = "magpie-scriptlets";
 const COLLAPSIBLE = new Set(["image", "imageset", "media", "object", "sub_frame"]);
 const YOUTUBE_SITES = {
   "youtube.com": ["*://youtube.com/*", "*://www.youtube.com/*"],
@@ -108,17 +109,24 @@ const classIdCss = (page, classes, ids) => {
   return read(blocker.class_id_css(write(payload)));
 };
 
-const pageInjector = (code) => `(() => {
-  const script = document.createElement("script");
-  script.textContent = ${JSON.stringify(code)};
-  document.documentElement.append(script);
-  script.remove();
+const pageRunner = (code) => `(() => {
+  const page = window.wrappedJSObject;
+  const source = ${JSON.stringify(code)};
+  const trusted = () => {
+    try {
+      const policy = cloneInto({ createScript: (text) => text }, window, { cloneFunctions: true });
+      return page.trustedTypes.createPolicy(${JSON.stringify(SCRIPTLET_POLICY)}, policy).createScript(source);
+    } catch {
+      return source;
+    }
+  };
+  page.eval(trusted());
 })();`;
 
 const registerScriptlets = (host, code) =>
   code
     ? browser.contentScripts
-        .register({ matches: [`*://${host}/*`], js: [{ code: pageInjector(code) }], runAt: "document_start", allFrames: true })
+        .register({ matches: [`*://${host}/*`], js: [{ code: pageRunner(code) }], runAt: "document_start", allFrames: true })
         .catch(console.error)
     : Promise.resolve();
 
@@ -148,24 +156,37 @@ const prepareScriptlets = (details) => {
   return active(documentPage(details), details.incognito) ? scriptletsFor(host, details.url) : withdrawScriptlets(host);
 };
 
-const hide = async (details) => {
-  const { tabId, frameId, url } = details;
-  if (!WEB_PAGE.test(url)) return;
-  const [page, privateTab] = await Promise.all([framePage(details), incognito(tabId), filters.promise]);
-  if (!active(page, privateTab)) return;
-  const { css, script } = pageCosmetics(url);
-  if (css) browser.tabs.insertCSS(tabId, { code: css, frameId, cssOrigin: "user", runAt: "document_start" });
-  const host = new URL(url).hostname;
-  const loadedBeforeRegistration = !scriptletsByHost.has(host);
-  if (script && loadedBeforeRegistration) {
-    browser.tabs.executeScript(tabId, { code: pageInjector(script), frameId, runAt: "document_start" }).catch(() => {});
-  }
-  scriptletsFor(host, url);
+const frameCosmetics = async (details) => {
+  if (!WEB_PAGE.test(details.url)) return undefined;
+  const [page, privateTab] = await Promise.all([framePage(details), incognito(details.tabId), filters.promise]);
+  return active(page, privateTab) ? pageCosmetics(details.url) : undefined;
 };
 
-const refreshFrame = (details) => {
-  hide(details);
+const style = ({ tabId, frameId }, css) => {
+  if (css) browser.tabs.insertCSS(tabId, { code: css, frameId, cssOrigin: "user", runAt: "document_start" });
+};
+
+const runScriptlets = ({ tabId, frameId }, code) => {
+  if (code) browser.tabs.executeScript(tabId, { code: pageRunner(code), frameId, runAt: "document_start" }).catch(() => {});
+};
+
+const restyle = async (details) => {
+  const cosmetics = await frameCosmetics(details);
+  if (cosmetics) style(details, cosmetics.css);
+  return cosmetics;
+};
+
+const hide = async (details) => {
+  const cosmetics = await restyle(details);
+  if (!cosmetics) return;
+  const host = new URL(details.url).hostname;
+  if (!scriptletsByHost.has(host)) runScriptlets(details, cosmetics.script);
+  scriptletsFor(host, details.url);
+};
+
+const refreshFrame = async (details) => {
   browser.tabs.sendMessage(details.tabId, { kind: "cosmetic:refresh" }, { frameId: details.frameId }).catch(() => {});
+  if (await restyle(details)) scriptletsFor(new URL(details.url).hostname, details.url);
 };
 
 const refreshTab = (tabId) =>

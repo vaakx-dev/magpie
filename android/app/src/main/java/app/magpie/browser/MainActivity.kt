@@ -75,6 +75,11 @@ class MainActivity : ComponentActivity() {
         if (isFinishing) browser.exit()
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        browser.engine.runtime.configurationChanged(newConfig)
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) browser.forgetPreviews()
