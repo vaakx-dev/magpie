@@ -244,6 +244,7 @@ const HELPERS: &[&str] = &helpers![
     "json-pruner",
     "json-text-editor",
     "matcher",
+    "native-json",
     "negatable-matcher",
     "node-text",
     "owner",
@@ -262,6 +263,7 @@ const HELPERS: &[&str] = &helpers![
     "trap-chain",
     "trusted-constant",
     "trusted-json-editor",
+    "trusted-script",
     "xhr-response",
     "xml-pruner",
 ];

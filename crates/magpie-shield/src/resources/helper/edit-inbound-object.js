@@ -1,9 +1,11 @@
-function editInboundObject(chain, position, edit) {
+function editInboundObject(chain, position, path) {
   const index = Number(position);
+  const { parse, stringify } = nativeJson();
   proxyApply(chain, ({ args, call }) => {
-    if (!reachable(args[index])) return call();
+    const inbound = args[index];
+    if (!reachable(inbound) || !path.matches(inbound)) return call();
     const edited = [...args];
-    edited[index] = edit(JSON.parse(JSON.stringify(args[index])));
+    edited[index] = path.edit(parse(stringify(inbound)));
     return call(edited);
   });
 }

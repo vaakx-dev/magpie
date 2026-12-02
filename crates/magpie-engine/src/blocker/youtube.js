@@ -13,7 +13,6 @@
     "ytd-banner-promo-renderer",
     "ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer)",
     "#masthead-ad",
-    "#player-ads",
     'ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"]',
     `tp-yt-paper-dialog:has(${ENFORCEMENT})`,
     `body:has(tp-yt-paper-dialog ${ENFORCEMENT}) tp-yt-iron-overlay-backdrop`,
@@ -38,13 +37,14 @@
   const pruned = (url) => PRUNED_ENDPOINTS.test(String(url));
 
   const trapInitialResponse = () => {
-    let initial;
+    const prior = Object.getOwnPropertyDescriptor(window, "ytInitialPlayerResponse");
+    let initial = prune(prior?.value);
+    const read = prior?.get ? () => prior.get.call(window) : () => initial;
+    const write = prior?.set ? (value) => prior.set.call(window, value) : (value) => (initial = value);
     Object.defineProperty(window, "ytInitialPlayerResponse", {
       configurable: true,
-      get: () => initial,
-      set: (value) => {
-        initial = prune(value);
-      },
+      get: read,
+      set: (value) => write(prune(value)),
     });
   };
 

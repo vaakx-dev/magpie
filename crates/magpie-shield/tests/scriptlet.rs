@@ -188,3 +188,71 @@ fn fetch_response_editors_change_only_matching_requests() {
         ])
     );
 }
+
+#[test]
+fn trusted_edit_inbound_object_edits_only_matching_arguments_without_recursing() {
+    let rule = "site.example##+js(trusted-edit-inbound-object, JSON.stringify, 0, .context.adSignals)";
+    let probe = "(() => {\n\
+                   const request = { context: { adSignals: 1, client: 'web' } };\n\
+                   return [JSON.stringify({ a: 1 }), JSON.stringify(request), request.context.adSignals];\n\
+                 })()";
+
+    assert_eq!(
+        seen(trusted(rule), "", probe),
+        json!(["{\"a\":1}", "{\"context\":{\"client\":\"web\"}}", 1])
+    );
+}
+
+#[test]
+fn set_constants_on_one_pending_root_all_apply() {
+    let rules = "site.example##+js(set, ytInitialPlayerResponse.adPlacements, undefined)\n\
+                 site.example##+js(set, ytInitialPlayerResponse.playerAds, undefined)";
+    let probe = "(window.ytInitialPlayerResponse = { adPlacements: [1], playerAds: [2], videoDetails: 'abc' })\n\
+                 && ytInitialPlayerResponse";
+
+    assert_eq!(
+        seen(untrusted(rules), "", probe),
+        json!({ "videoDetails": "abc" })
+    );
+}
+
+#[test]
+fn json_prune_item_remover_drops_array_items_holding_the_path() {
+    let rule = "site.example##+js(json-prune, entries.[-].command.reelWatchEndpoint.adClientParams.isAd)";
+    let probe = "JSON.parse('{\"entries\":[\
+                   {\"command\":{\"reelWatchEndpoint\":{\"adClientParams\":{\"isAd\":true}}}},\
+                   {\"command\":{\"reelWatchEndpoint\":{\"videoId\":\"abc\"}}}\
+                 ]}')";
+
+    assert_eq!(
+        seen(untrusted(rule), "", probe),
+        json!({ "entries": [{ "command": { "reelWatchEndpoint": { "videoId": "abc" } } }] })
+    );
+}
+
+#[test]
+fn node_text_editors_write_trusted_script_text_and_honor_excludes() {
+    let rules = "site.example##+js(rmnt, script, adConfig, excludes, keep)\n\
+                 site.example##+js(trusted-rpnt, script, player, viewer)";
+    let setup = "class TrustedScript { constructor(text) { this.text = text; } toString() { return this.text; } }\n\
+                 const policies = new Set();\n\
+                 window.trustedTypes = { createPolicy(name, rules) {\n\
+                   if (policies.has(name)) throw new TypeError('duplicate policy');\n\
+                   policies.add(name);\n\
+                   return { createScript: (text) => new TrustedScript(rules.createScript(text)) };\n\
+                 } };\n\
+                 const script = (text) => ({ nodeName: 'SCRIPT', get textContent() { return text; }, set textContent(value) {\n\
+                   if (!(value instanceof TrustedScript)) throw new TypeError('script text needs a TrustedScript');\n\
+                   text = String(value);\n\
+                 } });\n\
+                 window.nodes = [script('adConfig = 1;'), script('adConfig = 2; keep'), script('player = 3;')];\n\
+                 window.NodeFilter = { SHOW_ELEMENT: 1, SHOW_TEXT: 4 };\n\
+                 window.MutationObserver = class { observe() {} };\n\
+                 document.nodeName = '#document';\n\
+                 document.createTreeWalker = () => { let index = 0; return { nextNode: () => nodes[index++] ?? null }; };";
+
+    assert_eq!(
+        seen(trusted(rules), setup, "nodes.map((node) => node.textContent)"),
+        json!(["", "adConfig = 2; keep", "viewer = 3;"])
+    );
+}

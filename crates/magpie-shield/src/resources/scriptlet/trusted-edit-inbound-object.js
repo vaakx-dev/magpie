@@ -1,3 +1,3 @@
 function trustedEditInboundObject(chain, position, query) {
-  editInboundObject(chain, position, trustedJsonEditor(query));
+  editInboundObject(chain, position, jsonPath(query));
 }

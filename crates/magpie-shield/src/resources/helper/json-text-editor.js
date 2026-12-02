@@ -1,11 +1,12 @@
 function jsonTextEditor(edit) {
+  const { parse, stringify } = nativeJson();
   return (text) => {
     let value;
     try {
-      value = JSON.parse(text);
+      value = parse(text);
     } catch {
       return text;
     }
-    return JSON.stringify(edit(value));
+    return stringify(edit(value));
   };
 }

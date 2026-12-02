@@ -1,6 +1,7 @@
 function editXhrResponse(matches, edit) {
   const DONE = 4;
   const requests = new WeakMap();
+  const { parse, stringify } = nativeJson();
   const prototype = XMLHttpRequest.prototype;
   const open = prototype.open;
   prototype.open = function (method, url, ...rest) {
@@ -15,7 +16,7 @@ function editXhrResponse(matches, edit) {
   const editedResponse = (request, response) => {
     if (typeof response === "string") return editedText(request, response);
     if (request.responseType !== "json") return response;
-    return JSON.parse(editedText(request, JSON.stringify(response)));
+    return parse(editedText(request, stringify(response)));
   };
   const intercept = (property, transform) => {
     const descriptor = Object.getOwnPropertyDescriptor(prototype, property);

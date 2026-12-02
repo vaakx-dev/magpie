@@ -14,7 +14,7 @@ function preventXhr(propsToMatch, body) {
         status: { value: 200, configurable: true },
         statusText: { value: "OK", configurable: true },
         responseText: { value: body, configurable: true },
-        response: { value: self.responseType === "json" ? JSON.parse(body || "null") : body, configurable: true },
+        response: { value: self.responseType === "json" ? nativeJson().parse(body || "null") : body, configurable: true },
       });
       ["readystatechange", "load", "loadend"].forEach((type) => self.dispatchEvent(new Event(type)));
     };
