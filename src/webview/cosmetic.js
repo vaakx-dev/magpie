@@ -21,6 +21,7 @@
   bridge.addEventListener("message", ({ data }) => {
     if (data?.kind === "cosmetic:css") appendCss(data.css);
     if (data?.kind === "cosmetic:page") learnPage(data);
+    if (data?.kind === "cosmetic:collapse") hide.collapse(data.url);
   });
 
   Object.defineProperty(window, Symbol.for("magpie.cosmeticPage"), { value: learnPage });
