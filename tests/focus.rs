@@ -144,12 +144,33 @@ fn distraction_toggles_survive_a_save_and_load() {
 
 #[test]
 fn hand_edited_distraction_keys_load_and_bad_values_keep_the_default() {
-    let settings =
-        Settings::parse("hide_x_for_you = On\nhide_youtube_shorts = maybe\nblock_tiktok = Off\n");
+    let settings = Settings::parse(
+        "hide_x_for_you = On\nhide_youtube_shorts = maybe\nblock_tiktok = Off\nhide_youtube_posts = On\n",
+    );
 
     assert!(settings.focus.blocks(Rule::XForYou));
+    assert!(settings.focus.blocks(Rule::YouTubePosts));
     assert!(settings.focus.blocks(Rule::YouTubeShorts));
     assert!(!settings.focus.blocks(Rule::TikTok));
+}
+
+#[test]
+fn android_offers_every_rule_with_the_same_key_and_default() {
+    let source =
+        include_str!("../android/app/src/main/java/app/magpie/browser/focus/Distraction.kt");
+    let android: Vec<(&str, bool)> = source
+        .split("),")
+        .filter_map(|entry| {
+            let key = entry.split('"').nth(1)?;
+            Some((key, entry.contains("blockedByDefault = true")))
+        })
+        .collect();
+
+    let engine: Vec<(&str, bool)> = Rule::ALL
+        .into_iter()
+        .map(|rule| (rule.key(), rule.blocked_by_default()))
+        .collect();
+    assert_eq!(android, engine);
 }
 
 #[test]

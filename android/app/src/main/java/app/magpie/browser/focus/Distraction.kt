@@ -31,6 +31,12 @@ enum class Distraction(val key: String, val label: String, val hint: String, val
         "Hides comment sections under videos",
         blockedByDefault = false,
     ),
+    YouTubePosts(
+        "hide_youtube_posts",
+        "Hide YouTube posts",
+        "Hides posts and polls on Home, channels and search",
+        blockedByDefault = false,
+    ),
     InstagramReels(
         "hide_instagram_reels",
         "Block Instagram Reels and Explore",
