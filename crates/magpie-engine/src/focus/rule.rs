@@ -7,6 +7,7 @@ pub enum Rule {
     YouTubeMembersOnly,
     YouTubeRecommendations,
     YouTubeComments,
+    YouTubePosts,
     InstagramReels,
     FacebookReels,
     XForYou,
@@ -79,6 +80,30 @@ const YOUTUBE_COMMENTS: &[&str] = &[
     "ytm-engagement-panel-section-list-renderer:has(ytm-comment-section-renderer)",
 ];
 
+const YOUTUBE_POSTS: &[&str] = &[
+    "ytd-backstage-post-thread-renderer",
+    "ytd-backstage-post-renderer",
+    "ytd-shared-post-renderer",
+    "ytd-post-renderer",
+    "ytd-rich-item-renderer:has(:is(ytd-post-renderer, ytd-backstage-post-renderer, ytd-shared-post-renderer))",
+    "ytd-rich-shelf-renderer:has(:is(ytd-post-renderer, ytd-backstage-post-renderer, ytd-shared-post-renderer))",
+    "ytd-rich-section-renderer:has(:is(ytd-post-renderer, ytd-backstage-post-renderer, ytd-shared-post-renderer))",
+    "ytd-shelf-renderer:has(:is(ytd-post-renderer, ytd-backstage-post-renderer, ytd-shared-post-renderer))",
+    "ytd-item-section-renderer:has(> #contents > ytd-backstage-post-thread-renderer)",
+    "html[data-magpie-path^=\"/post/\"] ytd-section-list-renderer",
+    "yt-tab-shape[tab-title=\"Posts\"]",
+    "yt-tab-shape[tab-title=\"Community\"]",
+    "ytm-backstage-post-thread-renderer",
+    "ytm-backstage-post-renderer",
+    "ytm-shared-post-renderer",
+    "ytm-post-renderer",
+    "ytm-rich-item-renderer:has(:is(ytm-post-renderer, ytm-backstage-post-renderer, ytm-shared-post-renderer))",
+    "ytm-rich-section-renderer:has(:is(ytm-post-renderer, ytm-backstage-post-renderer, ytm-shared-post-renderer))",
+    "ytm-shelf-renderer:has(:is(ytm-post-renderer, ytm-backstage-post-renderer, ytm-shared-post-renderer))",
+    "ytm-item-section-renderer:has(> lazy-list > ytm-backstage-post-thread-renderer)",
+    "html[data-magpie-path^=\"/post/\"] ytm-section-list-renderer",
+];
+
 const INSTAGRAM_REELS: &[&str] = &[
     "a[href=\"/reels/\"]",
     "a[href=\"/explore/\"]",
@@ -137,12 +162,13 @@ const REDDIT_POPULAR: &[&str] = &[
 ];
 
 impl Rule {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::YouTubeShorts,
         Self::YouTubePlayables,
         Self::YouTubeMembersOnly,
         Self::YouTubeRecommendations,
         Self::YouTubeComments,
+        Self::YouTubePosts,
         Self::InstagramReels,
         Self::FacebookReels,
         Self::XForYou,
@@ -157,6 +183,7 @@ impl Rule {
             Self::YouTubeMembersOnly => "hide_youtube_members_only",
             Self::YouTubeRecommendations => "hide_youtube_recommendations",
             Self::YouTubeComments => "hide_youtube_comments",
+            Self::YouTubePosts => "hide_youtube_posts",
             Self::InstagramReels => "hide_instagram_reels",
             Self::FacebookReels => "hide_facebook_reels",
             Self::XForYou => "hide_x_for_you",
@@ -182,7 +209,8 @@ impl Rule {
             | Self::YouTubePlayables
             | Self::YouTubeMembersOnly
             | Self::YouTubeRecommendations
-            | Self::YouTubeComments => Site::YouTube,
+            | Self::YouTubeComments
+            | Self::YouTubePosts => Site::YouTube,
             Self::InstagramReels => Site::Instagram,
             Self::FacebookReels => Site::Facebook,
             Self::XForYou => Site::X,
@@ -198,6 +226,7 @@ impl Rule {
             Self::YouTubeMembersOnly => YOUTUBE_MEMBERS_ONLY,
             Self::YouTubeRecommendations => YOUTUBE_RECOMMENDATIONS,
             Self::YouTubeComments => YOUTUBE_COMMENTS,
+            Self::YouTubePosts => YOUTUBE_POSTS,
             Self::InstagramReels => INSTAGRAM_REELS,
             Self::FacebookReels => FACEBOOK_REELS,
             Self::XForYou => X_FOR_YOU,

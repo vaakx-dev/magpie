@@ -24,7 +24,7 @@ use crate::{
     zoom::Zoom,
 };
 
-const PAGE_TEXT: [Text; 193] = [
+const PAGE_TEXT: [Text; 195] = [
     Text::Settings,
     Text::Appearance,
     Text::General,
@@ -179,6 +179,8 @@ const PAGE_TEXT: [Text; 193] = [
     Text::HideYouTubeRecommendationsHint,
     Text::HideYouTubeComments,
     Text::HideYouTubeCommentsHint,
+    Text::HideYouTubePosts,
+    Text::HideYouTubePostsHint,
     Text::HideInstagramReels,
     Text::HideInstagramReelsHint,
     Text::HideFacebookReels,
