@@ -623,7 +623,7 @@ impl Browser {
             entry(self.favicon(&link.url, cx), link.title.clone()).id(("menu-favorite", index));
         self.pick(
             row,
-            move |browser, _, cx| browser.open_favorite(index, cx),
+            move |browser, _, cx| browser.open_favorite(index, Target::Current, cx),
             cx,
         )
     }

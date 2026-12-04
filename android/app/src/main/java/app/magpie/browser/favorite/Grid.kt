@@ -31,7 +31,13 @@ private val ICON_SIZE = 48.dp
 private val ROW_GAP = 4.dp
 
 @Composable
-private fun Tile(favorite: Favorite, favorites: Favorites, onOpen: (Favorite) -> Unit, modifier: Modifier) {
+private fun Tile(
+    favorite: Favorite,
+    favorites: Favorites,
+    onOpen: (Favorite) -> Unit,
+    onOpenInNewTab: (Favorite) -> Unit,
+    modifier: Modifier,
+) {
     val colors = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     Box(modifier) {
@@ -51,12 +57,12 @@ private fun Tile(favorite: Favorite, favorites: Favorites, onOpen: (Favorite) ->
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        FavoriteMenu(favorite, favorites, menu, onDismiss = { menu = false })
+        FavoriteMenu(favorite, favorites, menu, onOpenInNewTab, onDismiss = { menu = false })
     }
 }
 
 @Composable
-fun Grid(favorites: Favorites, onOpen: (Favorite) -> Unit) {
+fun Grid(favorites: Favorites, onOpen: (Favorite) -> Unit, onOpenInNewTab: (Favorite) -> Unit) {
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
         contentAlignment = Alignment.TopCenter,
@@ -65,7 +71,7 @@ fun Grid(favorites: Favorites, onOpen: (Favorite) -> Unit) {
         Column(Modifier.width(gridWidth(count)), verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
             favorites.list.chunked(count).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(TILE_GAP)) {
-                    row.forEach { Tile(it, favorites, onOpen, Modifier.width(TILE_WIDTH)) }
+                    row.forEach { Tile(it, favorites, onOpen, onOpenInNewTab, Modifier.width(TILE_WIDTH)) }
                 }
             }
         }

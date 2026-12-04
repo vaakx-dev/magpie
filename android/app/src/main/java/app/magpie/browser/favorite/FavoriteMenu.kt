@@ -1,6 +1,7 @@
 package app.magpie.browser.favorite
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.DropdownMenu
@@ -17,9 +18,23 @@ import androidx.compose.ui.unit.dp
 import app.magpie.browser.theme.CARD_SHAPE
 
 @Composable
-fun FavoriteMenu(favorite: Favorite, favorites: Favorites, expanded: Boolean, onDismiss: () -> Unit) {
+fun FavoriteMenu(
+    favorite: Favorite,
+    favorites: Favorites,
+    expanded: Boolean,
+    onOpenInNewTab: (Favorite) -> Unit,
+    onDismiss: () -> Unit,
+) {
     var editing by remember { mutableStateOf(false) }
     DropdownMenu(expanded, onDismiss, shape = CARD_SHAPE, containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+        DropdownMenuItem(
+            text = { Text("Open in new tab") },
+            leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+            onClick = {
+                onDismiss()
+                onOpenInNewTab(favorite)
+            },
+        )
         DropdownMenuItem(
             text = { Text("Edit bookmark") },
             leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },

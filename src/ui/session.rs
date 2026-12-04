@@ -286,22 +286,12 @@ impl Browser {
         cx.notify();
     }
 
-    pub(super) fn open_favorite(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(link) = self.current().favorites.get(index) else {
+    pub(super) fn open_favorite(&mut self, index: usize, target: Target, cx: &mut Context<Self>) {
+        let link = self.current().favorites.get(index);
+        let Some(url) = link.and_then(|link| Url::parse(&link.url).ok()) else {
             return;
         };
-        let wanted = host(&link.url);
-        let url = Url::parse(&link.url).ok();
-        let existing = self
-            .current()
-            .tabs()
-            .find(|tab| host(tab.url()) == wanted)
-            .map(|tab| tab.id);
-        match (existing, url) {
-            (Some(id), _) => self.activate(id, cx),
-            (None, Some(url)) => self.open_in_new_tab(url, cx),
-            (None, None) => {}
-        }
+        self.open(url, target, cx);
     }
 
     pub(super) fn show_active(&mut self, cx: &mut Context<Self>) {

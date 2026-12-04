@@ -24,11 +24,11 @@ import app.magpie.browser.theme.SiteEntry
 import app.magpie.browser.theme.Title
 
 @Composable
-private fun Overflow(favorite: Favorite, favorites: Favorites) {
+private fun Overflow(favorite: Favorite, favorites: Favorites, onOpenInNewTab: (Favorite) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
         IconAction(Icons.Outlined.MoreVert, "Bookmark options", onClick = { menu = true })
-        FavoriteMenu(favorite, favorites, menu, onDismiss = { menu = false })
+        FavoriteMenu(favorite, favorites, menu, onOpenInNewTab, onDismiss = { menu = false })
     }
 }
 
@@ -36,6 +36,10 @@ private fun Overflow(favorite: Favorite, favorites: Favorites) {
 fun BookmarksSheet(browser: Browser, onDismiss: () -> Unit) {
     val favorites = browser.favorites
     val page = browser.tab?.takeUnless { it.blank }
+    val openInNewTab = { favorite: Favorite ->
+        browser.openInNewTab(favorite.url)
+        onDismiss()
+    }
     Sheet(onDismiss) {
         Title("Bookmarks")
         page?.let {
@@ -57,7 +61,7 @@ fun BookmarksSheet(browser: Browser, onDismiss: () -> Unit) {
                         browser.load(favorite.url)
                         onDismiss()
                     },
-                    trailing = { Overflow(favorite, favorites) },
+                    trailing = { Overflow(favorite, favorites, openInNewTab) },
                 )
             }
         }
