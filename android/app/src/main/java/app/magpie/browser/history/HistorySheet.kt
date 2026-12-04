@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
@@ -25,7 +24,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.magpie.browser.browser.Browser
+import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.Confirmation
+import app.magpie.browser.theme.GUTTER
 import app.magpie.browser.theme.Note
 import app.magpie.browser.theme.SearchBox
 import app.magpie.browser.theme.Section
@@ -34,11 +35,9 @@ import app.magpie.browser.theme.SiteEntry
 import app.magpie.browser.theme.TextAction
 import app.magpie.browser.theme.Title
 
-private val REMOVE_SHAPE = RoundedCornerShape(8.dp)
-
 @Composable
 private fun Remove(onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(32.dp), shape = REMOVE_SHAPE) {
+    IconButton(onClick = onClick, modifier = Modifier.size(32.dp), shape = CONTROL_SHAPE) {
         Icon(Icons.Outlined.Close, "Remove from history", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -59,7 +58,13 @@ fun HistorySheet(browser: Browser, onDismiss: () -> Unit) {
             TextAction("Clear", onClick = { clearing = true }, enabled = history.visits.isNotEmpty())
         }
         if (history.visits.isEmpty()) Note("Pages you visit show up here. Private tabs are never saved.")
-        else SearchBox(query, "Search history", { query = it }, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp))
+        else SearchBox(
+            query,
+            "Search history",
+            { query = it },
+            Modifier.padding(start = GUTTER, end = GUTTER, top = 4.dp, bottom = 4.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        )
         if (history.visits.isNotEmpty() && groups.isEmpty()) Note("No pages match “${query.trim()}”.")
         LazyColumn(Modifier.heightIn(max = 480.dp)) {
             groups.forEach { group ->

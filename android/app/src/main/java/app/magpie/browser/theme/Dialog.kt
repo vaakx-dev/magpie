@@ -1,5 +1,6 @@
 package app.magpie.browser.theme
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -44,7 +45,7 @@ fun Dialog(
 ) {
     val colors = MaterialTheme.colorScheme
     BasicAlertDialog(onDismissRequest = onDismiss) {
-        Surface(shape = CARD_SHAPE, color = colors.surface, contentColor = colors.onSurface) {
+        Surface(shape = CARD_SHAPE, color = colors.surface, contentColor = colors.onSurface, border = BorderStroke(HAIRLINE, colors.outlineVariant)) {
             Column(Modifier.padding(vertical = GUTTER), verticalArrangement = Arrangement.spacedBy(SPACING)) {
                 Text(title, Modifier.padding(horizontal = GUTTER), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 body?.let { Column(Modifier.heightIn(max = BODY_MAX_HEIGHT).verticalScroll(rememberScrollState()), content = it) }

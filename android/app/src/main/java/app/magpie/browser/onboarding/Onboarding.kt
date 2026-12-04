@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.magpie.browser.browser.Browser
+import app.magpie.browser.theme.CARD_MARGIN
+import app.magpie.browser.theme.CONTROL_SHAPE
 
 private enum class Step(val action: String) {
     Welcome("Get started"),
@@ -41,8 +43,6 @@ private enum class Step(val action: String) {
 
 private val DOT_SIZE = 6.dp
 private val CURRENT_DOT_WIDTH = 18.dp
-private val DOT_SHAPE = RoundedCornerShape(3.dp)
-private val BUTTON_SHAPE = RoundedCornerShape(8.dp)
 private val BUTTON_HEIGHT = 48.dp
 
 private fun Browser.startBrowsing() {
@@ -52,13 +52,14 @@ private fun Browser.startBrowsing() {
 
 @Composable
 private fun Dots(current: Step) {
+    val colors = MaterialTheme.colorScheme
     Row(horizontalArrangement = Arrangement.spacedBy(DOT_SIZE)) {
         Step.entries.forEach { step ->
             val shown = step == current
             Box(
                 Modifier.size(if (shown) CURRENT_DOT_WIDTH else DOT_SIZE, DOT_SIZE)
-                    .clip(DOT_SHAPE)
-                    .background(if (shown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceVariant),
+                    .clip(CircleShape)
+                    .background(if (shown) colors.onSurface else colors.outline.copy(alpha = 0.55f)),
             )
         }
     }
@@ -66,7 +67,7 @@ private fun Dots(current: Step) {
 
 @Composable
 private fun Top(step: Step, onSkip: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = CARD_MARGIN, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { Dots(step) }
         TextButton(onClick = onSkip) { Text("Skip", color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -92,8 +93,8 @@ private fun ColumnScope.Body(step: Step, browser: Browser) {
 private fun Primary(text: String, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        shape = BUTTON_SHAPE,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).height(BUTTON_HEIGHT),
+        shape = CONTROL_SHAPE,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_MARGIN, vertical = 12.dp).height(BUTTON_HEIGHT),
     ) {
         Text(text)
     }

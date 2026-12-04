@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -70,6 +71,7 @@ import app.magpie.browser.prompt.PromptView
 import app.magpie.browser.settings.Edge
 import app.magpie.browser.settings.SettingsScreen
 import app.magpie.browser.site.SiteSheet
+import app.magpie.browser.theme.HAIRLINE
 import app.magpie.browser.update.UpdateBanner
 import org.mozilla.geckoview.GeckoView
 
@@ -142,7 +144,11 @@ fun BrowserScreen(browser: Browser) {
     val clear = if (fullScreen) Modifier else Modifier.clearOfChrome(edge, chrome)
     val keyboard = if (fullScreen || panel in COVERS_PAGE) Modifier else Modifier.aboveKeyboard()
     val bar = @Composable {
+        val divider = @Composable {
+            HorizontalDivider(thickness = HAIRLINE, color = MaterialTheme.colorScheme.outlineVariant)
+        }
         Column(Modifier.onSizeChanged { chrome = with(density) { it.height.toDp() } }) {
+            if (edge == Edge.Bottom) divider()
             when {
                 panel == Panel.Find && tab != null ->
                     Box(Modifier.background(MaterialTheme.colorScheme.surface).windowInsetsPadding(findInsets(edge))) {
@@ -159,6 +165,7 @@ fun BrowserScreen(browser: Browser) {
                     }
                 }
             }
+            if (edge == Edge.Top) divider()
         }
     }
     BackHandler(enabled = tab?.canGoBack == true) { tab?.session?.goBack() }

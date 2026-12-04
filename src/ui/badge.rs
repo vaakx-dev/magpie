@@ -19,6 +19,8 @@ pub(super) fn pill(colors: &Colors) -> Div {
         .items_center()
         .gap_1()
         .rounded(px(CONTROL_CORNER_PX))
+        .border_1()
+        .border_color(rgba(colors.line))
         .bg(rgba(colors.raised))
         .text_xs()
         .font_weight(FontWeight::SEMIBOLD)

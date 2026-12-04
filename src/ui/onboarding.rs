@@ -357,6 +357,8 @@ impl Browser {
             .flex()
             .gap(px(SEGMENT_INSET_PX))
             .rounded(px(CONTROL_CORNER_PX))
+            .border_1()
+            .border_color(rgba(colors.line))
             .bg(rgba(colors.raised))
             .children(segments)
     }
@@ -596,6 +598,8 @@ impl Browser {
             .flex_col()
             .gap_4()
             .rounded(px(PANEL_CORNER_PX))
+            .border_1()
+            .border_color(rgba(colors.line))
             .bg(rgba(colors.surface))
             .text_color(rgba(colors.text))
             .shadow_lg()

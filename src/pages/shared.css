@@ -17,14 +17,16 @@ a {
 .page {
   max-width: 880px;
   margin: 0 auto;
-  padding: 40px 32px 64px;
+  padding: 36px 32px 64px;
 }
 
 .bar {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--hairline);
 }
 
 .heading {
@@ -32,9 +34,9 @@ a {
   align-items: center;
   gap: 10px;
   margin-right: auto;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
 .brand {
@@ -46,16 +48,20 @@ a {
   width: 24px;
   height: 24px;
   flex: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-inner);
 }
 
 .search {
   width: 280px;
   height: 34px;
   padding: 0 12px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
+  font-size: 13.5px;
   outline: none;
+  transition: border-color var(--transition), box-shadow var(--transition);
 }
 
 .search::placeholder {
@@ -75,10 +81,11 @@ a {
   flex: none;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-inner);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+  transition: background-color var(--transition), color var(--transition);
 }
 
 .icon-button:hover {
@@ -106,17 +113,27 @@ a {
 }
 
 .section-title {
-  margin: 36px 0 8px;
+  margin: 28px 0 8px 4px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
+section:first-child > .section-title,
+main > .section-title:first-child,
+nav > .section-title:first-child {
+  margin-top: 0;
+}
+
 .list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin: 0;
-  padding: 4px;
+  padding: 5px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--surface);
   list-style: none;
@@ -126,10 +143,11 @@ a {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 48px;
-  padding: 6px 8px;
-  border-radius: 6px;
+  min-height: 52px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
   cursor: pointer;
+  transition: background-color var(--transition);
 }
 
 .row:hover {
@@ -140,6 +158,7 @@ a {
   display: flex;
   gap: 4px;
   opacity: 0;
+  transition: opacity var(--transition);
 }
 
 .row:hover .actions,
@@ -150,12 +169,14 @@ a {
 .tile {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   flex: none;
-  border-radius: 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
   background: var(--raised);
   color: var(--text);
+  font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
 }
@@ -163,6 +184,7 @@ a {
 .text {
   display: flex;
   flex-direction: column;
+  gap: 1px;
   min-width: 0;
   flex: 1;
 }
@@ -174,9 +196,14 @@ a {
   text-overflow: ellipsis;
 }
 
+.label {
+  font-size: 14px;
+  font-weight: 500;
+}
+
 .detail {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .meta {

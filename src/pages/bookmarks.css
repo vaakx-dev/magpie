@@ -1,26 +1,28 @@
-.layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 40px; max-width: 1080px; }
-.spaces { position: sticky; top: 40px; align-self: start; display: flex; flex-direction: column; gap: 2px; }
-.spaces .section-title { margin-top: 6px; }
-.space { height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.space:hover { background: var(--raised); }
-.space[aria-current="true"] { background: var(--ink-soft); color: var(--text); font-weight: 600; }
-.import { margin-top: 16px; padding: 0 10px; font-size: 13px; text-decoration: none; }
-.import:hover { text-decoration: underline; }
-.favorites { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
-.favorites .row { border-radius: var(--radius); background: var(--surface); }
-.favorites .row:hover { background: var(--raised); }
+.layout { display: grid; grid-template-columns: 212px minmax(0, 1fr); gap: 36px; max-width: 1080px; }
+.spaces { position: sticky; top: 36px; align-self: start; display: flex; flex-direction: column; padding-right: 20px; border-right: 1px solid var(--hairline); }
+.spaces .section-title { margin-top: 6px; margin-left: 10px; }
+#spaces { display: flex; flex-direction: column; gap: 2px; }
+.space { position: relative; width: 100%; height: 34px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--muted); font-size: 13.5px; font-weight: 500; text-align: left; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; transition: background-color var(--transition), color var(--transition), border-color var(--transition); }
+.space:hover { background: var(--raised); color: var(--text); }
+.space[aria-current="true"] { border-color: var(--border); background: var(--surface); color: var(--text); font-weight: 600; }
+.space[aria-current="true"]::before { content: ""; position: absolute; left: -1px; top: 7px; bottom: 7px; width: 3px; border-radius: 0 2px 2px 0; background: var(--ink); }
+.import { margin-top: 14px; padding: 12px 10px 0; border-top: 1px solid var(--hairline); color: var(--muted); font-size: 13px; text-decoration: none; transition: color var(--transition); }
+.import:hover { color: var(--text); }
+.favorites { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.favorites .row { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); padding: 10px 12px; }
+.favorites .row:hover { background: var(--raised); border-color: var(--indicator); }
 .folder > .row .tile { background: var(--raised); color: var(--muted); }
-.folder ul { margin: 0 0 0 20px; padding: 0 0 0 12px; list-style: none; border-left: 1px solid var(--hairline); }
+.folder ul { margin: 2px 0 4px 22px; padding: 0 0 0 12px; list-style: none; border-left: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 2px; }
 .tile svg, .chevron svg { width: 14px; height: 14px; display: block; }
 .chevron { color: var(--muted); transition: transform 120ms ease; }
 .folder.collapsed .chevron { transform: rotate(-90deg); }
 .folder.collapsed > ul { display: none; }
 .edit-fields { display: flex; flex-direction: column; gap: 4px; }
-.rename { width: 100%; height: 24px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--raised); outline: none; }
-.rename:focus { box-shadow: inset 0 0 0 1px var(--indicator); }
+.rename { width: 100%; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-inner); background: var(--raised); outline: none; }
+.rename:focus { border-color: var(--indicator); }
 .drop-before { box-shadow: inset 0 2px 0 var(--indicator); }
 .drop-after { box-shadow: inset 0 -2px 0 var(--indicator); }
 .favorites .drop-before { box-shadow: inset 2px 0 0 var(--indicator); }
 .favorites .drop-after { box-shadow: inset -2px 0 0 var(--indicator); }
 .drop-into { background: var(--ink-soft); }
-.note { margin: 0; padding: 14px 12px; color: var(--muted); }
+.note { margin: 0; padding: 16px 14px; color: var(--muted); }

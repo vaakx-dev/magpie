@@ -3,7 +3,9 @@ package app.magpie.browser.address
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Lock
@@ -47,7 +49,10 @@ import app.magpie.browser.browser.PROGRESS_DONE
 import app.magpie.browser.browser.Tab
 import app.magpie.browser.settings.MenuSide
 import app.magpie.browser.space.Profile
+import app.magpie.browser.theme.CARD_MARGIN
+import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.Count
+import app.magpie.browser.theme.HAIRLINE
 import app.magpie.browser.theme.Outline
 import app.magpie.browser.theme.host
 
@@ -57,9 +62,10 @@ private const val TEXT_FOLLOW = 0.4f
 private const val TEXT_FOLLOW_AT_END = 0.15f
 private const val NEXT_ALPHA = 0.55f
 private const val OTHER_ALPHA = 0.35f
-private val SHAPE = RoundedCornerShape(8.dp)
 private val BAR_HEIGHT = 58.dp
 private val FIELD_HEIGHT = 40.dp
+private val ACTION_EDGE = 8.dp
+private val ACTION_GAP = 8.dp
 private val HINT_MAX_WIDTH = 250.dp
 
 private fun page(tab: Tab?): Tab? = tab?.takeUnless { it.blank }
@@ -98,7 +104,7 @@ private fun ReloadButton(tab: Tab) {
     IconButton(
         onClick = { if (loading) tab.session.stop() else tab.reload() },
         modifier = Modifier.size(32.dp),
-        shape = SHAPE,
+        shape = CONTROL_SHAPE,
     ) {
         Icon(
             if (loading) Icons.Outlined.Close else Icons.Outlined.Refresh,
@@ -112,7 +118,7 @@ private fun ReloadButton(tab: Tab) {
 @Composable
 private fun MenuButton(onClick: () -> Unit, menu: @Composable () -> Unit) {
     Box {
-        IconButton(onClick = onClick, shape = SHAPE) {
+        IconButton(onClick = onClick, modifier = Modifier.size(FIELD_HEIGHT), shape = CONTROL_SHAPE) {
             Icon(Icons.Outlined.Menu, contentDescription = "Menu", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
         }
         menu()
@@ -122,7 +128,9 @@ private fun MenuButton(onClick: () -> Unit, menu: @Composable () -> Unit) {
 @Composable
 private fun TabsButton(browser: Browser, hero: Hero) {
     val outline = if (browser.space.profile == Profile.Private) Outline.Dashed else Outline.Solid
-    IconButton(onClick = hero::open, shape = SHAPE) { Count(browser.spaceTabs.size, outline) }
+    IconButton(onClick = hero::open, modifier = Modifier.size(FIELD_HEIGHT), shape = CONTROL_SHAPE) {
+        Count(browser.spaceTabs.size, outline)
+    }
 }
 
 @Composable
@@ -159,7 +167,11 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, actions: Action
     val follows = if (browser.neighbour(direction(swipe.offset.x)) != null) TEXT_FOLLOW else TEXT_FOLLOW_AT_END
     val shift = follow(if (browser.across(swipe)) swipe.offset.x * follows else 0f, swipe)
     Row(
-        modifier.height(FIELD_HEIGHT).clip(SHAPE).background(colors.surfaceVariant).padding(end = 4.dp),
+        modifier.height(FIELD_HEIGHT)
+            .clip(CONTROL_SHAPE)
+            .background(colors.surfaceVariant)
+            .border(HAIRLINE, colors.outlineVariant, CONTROL_SHAPE)
+            .padding(end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SecurityButton(icon, description, onClick = if (tab == null) actions.onType else actions.onSite)
@@ -181,21 +193,23 @@ class Actions(val onType: () -> Unit, val onSite: () -> Unit, val onMenu: () -> 
 
 @Composable
 fun AddressBar(browser: Browser, swipe: Swipe, hero: Hero, actions: Actions, menu: @Composable () -> Unit) {
+    val left = browser.settings.menuSide == MenuSide.Left
     Row(
         Modifier.fillMaxWidth()
             .height(BAR_HEIGHT)
-            .padding(horizontal = 8.dp),
+            .padding(start = if (left) ACTION_EDGE else CARD_MARGIN, end = if (left) CARD_MARGIN else ACTION_EDGE),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(ACTION_GAP),
     ) {
-        when (browser.settings.menuSide) {
-            MenuSide.Left -> {
+        if (left) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 MenuButton(actions.onMenu, menu)
                 TabsButton(browser, hero)
-                UrlField(browser, swipe, hero, actions, Modifier.weight(1f))
             }
-            MenuSide.Right -> {
-                UrlField(browser, swipe, hero, actions, Modifier.weight(1f))
+            UrlField(browser, swipe, hero, actions, Modifier.weight(1f))
+        } else {
+            UrlField(browser, swipe, hero, actions, Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 TabsButton(browser, hero)
                 MenuButton(actions.onMenu, menu)
             }
@@ -218,7 +232,7 @@ private fun Dots(browser: Browser, target: Tab?) {
                 target -> colors.onSurface.copy(alpha = NEXT_ALPHA)
                 else -> colors.onSurfaceVariant.copy(alpha = OTHER_ALPHA)
             }
-            Box(Modifier.size(12.dp, 3.dp).clip(RoundedCornerShape(2.dp)).background(color))
+            Box(Modifier.size(12.dp, 3.dp).clip(CircleShape).background(color))
         }
     }
 }
@@ -227,7 +241,12 @@ private fun Dots(browser: Browser, target: Tab?) {
 fun SwipeHint(browser: Browser, swipe: Swipe, modifier: Modifier) {
     if (!browser.across(swipe)) return
     val (label, target) = hint(browser, swipe)
-    Surface(modifier.padding(bottom = 10.dp).widthIn(max = HINT_MAX_WIDTH), shape = SHAPE, shadowElevation = 6.dp) {
+    Surface(
+        modifier.padding(bottom = 10.dp).widthIn(max = HINT_MAX_WIDTH),
+        shape = CONTROL_SHAPE,
+        border = BorderStroke(HAIRLINE, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 6.dp,
+    ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Box(Modifier.padding(top = 6.dp)) { Dots(browser, target) }

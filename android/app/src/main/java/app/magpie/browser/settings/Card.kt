@@ -1,6 +1,7 @@
 package app.magpie.browser.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,7 +25,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.magpie.browser.theme.CARD_MARGIN
 import app.magpie.browser.theme.CARD_SHAPE
+import app.magpie.browser.theme.HAIRLINE
 import app.magpie.browser.theme.IconAction
 import app.magpie.browser.theme.Toggle
 
@@ -47,14 +50,16 @@ fun Bar(title: String, onBack: () -> Unit) {
 
 @Composable
 fun Card(rows: List<Line>) {
+    val colors = MaterialTheme.colorScheme
     Column(
-        Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        Modifier.padding(horizontal = CARD_MARGIN, vertical = 6.dp)
             .fillMaxWidth()
             .clip(CARD_SHAPE)
-            .background(MaterialTheme.colorScheme.surface),
+            .background(colors.surface)
+            .border(HAIRLINE, colors.outlineVariant, CARD_SHAPE),
     ) {
         rows.forEachIndexed { index, row ->
-            if (index > 0) HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = HAIRLINE, color = colors.outlineVariant)
             row()
         }
     }

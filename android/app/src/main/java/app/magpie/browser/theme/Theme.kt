@@ -15,6 +15,7 @@ private data class Palette(
     val frame: Color,
     val surface: Color,
     val raised: Color,
+    val selected: Color,
     val text: Color,
     val muted: Color,
     val faint: Color,
@@ -26,6 +27,7 @@ private val LIGHT = Palette(
     frame = Color(0xFFF3F3F3),
     surface = Color(0xFFFFFFFF),
     raised = Color(0xFFEAEAEA),
+    selected = Color(0xFFFFFFFF),
     text = Color(0xFF141414),
     muted = Color(0xFF666666),
     faint = Color(0xFFA3A3A3),
@@ -37,10 +39,11 @@ private val DARK = Palette(
     frame = Color(0xFF141414),
     surface = Color(0xFF1F1F1F),
     raised = Color(0xFF2A2A2A),
+    selected = Color(0xFF4A4A4A),
     text = Color(0xFFF2F2F2),
     muted = Color(0xFF969696),
     faint = Color(0xFF6B6B6B),
-    line = Color(0xFF2E2E2E),
+    line = Color(0xFF343434),
     scrim = Color(0x66000000),
 )
 
@@ -69,7 +72,7 @@ private fun Palette.scheme(dark: Boolean): ColorScheme {
         surfaceContainerLowest = surface,
         surfaceContainerLow = surface,
         surfaceContainer = surface,
-        surfaceContainerHigh = surface,
+        surfaceContainerHigh = selected,
         surfaceContainerHighest = raised,
         inverseSurface = text,
         inverseOnSurface = surface,
@@ -91,6 +94,8 @@ fun ThemeMode.dark(systemDark: Boolean): Boolean = when (this) {
 
 @Composable
 fun ThemeMode.dark(): Boolean = dark(isSystemInDarkTheme())
+
+val ColorScheme.selectedSurface: Color get() = surfaceContainerHigh
 
 fun frame(dark: Boolean): Color = palette(dark).frame
 

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.magpie.browser.favicon.Favicon
 import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.IconAction
@@ -56,10 +57,11 @@ fun Divider() {
 @Composable
 fun Heading(text: String) {
     Text(
-        text,
-        modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 2.dp),
-        style = MaterialTheme.typography.labelMedium,
+        text.uppercase(),
+        modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 2.dp),
+        fontSize = 11.5.sp,
         fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.8.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
