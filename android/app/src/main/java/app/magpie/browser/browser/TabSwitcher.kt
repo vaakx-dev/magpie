@@ -86,6 +86,7 @@ import app.magpie.browser.theme.Confirmation
 import app.magpie.browser.theme.Count
 import app.magpie.browser.theme.Note
 import app.magpie.browser.theme.SearchBox
+import app.magpie.browser.theme.tabCount
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -108,8 +109,6 @@ private val FADE_DISTANCE = 300.dp
 private val THROW_DISTANCE = 400.dp
 
 private fun Tab.matches(query: String): Boolean = title.contains(query, ignoreCase = true) || url.contains(query, ignoreCase = true)
-
-private fun tabCount(count: Int): String = if (count == 1) "1 tab" else "$count tabs"
 
 @Composable
 private fun Check(selected: Boolean) {
