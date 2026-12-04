@@ -73,6 +73,15 @@ private fun contentBlocking(privacy: Privacy): ContentBlocking.Settings =
 private fun insecureConnections(privacy: Privacy): Int =
     if (privacy.httpsOnly) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL
 
+internal fun runtimeSettings(settings: Settings): GeckoRuntimeSettings =
+    GeckoRuntimeSettings.Builder()
+        .contentBlocking(contentBlocking(settings.privacy))
+        .preferredColorScheme(COLOR_SCHEMES.getValue(settings.theme))
+        .allowInsecureConnections(insecureConnections(settings.privacy))
+        .globalPrivacyControlEnabled(settings.privacy.globalPrivacyControl)
+        .inputAutoZoomEnabled(false)
+        .build()
+
 private fun pausedNames(privacy: Privacy, retention: Retention): JSONArray =
     JSONArray(privacy.pausedSites.sites(retention).map(Site::name))
 
@@ -100,15 +109,7 @@ class Engine(context: Context, private val settings: Settings, private val scope
     private var blocker: WebExtension.Port? = null
     val ready = Gate().apply { openWithin(scope, STARTUP_TIMEOUT_MS) }
 
-    val runtime: GeckoRuntime = GeckoRuntime.create(
-        context,
-        GeckoRuntimeSettings.Builder()
-            .contentBlocking(contentBlocking(settings.privacy))
-            .preferredColorScheme(COLOR_SCHEMES.getValue(settings.theme))
-            .allowInsecureConnections(insecureConnections(settings.privacy))
-            .globalPrivacyControlEnabled(settings.privacy.globalPrivacyControl)
-            .build(),
-    )
+    val runtime: GeckoRuntime = GeckoRuntime.create(context, runtimeSettings(settings))
 
     fun session(space: Space): GeckoSession {
         val builder = GeckoSessionSettings.Builder().useTrackingProtection(settings.privacy.trackingProtection)
