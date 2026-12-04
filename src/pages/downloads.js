@@ -14,8 +14,10 @@
   let downloads = [];
   let filter = "all";
 
-  const button = (label, action, path) =>
-    element("button", { className: "button", text: label, on: { click: () => send(action, { path }) } });
+  const button = (label, action, path, className = "button") =>
+    element("button", { className, text: label, on: { click: () => send(action, { path }) } });
+
+  const primaryButton = (label, action, path) => button(label, action, path, "button primary");
 
   const progress = (fraction) => {
     const known = fraction !== null;
@@ -41,9 +43,9 @@
     const cancel = button("Cancel", "cancel_download", download.path);
     if (download.status === "active" && download.pausable) return [button("Pause", "pause_download", download.path), cancel];
     if (download.status === "active") return [cancel];
-    if (download.status === "paused") return [button("Resume", "resume_download", download.path), cancel];
+    if (download.status === "paused") return [primaryButton("Resume", "resume_download", download.path), cancel];
     if (download.status === "completed")
-      return [button("Open", "open_download", download.path), button("Show in folder", "show_download_in_folder", download.path)];
+      return [primaryButton("Open", "open_download", download.path), button("Show in folder", "show_download_in_folder", download.path)];
     return [];
   };
 

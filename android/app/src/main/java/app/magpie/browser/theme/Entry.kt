@@ -2,6 +2,7 @@ package app.magpie.browser.theme
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +13,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -22,28 +23,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.magpie.browser.favicon.Favicon
 
 private val ICON_SIZE = 22.dp
 private val SITE_ICON_SIZE = 28.dp
-private val TOGGLE_WIDTH = 34.dp
-private val TOGGLE_HEIGHT = 20.dp
+private val TOGGLE_WIDTH = 38.dp
+private val TOGGLE_HEIGHT = 22.dp
 private val TOGGLE_INSET = 3.dp
-private val TOGGLE_KNOB = 14.dp
+private val TOGGLE_KNOB = 16.dp
 private val TOGGLE_TRAVEL = TOGGLE_WIDTH - TOGGLE_KNOB - TOGGLE_INSET * 2
-private val TOGGLE_SHAPE = RoundedCornerShape(6.dp)
-private val KNOB_SHAPE = RoundedCornerShape(4.dp)
 
 @Composable
 fun Section(text: String) {
     Text(
-        text,
-        modifier = Modifier.padding(start = GUTTER, end = GUTTER, top = 16.dp, bottom = 4.dp),
-        style = MaterialTheme.typography.labelMedium,
+        text.uppercase(),
+        modifier = Modifier.padding(start = GUTTER, end = GUTTER, top = 20.dp, bottom = 6.dp),
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.8.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
@@ -106,15 +110,16 @@ fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit) {
     val knobOffset by animateDpAsState(if (checked) TOGGLE_TRAVEL else 0.dp, label = "toggle")
     Box(
         Modifier.size(TOGGLE_WIDTH, TOGGLE_HEIGHT)
-            .clip(TOGGLE_SHAPE)
+            .clip(CircleShape)
             .background(if (checked) colors.onSurface else colors.surfaceVariant)
+            .border(HAIRLINE, if (checked) Color.Transparent else colors.outline.copy(alpha = 0.5f), CircleShape)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
             .padding(TOGGLE_INSET),
     ) {
         Box(
             Modifier.offset(x = knobOffset)
                 .size(TOGGLE_KNOB)
-                .clip(KNOB_SHAPE)
+                .clip(CircleShape)
                 .background(if (checked) colors.surface else colors.onSurfaceVariant),
         )
     }

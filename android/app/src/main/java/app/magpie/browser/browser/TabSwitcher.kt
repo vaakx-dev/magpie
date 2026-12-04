@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -82,10 +83,14 @@ import app.magpie.browser.space.Profile
 import app.magpie.browser.space.Space
 import app.magpie.browser.space.SpaceDialog
 import app.magpie.browser.theme.CARD_SHAPE
+import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.Confirmation
 import app.magpie.browser.theme.Count
+import app.magpie.browser.theme.HAIRLINE
+import app.magpie.browser.theme.INNER_SHAPE
 import app.magpie.browser.theme.Note
 import app.magpie.browser.theme.SearchBox
+import app.magpie.browser.theme.selectedSurface
 import app.magpie.browser.theme.tabCount
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -99,9 +104,6 @@ private const val SPACE_MARKS = 5
 private const val SETTLE_SCALE = 1.02f
 private const val MUTED_ALPHA = 0.6f
 private val PREVIEW_CORNER = 8.dp
-private val SHAPE = RoundedCornerShape(PREVIEW_CORNER)
-private val SEGMENT_SHAPE = RoundedCornerShape(6.dp)
-private val CHECK_SHAPE = RoundedCornerShape(6.dp)
 private val CARD_HEIGHT = 238.dp
 private val SPACE_CARD_HEIGHT = 128.dp
 private val CLOSE_DISTANCE = 90.dp
@@ -114,7 +116,11 @@ private fun Tab.matches(query: String): Boolean = title.contains(query, ignoreCa
 private fun Check(selected: Boolean) {
     val colors = MaterialTheme.colorScheme
     Box(
-        Modifier.padding(end = 8.dp).size(20.dp).clip(CHECK_SHAPE).background(if (selected) colors.onSurface else colors.surfaceVariant),
+        Modifier.padding(end = 8.dp)
+            .size(20.dp)
+            .clip(INNER_SHAPE)
+            .background(if (selected) colors.onSurface else colors.surfaceVariant)
+            .border(HAIRLINE, if (selected) Color.Transparent else colors.outlineVariant, INNER_SHAPE),
         contentAlignment = Alignment.Center,
     ) {
         if (selected) Icon(Icons.Outlined.Check, "Selected", Modifier.size(14.dp), tint = colors.surface)
@@ -134,7 +140,7 @@ private fun Preview(tab: Tab, modifier: Modifier) {
 @Composable
 private fun Modifier.landing(tab: Tab, hero: Hero, active: Boolean): Modifier = onGloballyPositioned { hero.place(tab, it.bounds()) }
     .graphicsLayer { alpha = if (active && hero.flying) 0f else 1f }
-    .clip(SHAPE)
+    .clip(CONTROL_SHAPE)
 
 private fun GraphicsLayerScope.settle(hero: Hero, active: Boolean) {
     alpha *= hero.progress
@@ -177,6 +183,7 @@ private fun TabCard(tab: Tab, hero: Hero, active: Boolean, selected: Boolean?, o
             )
             .clip(CARD_SHAPE)
             .background(colors.surface)
+            .border(HAIRLINE, if (active && selected == null) colors.onSurface else colors.outlineVariant, CARD_SHAPE)
             .clickable(onClick = onTap),
     ) {
         Row(
@@ -193,7 +200,7 @@ private fun TabCard(tab: Tab, hero: Hero, active: Boolean, selected: Boolean?, o
                 overflow = TextOverflow.Ellipsis,
             )
             when (selected) {
-                null -> IconButton(onClick = onClose, modifier = Modifier.size(32.dp), shape = SHAPE) {
+                null -> IconButton(onClick = onClose, modifier = Modifier.size(32.dp), shape = CONTROL_SHAPE) {
                     Icon(Icons.Outlined.Close, "Close tab", Modifier.size(17.dp), tint = ink)
                 }
                 else -> Check(selected)
@@ -229,7 +236,12 @@ private fun SpaceCard(space: Space, tabs: List<Tab>, active: Boolean, onPick: ()
     val colors = MaterialTheme.colorScheme
     val (fill, ink) = if (active) colors.onSurface to colors.surface else colors.surface to colors.onSurface
     Column(
-        Modifier.height(SPACE_CARD_HEIGHT).clip(CARD_SHAPE).background(fill).clickable(onClick = onPick).padding(12.dp),
+        Modifier.height(SPACE_CARD_HEIGHT)
+            .clip(CARD_SHAPE)
+            .background(fill)
+            .border(HAIRLINE, if (active) colors.onSurface else colors.outlineVariant, CARD_SHAPE)
+            .clickable(onClick = onPick)
+            .padding(12.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Column {
@@ -244,7 +256,12 @@ private fun SpaceCard(space: Space, tabs: List<Tab>, active: Boolean, onPick: ()
 private fun NewSpaceCard(onCreate: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(
-        Modifier.height(SPACE_CARD_HEIGHT).fillMaxWidth().clip(CARD_SHAPE).background(colors.surface).clickable(onClick = onCreate),
+        Modifier.height(SPACE_CARD_HEIGHT)
+            .fillMaxWidth()
+            .clip(CARD_SHAPE)
+            .background(colors.surface)
+            .border(HAIRLINE, colors.outlineVariant, CARD_SHAPE)
+            .clickable(onClick = onCreate),
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -258,20 +275,24 @@ private fun Segment(on: Boolean, description: String, onClick: () -> Unit, conte
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier.sizeIn(minWidth = 42.dp, minHeight = 34.dp)
-            .clip(SEGMENT_SHAPE)
-            .background(if (on) colors.onSurface else Color.Transparent)
+            .clip(INNER_SHAPE)
+            .background(if (on) colors.selectedSurface else Color.Transparent)
             .clickable(onClickLabel = description, onClick = onClick)
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        CompositionLocalProvider(LocalContentColor provides if (on) colors.surface else colors.onSurfaceVariant, content = content)
+        CompositionLocalProvider(LocalContentColor provides if (on) colors.onSurface else colors.onSurfaceVariant, content = content)
     }
 }
 
 @Composable
 private fun Segments(mode: Mode, tabCount: Int, onPick: (Mode) -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.clip(SHAPE).background(MaterialTheme.colorScheme.surface).padding(3.dp),
+        Modifier.clip(CONTROL_SHAPE)
+            .background(colors.surface)
+            .border(HAIRLINE, colors.outlineVariant, CONTROL_SHAPE)
+            .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Segment(mode == Mode.Tabs, "Tabs", { onPick(Mode.Tabs) }) { Count(tabCount) }
@@ -284,7 +305,7 @@ private fun Segments(mode: Mode, tabCount: Int, onPick: (Mode) -> Unit) {
 private fun Plus(onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(
-        Modifier.size(52.dp, 40.dp).clip(SHAPE).background(colors.onSurface).clickable(onClickLabel = "New tab", onClick = onClick),
+        Modifier.size(52.dp, 40.dp).clip(CONTROL_SHAPE).background(colors.onSurface).clickable(onClickLabel = "New tab", onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Outlined.Add, "New tab", Modifier.size(22.dp), tint = colors.surface)
@@ -295,10 +316,10 @@ private fun Plus(onClick: () -> Unit) {
 private fun SelectBar(count: Int, onDone: () -> Unit, onClose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onDone, shape = SHAPE) { Icon(Icons.Outlined.Close, "Done", tint = colors.onSurface) }
+        IconButton(onClick = onDone, shape = CONTROL_SHAPE) { Icon(Icons.Outlined.Close, "Done", tint = colors.onSurface) }
         Text("$count selected", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Box(
-            Modifier.height(36.dp).clip(SHAPE).background(colors.onSurface.copy(alpha = if (count > 0) 1f else 0.35f))
+            Modifier.height(36.dp).clip(CONTROL_SHAPE).background(colors.onSurface.copy(alpha = if (count > 0) 1f else 0.35f))
                 .clickable(enabled = count > 0, onClick = onClose).padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -379,7 +400,7 @@ private fun Toolbar(switcher: Switcher, onSettings: () -> Unit, onDismiss: () ->
         MenuSide.Left -> Alignment.CenterStart to Alignment.CenterEnd
         MenuSide.Right -> Alignment.CenterEnd to Alignment.CenterStart
     }
-    Box(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 10.dp)) {
+    Box(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 12.dp)) {
         Box(Modifier.align(segmentsEdge)) { Segments(switcher.mode, switcher.tabsIn(switcher.space).size, switcher::pick) }
         Box(Modifier.align(Alignment.Center)) {
             Plus {
@@ -388,7 +409,7 @@ private fun Toolbar(switcher: Switcher, onSettings: () -> Unit, onDismiss: () ->
             }
         }
         Box(Modifier.align(menuEdge)) {
-            IconButton(onClick = { switcher.menu = true }, shape = SHAPE) {
+            IconButton(onClick = { switcher.menu = true }, shape = CONTROL_SHAPE) {
                 Icon(Icons.Outlined.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurface)
             }
             if (switcher.menu) SwitcherMenu(switcher, onSettings, onDismiss)
@@ -405,7 +426,7 @@ private fun Grid(switcher: Switcher, hero: Hero, modifier: Modifier) {
         GridCells.Fixed(2),
         modifier,
         grid,
-        contentPadding = PaddingValues(10.dp),
+        contentPadding = PaddingValues(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -478,7 +499,7 @@ fun TabSwitcher(browser: Browser, hero: Hero, notices: @Composable BoxScope.() -
             }
             Column(Modifier.graphicsLayer { alpha = hero.dockAlpha; translationY = hero.dockShift }) {
                 Toolbar(switcher, onSettings, onDismiss = hero::hide)
-                SearchBox(switcher.query, switcher.mode.search, { switcher.query = it }, Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp, top = 2.dp))
+                SearchBox(switcher.query, switcher.mode.search, { switcher.query = it }, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp, top = 2.dp))
             }
         }
         browser.tab?.let { Ghost(it, hero) }

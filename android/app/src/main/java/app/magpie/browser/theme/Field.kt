@@ -1,13 +1,13 @@
 package app.magpie.browser.theme
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -23,11 +23,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
-private val CHOICE_SHAPE = RoundedCornerShape(6.dp)
 private val FIELD_PADDING = Modifier.fillMaxWidth().padding(horizontal = GUTTER, vertical = 4.dp)
 
 @Composable
@@ -77,11 +77,13 @@ fun SecretField(state: TextFieldState, label: String, modifier: Modifier = Modif
 
 @Composable
 fun <T> Choices(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth()
-            .padding(horizontal = GUTTER, vertical = 6.dp)
+            .padding(horizontal = CARD_MARGIN, vertical = 6.dp)
             .clip(CONTROL_SHAPE)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(colors.surfaceVariant)
+            .border(HAIRLINE, colors.outlineVariant, CONTROL_SHAPE)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -89,8 +91,8 @@ fun <T> Choices(options: List<T>, selected: T, label: (T) -> String, onSelect: (
             val chosen = option == selected
             Box(
                 Modifier.weight(1f)
-                    .clip(CHOICE_SHAPE)
-                    .background(if (chosen) MaterialTheme.colorScheme.onSurface else Color.Transparent)
+                    .clip(INNER_SHAPE)
+                    .background(if (chosen) colors.selectedSurface else Color.Transparent)
                     .clickable { onSelect(option) }
                     .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,
@@ -98,7 +100,8 @@ fun <T> Choices(options: List<T>, selected: T, label: (T) -> String, onSelect: (
                 Text(
                     label(option),
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (chosen) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (chosen) colors.onSurface else colors.onSurfaceVariant,
                 )
             }
         }

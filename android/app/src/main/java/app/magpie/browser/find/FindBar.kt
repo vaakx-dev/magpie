@@ -1,6 +1,7 @@
 package app.magpie.browser.find
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +35,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.magpie.browser.browser.Tab
+import app.magpie.browser.theme.CARD_MARGIN
 import app.magpie.browser.theme.CONTROL_SHAPE
+import app.magpie.browser.theme.HAIRLINE
 import app.magpie.browser.theme.IconAction
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSession.FinderResult
@@ -69,8 +72,9 @@ fun FindBar(tab: Tab, onClose: () -> Unit) {
         shape = CONTROL_SHAPE,
         color = colors.surface,
         contentColor = colors.onSurface,
+        border = BorderStroke(HAIRLINE, colors.outlineVariant),
         shadowElevation = 3.dp,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).height(46.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_MARGIN, vertical = 8.dp).height(46.dp),
     ) {
         Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             BasicTextField(

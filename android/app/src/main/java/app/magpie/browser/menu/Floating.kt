@@ -1,5 +1,6 @@
 package app.magpie.browser.menu
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -39,6 +40,7 @@ import androidx.compose.ui.window.PopupProperties
 import app.magpie.browser.settings.Edge
 import app.magpie.browser.settings.MenuSide
 import app.magpie.browser.theme.CARD_SHAPE
+import app.magpie.browser.theme.HAIRLINE
 
 private val WIDTH = 260.dp
 private val GAP = 6.dp
@@ -105,6 +107,7 @@ fun Floating(side: MenuSide, edge: Edge, onDismiss: () -> Unit, onBack: () -> Un
             shape = CARD_SHAPE,
             color = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(HAIRLINE, MaterialTheme.colorScheme.outlineVariant),
             shadowElevation = 10.dp,
             modifier = Modifier.width(WIDTH).heightIn(max = maxHeight).focusRequester(focus).onBack(onBack).focusable(),
         ) {

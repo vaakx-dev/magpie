@@ -2,6 +2,7 @@ package app.magpie.browser.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,10 +36,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.magpie.browser.browser.Browser
-import app.magpie.browser.theme.CARD_SHAPE
+import app.magpie.browser.theme.CARD_MARGIN
 import app.magpie.browser.theme.CONTROL_SHAPE
+import app.magpie.browser.theme.HAIRLINE
 import app.magpie.browser.theme.Note
 import app.magpie.browser.theme.SearchBox
+import app.magpie.browser.theme.Section
+
+private val CATEGORY_GROUPS = listOf(
+    "Browser" to listOf(Category.General, Category.Appearance, Category.Search),
+    "Privacy & data" to listOf(Category.Privacy, Category.Passwords),
+    "More" to listOf(Category.Addons, Category.About),
+)
 
 private fun on(enabled: Boolean): String = if (enabled) "on" else "off"
 
@@ -56,20 +65,26 @@ private fun summary(category: Category, browser: Browser): String {
 }
 
 @Composable
-private fun CategoryCard(icon: ImageVector, title: String, detail: String, onOpen: () -> Unit) {
+private fun CategoryRow(icon: ImageVector, title: String, detail: String, onOpen: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clip(CARD_SHAPE).background(colors.surface).clickable(onClick = onOpen)
-            .padding(start = 12.dp, end = 10.dp, top = 13.dp, bottom = 13.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onOpen)
+            .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.size(38.dp).clip(CONTROL_SHAPE).background(colors.surfaceVariant), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurface)
+        Box(
+            Modifier.size(36.dp)
+                .clip(CONTROL_SHAPE)
+                .background(colors.surfaceVariant)
+                .border(HAIRLINE, colors.outlineVariant, CONTROL_SHAPE),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, Modifier.size(19.dp), tint = colors.onSurface)
         }
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, fontSize = 12.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, fontSize = 12.5.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = colors.onSurfaceVariant)
     }
@@ -78,14 +93,18 @@ private fun CategoryCard(icon: ImageVector, title: String, detail: String, onOpe
 @Composable
 private fun Index(browser: Browser, onOpen: (Category) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
-    SearchBox(query, "Search settings", { query = it }, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
-    Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    SearchBox(query, "Search settings", { query = it }, Modifier.padding(start = CARD_MARGIN, end = CARD_MARGIN, bottom = 4.dp))
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         val typed = query.trim()
         if (typed.isEmpty()) {
-            Category.entries.forEach { category -> CategoryCard(category.icon, category.label, summary(category, browser)) { onOpen(category) } }
+            CATEGORY_GROUPS.forEach { (heading, categories) ->
+                Section(heading)
+                Card(
+                    categories.map { category ->
+                        { CategoryRow(category.icon, category.label, summary(category, browser)) { onOpen(category) } }
+                    },
+                )
+            }
             return@Column
         }
         val matches = search(typed)
@@ -93,7 +112,11 @@ private fun Index(browser: Browser, onOpen: (Category) -> Unit) {
             Note("No settings match “$typed”")
             return@Column
         }
-        matches.forEach { match -> CategoryCard(match.category.icon, match.term, match.category.label) { onOpen(match.category) } }
+        Card(
+            matches.map { match ->
+                { CategoryRow(match.category.icon, match.term, match.category.label) { onOpen(match.category) } }
+            },
+        )
     }
 }
 

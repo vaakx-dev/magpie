@@ -42,7 +42,9 @@ import app.magpie.browser.settings.Settings
 import app.magpie.browser.settings.SwitchItem
 import app.magpie.browser.settings.ThemeMode
 import app.magpie.browser.sponsorblock.ENABLED
+import app.magpie.browser.theme.CARD_MARGIN
 import app.magpie.browser.theme.Choices
+import app.magpie.browser.theme.GUTTER
 import app.magpie.browser.theme.Section
 
 private val THEMES = listOf(ThemeMode.System, ThemeMode.Dark, ThemeMode.Light)
@@ -57,7 +59,7 @@ private fun Privacy.blocking(): Boolean = adBlock && stripTracking && trackingPr
 private fun Heading(text: String) {
     Text(
         text,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        modifier = Modifier.padding(start = CARD_MARGIN, end = CARD_MARGIN, top = 8.dp, bottom = 4.dp),
         style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.SemiBold,
     )
@@ -66,7 +68,7 @@ private fun Heading(text: String) {
 @Composable
 fun Welcome() {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        Modifier.fillMaxWidth().padding(horizontal = GUTTER),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

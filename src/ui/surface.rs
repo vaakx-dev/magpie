@@ -81,6 +81,8 @@ pub fn tint(color: u32, alpha: u8) -> Rgba {
 pub fn surface(colors: &Colors) -> Div {
     div()
         .bg(rgba(colors.surface))
+        .border_1()
+        .border_color(rgba(colors.line))
         .text_color(rgba(colors.text))
         .shadow_2xl()
 }
@@ -98,6 +100,8 @@ pub fn text_button(
         .flex()
         .items_center()
         .rounded(px(CONTROL_CORNER_PX))
+        .border_1()
+        .border_color(rgba(colors.line))
         .bg(rgba(colors.raised))
         .cursor_pointer()
         .hover(move |button| button.bg(rgba(hover)))

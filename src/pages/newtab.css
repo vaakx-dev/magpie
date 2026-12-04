@@ -1,10 +1,12 @@
 html, body { height: 100%; }
-.start { display: flex; flex-direction: column; align-items: center; min-height: 100%; padding: 18vh 24px 48px; }
-.start .mark { width: 56px; height: 56px; margin-bottom: 28px; }
+.start { display: flex; flex-direction: column; align-items: center; min-height: 100%; padding: 19vh 24px 48px; }
+.start .mark { width: 56px; height: 56px; margin-bottom: 24px; border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.14); }
 .query { width: min(560px, 100%); }
-.query .search { width: 100%; height: 46px; padding: 0 18px; border-radius: 23px; font-size: 15px; box-shadow: 0 1px 3px rgb(0 0 0 / 0.06); }
-.shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; width: min(640px, 100%); margin: 40px 0 0; padding: 0; list-style: none; }
-.shortcut { width: 96px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 6px 10px; border-radius: var(--radius); cursor: pointer; }
+.query .search { width: 100%; height: 48px; padding: 0 20px; border: 1px solid var(--border); border-radius: 24px; font-size: 15px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.08); }
+.shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; width: min(640px, 100%); margin: 36px 0 0; padding: 0; list-style: none; }
+.shortcut { width: 96px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 8px 10px; border-radius: var(--radius-card); cursor: pointer; transition: background-color var(--transition); }
 .shortcut:hover { background: var(--raised); }
-.shortcut .tile { width: 48px; height: 48px; border-radius: 12px; font-size: 18px; background: var(--surface); }
-.shortcut .label { max-width: 100%; font-size: 12px; }
+.shortcut .tile { width: 50px; height: 50px; border: 1px solid var(--border); border-radius: var(--radius-card); font-size: 18px; background: var(--surface); transition: border-color var(--transition); }
+.shortcut:hover .tile { border-color: var(--indicator); }
+.shortcut .label { max-width: 100%; color: var(--muted); font-size: 12.5px; font-weight: 500; transition: color var(--transition); }
+.shortcut:hover .label { color: var(--text); }

@@ -28,7 +28,7 @@ private val STOPS = setOf(SheetValue.Hidden, SheetValue.Expanded)
 
 @Composable
 private fun Handle() {
-    Box(Modifier.padding(vertical = 10.dp).size(32.dp, 4.dp).clip(HANDLE_SHAPE).background(MaterialTheme.colorScheme.outlineVariant))
+    Box(Modifier.padding(vertical = 10.dp).size(32.dp, 4.dp).clip(HANDLE_SHAPE).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

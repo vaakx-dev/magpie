@@ -5,6 +5,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldDecorator
@@ -72,10 +72,13 @@ import app.magpie.browser.clipboard.copy
 import app.magpie.browser.favicon.Favicon
 import app.magpie.browser.favorite.Favorite
 import app.magpie.browser.favorite.Grid
+import app.magpie.browser.theme.CARD_MARGIN
+import app.magpie.browser.theme.CARD_SHAPE
+import app.magpie.browser.theme.CONTROL_SHAPE
+import app.magpie.browser.theme.GUTTER
+import app.magpie.browser.theme.HAIRLINE
 import app.magpie.browser.theme.bare
 
-private val FIELD_SHAPE = RoundedCornerShape(8.dp)
-private val CARD_SHAPE = RoundedCornerShape(12.dp)
 private val FIELD_HEIGHT = 46.dp
 private val ROW_HEIGHT = 52.dp
 
@@ -111,7 +114,7 @@ private fun emphasised(label: String, query: String, strong: SpanStyle): Annotat
 
 @Composable
 private fun Action(icon: ImageVector, description: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, shape = FIELD_SHAPE, modifier = Modifier.size(40.dp)) {
+    IconButton(onClick = onClick, shape = CONTROL_SHAPE, modifier = Modifier.size(40.dp)) {
         Icon(icon, description, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurface)
     }
 }
@@ -120,7 +123,12 @@ private fun Action(icon: ImageVector, description: String, onClick: () -> Unit) 
 private fun Omnibox(state: TextFieldState, focus: FocusRequester, onBack: () -> Unit, onGo: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp).fillMaxWidth().height(FIELD_HEIGHT).clip(FIELD_SHAPE).background(colors.surface),
+        Modifier.padding(start = CARD_MARGIN, end = CARD_MARGIN, top = 10.dp)
+            .fillMaxWidth()
+            .height(FIELD_HEIGHT)
+            .clip(CONTROL_SHAPE)
+            .background(colors.surface)
+            .border(HAIRLINE, colors.outlineVariant, CONTROL_SHAPE),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Action(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
@@ -148,7 +156,11 @@ private fun Current(tab: Tab, onEdit: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     Row(
-        Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp).fillMaxWidth().clip(CARD_SHAPE).background(colors.surface)
+        Modifier.padding(start = CARD_MARGIN, end = CARD_MARGIN, top = 10.dp)
+            .fillMaxWidth()
+            .clip(CARD_SHAPE)
+            .background(colors.surface)
+            .border(HAIRLINE, colors.outlineVariant, CARD_SHAPE)
             .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -169,10 +181,11 @@ private fun Current(tab: Tab, onEdit: () -> Unit) {
 @Composable
 private fun Label(text: String) {
     Text(
-        text,
-        Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 4.dp),
+        text.uppercase(),
+        Modifier.padding(start = GUTTER, end = GUTTER, top = 14.dp, bottom = 6.dp),
         fontSize = 11.5.sp,
         fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.8.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
@@ -181,7 +194,7 @@ private fun Label(text: String) {
 private fun Line(suggestion: Suggestion, query: String, onOpen: () -> Unit, onFill: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().height(ROW_HEIGHT).clickable(onClick = onOpen).padding(start = 18.dp, end = 6.dp),
+        Modifier.fillMaxWidth().height(ROW_HEIGHT).clickable(onClick = onOpen).padding(start = GUTTER, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -196,7 +209,7 @@ private fun Line(suggestion: Suggestion, query: String, onOpen: () -> Unit, onFi
             )
             Text(suggestion.detail, fontSize = 12.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onClick = onFill, shape = FIELD_SHAPE, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onFill, shape = CONTROL_SHAPE, modifier = Modifier.size(36.dp)) {
             Icon(Icons.Outlined.NorthWest, "Edit", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
         }
     }
