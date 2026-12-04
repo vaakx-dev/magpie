@@ -1,6 +1,8 @@
 package app.magpie.browser.browser
 
 import app.magpie.browser.privacy.Privacy
+import app.magpie.browser.settings.MemoryPreferences
+import app.magpie.browser.settings.Settings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -26,5 +28,10 @@ class EngineTest {
         assertEquals(ContentBlocking.AntiTracking.NONE, antiTracking(privacy))
         assertEquals(ContentBlocking.EtpLevel.NONE, protectionLevel(privacy))
         assertFalse(allowBaselineExceptions(privacy))
+    }
+
+    @Test
+    fun focusingAnInputDoesNotZoomThePage() {
+        assertFalse(runtimeSettings(Settings(MemoryPreferences())).inputAutoZoomEnabled)
     }
 }
