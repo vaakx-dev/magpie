@@ -95,9 +95,10 @@ class Browser(private val context: Context) {
 
     fun load(input: String) {
         if (input.isBlank()) return
-        val address = clean(resolve(input, settings.search))
-        (tab ?: open()).load(address)
+        (tab ?: open()).load(address(input))
     }
+
+    fun openInNewTab(input: String) = open().load(address(input))
 
     fun open(space: Space = this.space): Tab = adopt(space).also { it.session.open(engine.runtime) }
 
@@ -230,6 +231,8 @@ class Browser(private val context: Context) {
             downloads.flush()
         }
     }
+
+    private fun address(input: String): String = clean(resolve(input, settings.search))
 
     private fun create(space: Space): Tab = Tab(nextTabId++, space, engine.session(space), this).also { tab ->
         extension?.let(tab::connect)

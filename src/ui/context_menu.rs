@@ -5,6 +5,7 @@ use gpui::{
 
 use super::{
     browser::{Browser, Popover},
+    command,
     icon::Icon,
     menu::{divider, heading, line},
     session::Partner,
@@ -40,6 +41,7 @@ pub struct Menu {
 enum Action {
     Move(TabId, Section),
     ToggleFavorite(TabId),
+    OpenFavorite(usize),
     EditFavorite(usize),
     RemoveFavorite(usize),
     Duplicate(TabId),
@@ -190,6 +192,11 @@ impl Browser {
         };
         vec![
             group(vec![
+                entry(
+                    Icon::SquarePlus,
+                    "Open in New Tab",
+                    Action::OpenFavorite(index),
+                ),
                 split_entry(Action::Split(Partner::Page(page))),
                 copy_entry(&link.url),
             ]),
@@ -254,6 +261,7 @@ impl Browser {
         match action {
             Action::Move(id, section) => self.move_tab(id, section, cx),
             Action::ToggleFavorite(id) => self.toggle_favorite_of(id, cx),
+            Action::OpenFavorite(index) => self.open_favorite(index, command::Target::NewTab, cx),
             Action::EditFavorite(index) => self.start_editing_favorite(index, window, cx),
             Action::RemoveFavorite(index) => self.remove_favorite(index, cx),
             Action::Duplicate(id) => self.duplicate(id, cx),

@@ -70,6 +70,7 @@ import app.magpie.browser.browser.Tab
 import app.magpie.browser.clipboard.Content
 import app.magpie.browser.clipboard.copy
 import app.magpie.browser.favicon.Favicon
+import app.magpie.browser.favorite.Favorite
 import app.magpie.browser.favorite.Grid
 import app.magpie.browser.theme.bare
 
@@ -212,13 +213,17 @@ fun Typing(browser: Browser, onDismiss: () -> Unit) {
         browser.load(target)
         onDismiss()
     }
+    val openInNewTab = { favorite: Favorite ->
+        browser.openInNewTab(favorite.url)
+        onDismiss()
+    }
     LaunchedEffect(Unit) { focus.requestFocus() }
     BackHandler(onBack = onDismiss)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding()) {
         Omnibox(state, focus, onBack = onDismiss, onGo = { open(query) })
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
             page?.let { tab -> item { Current(tab, onEdit = { state.setTextAndPlaceCursorAtEnd(tab.url) }) } }
-            if (favorites.isNotEmpty()) item { Grid(browser.favorites) { open(it.url) } }
+            if (favorites.isNotEmpty()) item { Grid(browser.favorites, onOpen = { open(it.url) }, onOpenInNewTab = openInNewTab) }
             val matches = suggestions(query, favorites, browser.history.visits)
             if (matches.isNotEmpty()) item { Label(if (query.isBlank()) "Recent" else "Suggestions") }
             items(matches, key = { "${it.source}:${it.target}" }) { suggestion ->

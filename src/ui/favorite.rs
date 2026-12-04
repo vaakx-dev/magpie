@@ -5,6 +5,7 @@ use gpui::{
 
 use super::{
     browser::Browser,
+    command,
     context_menu::Target,
     favicon::site_icon,
     field::{Changed, Field},
@@ -219,7 +220,15 @@ impl Browser {
             .on_hover(cx.listener(move |browser, hovered: &bool, _, cx| {
                 browser.hover_favorite(index, *hovered, cx)
             }))
-            .on_click(cx.listener(move |browser, _, _, cx| browser.open_favorite(index, cx)))
+            .on_click(cx.listener(move |browser, _, _, cx| {
+                browser.open_favorite(index, command::Target::Current, cx)
+            }))
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(move |browser, _, _, cx| {
+                    browser.open_favorite(index, command::Target::NewTab, cx)
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Right,
                 self.context_menu_opener(Target::Favorite(index), cx),
