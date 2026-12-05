@@ -54,7 +54,8 @@ pub struct Changed;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mask {
     Plain,
-    Secret,
+    Hidden,
+    Revealed,
 }
 
 pub struct Field {
@@ -66,7 +67,7 @@ pub struct Field {
     layout: Option<ShapedLine>,
     bounds: Option<Bounds<Pixels>>,
     dragging: bool,
-    _ime: Option<ime::Lock>,
+    ime: Option<ime::Lock>,
 }
 
 struct Line {
@@ -119,12 +120,8 @@ impl Field {
         Self::masked(placeholder, content, Mask::Plain, cx)
     }
 
-    pub fn secret(placeholder: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let field = Self::masked(placeholder, "", Mask::Secret, cx);
-        Self {
-            _ime: ime::Lock::new(&field.focus, window, cx),
-            ..field
-        }
+    pub fn secret(placeholder: &str, content: &str, cx: &mut Context<Self>) -> Self {
+        Self::masked(placeholder, content, Mask::Hidden, cx)
     }
 
     fn masked(placeholder: &str, content: &str, mask: Mask, cx: &mut Context<Self>) -> Self {
@@ -137,7 +134,7 @@ impl Field {
             layout: None,
             bounds: None,
             dragging: false,
-            _ime: None,
+            ime: None,
         }
     }
 
@@ -148,6 +145,29 @@ impl Field {
 
     pub fn text(&self) -> &str {
         self.buffer.text()
+    }
+
+    pub fn revealed(&self) -> bool {
+        self.mask == Mask::Revealed
+    }
+
+    pub fn toggle_reveal(&mut self, cx: &mut Context<Self>) {
+        self.mask = match self.mask {
+            Mask::Plain => Mask::Plain,
+            Mask::Hidden => Mask::Revealed,
+            Mask::Revealed => Mask::Hidden,
+        };
+        cx.notify();
+    }
+
+    fn secret_kept(&self) -> bool {
+        self.mask != Mask::Plain
+    }
+
+    fn lock_input_method(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.secret_kept() && self.ime.is_none() {
+            self.ime = ime::Lock::new(&self.focus, window, cx);
+        }
     }
 
     pub fn set(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -166,23 +186,23 @@ impl Field {
     fn shown(&self) -> SharedString {
         let content = self.buffer.text();
         match self.mask {
-            Mask::Plain => content.to_owned().into(),
-            Mask::Secret => BULLET.to_string().repeat(content.chars().count()).into(),
+            Mask::Plain | Mask::Revealed => content.to_owned().into(),
+            Mask::Hidden => BULLET.to_string().repeat(content.chars().count()).into(),
         }
     }
 
     fn shown_offset(&self, offset: usize) -> usize {
         match self.mask {
-            Mask::Plain => offset,
-            Mask::Secret => self.buffer.text()[..offset].chars().count() * BULLET.len_utf8(),
+            Mask::Plain | Mask::Revealed => offset,
+            Mask::Hidden => self.buffer.text()[..offset].chars().count() * BULLET.len_utf8(),
         }
     }
 
     fn content_offset(&self, shown: usize) -> usize {
         let content = self.buffer.text();
         match self.mask {
-            Mask::Plain => shown,
-            Mask::Secret => content
+            Mask::Plain | Mask::Revealed => shown,
+            Mask::Hidden => content
                 .char_indices()
                 .nth(shown / BULLET.len_utf8())
                 .map_or(content.len(), |(index, _)| index),
@@ -297,7 +317,7 @@ impl Field {
 
     fn copy_selection(&self, cx: &mut Context<Self>) -> bool {
         let selected = self.buffer.selected();
-        if selected.is_empty() || self.mask == Mask::Secret {
+        if selected.is_empty() || self.secret_kept() {
             return false;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(selected.to_owned()));
@@ -385,7 +405,7 @@ impl EntityInputHandler for Field {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<String> {
-        if self.mask == Mask::Secret {
+        if self.secret_kept() {
             return None;
         }
         let range = self.range_from_utf16(&range_utf16);
@@ -436,7 +456,7 @@ impl EntityInputHandler for Field {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.mask == Mask::Secret {
+        if self.secret_kept() {
             return;
         }
         let range = self.target_range(range_utf16);
@@ -617,7 +637,8 @@ impl Focusable for Field {
 }
 
 impl Render for Field {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.lock_input_method(window, cx);
         div()
             .flex()
             .w_full()

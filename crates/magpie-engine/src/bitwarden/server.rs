@@ -11,6 +11,14 @@ pub enum Server {
     SelfHosted(Url),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Region {
+    UnitedStates,
+    Europe,
+    SelfHosted,
+}
+
 const UNITED_STATES_HOSTS: [&str; 2] = ["vault.bitwarden.com", "bitwarden.com"];
 const EUROPE_HOSTS: [&str; 2] = ["vault.bitwarden.eu", "bitwarden.eu"];
 const WEB_SCHEMES: [&str; 2] = ["https", "http"];
@@ -45,6 +53,14 @@ impl Server {
             return Ok(Self::Europe);
         }
         Ok(Self::SelfHosted(base(url)))
+    }
+
+    pub fn in_region(region: Region, address: &str) -> Result<Self, Error> {
+        match region {
+            Region::UnitedStates => Ok(Self::UnitedStates),
+            Region::Europe => Ok(Self::Europe),
+            Region::SelfHosted => Self::parse(address),
+        }
     }
 
     pub fn address(&self) -> String {

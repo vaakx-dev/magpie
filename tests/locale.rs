@@ -50,6 +50,9 @@ fn filled_translations_keep_the_value_in_every_language() {
             Text::WantsLocation,
             Text::WantsClipboard,
             Text::WantsPopups,
+            Text::ForSite,
+            Text::Filled,
+            Text::FilledCodeCopied,
         ];
         for text in filled_texts {
             let filled = locale.fill(text, "magpie");

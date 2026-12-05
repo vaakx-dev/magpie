@@ -604,9 +604,9 @@ function confirmSignOut() {
 
 function signIn(event) {
   event.preventDefault()
-  const host = document.querySelector("input[name=vault-host]:checked").value
+  const region = document.querySelector("input[name=vault-region]:checked").value
   const password = byId("vault-password")
-  vault({ kind: "sign_in", host, address: byId("vault-address").value, email: byId("vault-email").value, password: password.value })
+  vault({ kind: "sign_in", region, address: byId("vault-address").value, email: byId("vault-email").value, password: password.value })
   password.value = ""
 }
 
@@ -624,9 +624,9 @@ function unlockVault(event) {
   password.value = ""
 }
 
-function chooseHost() {
-  const host = document.querySelector("input[name=vault-host]:checked").value
-  byId("vault-address").hidden = host !== "custom"
+function chooseRegion() {
+  const region = document.querySelector("input[name=vault-region]:checked").value
+  byId("vault-address").hidden = region !== "self_hosted"
 }
 
 function keyCombo(keys) {
@@ -823,7 +823,7 @@ function listen() {
   byId("update-check").addEventListener("click", () => post({ type: "check_for_updates" }))
   byId("update-install").addEventListener("click", () => post({ type: "install_update" }))
   byId("vault-sign-in").addEventListener("submit", signIn)
-  byId("vault-sign-in").addEventListener("change", chooseHost)
+  byId("vault-sign-in").addEventListener("change", chooseRegion)
   byId("vault-challenge").addEventListener("submit", answerChallenge)
   byId("vault-methods").addEventListener("change", () => renderMethods(state.passwords.challenge))
   byId("vault-email-code").addEventListener("click", () => vault({ kind: "send_email_code" }))

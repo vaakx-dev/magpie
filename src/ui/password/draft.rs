@@ -2,22 +2,23 @@ use gpui::{App, Context, Entity, EventEmitter, Focusable, Window, div, prelude::
 use url::Url;
 
 use super::{
-    keyring::{Entry, Keyring},
+    generator::generate,
+    keyring::{Entry, Form, Keyring, Revision},
     look::{Emphasis, Look},
+    outcome::Event,
     submit::{CONTEXT, Submit},
 };
 use crate::{
     locale::Text,
     ui::{field::Field, icon::Icon},
 };
-use magpie_engine::bitwarden::password;
-
-pub struct Done;
+use magpie_engine::blocker::site;
 
 pub struct Draft {
     keyring: Entity<Keyring>,
     look: Look,
     website: Entity<Field>,
+    name: Entity<Field>,
     username: Entity<Field>,
     password: Entity<Field>,
 }
@@ -35,26 +36,28 @@ fn website(address: &str) -> Option<Url> {
         .filter(|url| url.host_str().is_some())
 }
 
-impl EventEmitter<Done> for Draft {}
+impl EventEmitter<Event> for Draft {}
 
 impl Draft {
     pub fn new(
         keyring: Entity<Keyring>,
         look: Look,
         page: Option<&Url>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let origin = page
             .map(|page| page.origin().ascii_serialization())
             .unwrap_or_default();
+        let title = page.and_then(site).unwrap_or_default();
         let website = cx.new(|cx| Field::new(look.text(Text::Website), &origin, cx));
+        let name = cx.new(|cx| Field::new(look.text(Text::Name), &title, cx));
         let username = cx.new(|cx| Field::new(look.text(Text::Username), "", cx));
-        let password = cx.new(|cx| Field::secret(look.text(Text::Password), window, cx));
+        let password = cx.new(|cx| Field::secret(look.text(Text::Password), "", cx));
         Self {
             keyring,
             look,
             website,
+            name,
             username,
             password,
         }
@@ -68,10 +71,18 @@ impl Draft {
         first.focus_handle(cx).focus(window);
     }
 
+    pub fn use_password(&mut self, password: &str, cx: &mut Context<Self>) {
+        self.password.update(cx, |field, cx| {
+            field.set(password, cx);
+            if !field.revealed() {
+                field.toggle_reveal(cx);
+            }
+        });
+    }
+
     fn generate(&mut self, cx: &mut Context<Self>) {
-        if let Ok(generated) = password::generate() {
-            self.password
-                .update(cx, |field, cx| field.set(&generated, cx));
+        if let Some(generated) = generate(cx) {
+            self.use_password(&generated, cx);
         }
     }
 
@@ -82,12 +93,16 @@ impl Draft {
         if self.password.read(cx).text().is_empty() {
             return;
         }
-        let username = self.username.read(cx).text().trim().to_owned();
-        let password = self.password.update(cx, Field::take);
-        let entry = Entry::for_page(&page, username, password);
+        let form = Form {
+            name: &self.name,
+            username: &self.username,
+            password: &self.password,
+        };
+        let revision = Revision::taken(form, cx);
+        let entry = Entry::for_page(&page, revision);
         self.keyring
             .update(cx, |keyring, cx| keyring.create_login(entry, cx));
-        cx.emit(Done);
+        cx.emit(Event::Done);
     }
 
     fn submit(&mut self, _: &Submit, _: &mut Window, cx: &mut Context<Self>) {
@@ -98,21 +113,29 @@ impl Draft {
 impl Render for Draft {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let look = self.look;
+        let muted = rgba(look.colors.muted);
         let password = div()
             .flex()
             .gap_1p5()
-            .child(look.input(&self.password, cx).flex_1())
+            .child(look.secret_input(&self.password, cx).flex_1())
             .child(
-                look.icon_button("generate", Icon::Sparkle.tinted(rgba(look.colors.muted)))
+                look.icon_button("generate", Icon::Sparkle.tinted(muted))
                     .on_click(cx.listener(|draft, _, _, cx| draft.generate(cx))),
             );
         let actions = div()
             .flex()
-            .justify_end()
+            .items_center()
             .gap_2()
             .child(
+                look.link("generator-options", look.text(Text::Generator))
+                    .child(Icon::Settings.tinted(muted))
+                    .flex_row_reverse()
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Generate))),
+            )
+            .child(div().flex_1())
+            .child(
                 look.button("draft-cancel", look.text(Text::Cancel), Emphasis::Secondary)
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Done))),
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Done))),
             )
             .child(
                 look.button("draft-save", look.text(Text::Save), Emphasis::Primary)
@@ -126,13 +149,8 @@ impl Render for Draft {
             .flex()
             .flex_col()
             .gap_2()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgba(look.colors.muted))
-                    .child(look.text(Text::AddLogin)),
-            )
             .child(look.input(&self.website, cx))
+            .child(look.input(&self.name, cx))
             .child(look.input(&self.username, cx))
             .child(password)
             .child(actions)

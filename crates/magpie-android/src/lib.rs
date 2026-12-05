@@ -390,7 +390,9 @@ pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_bitwardenGenerate
     _class: JClass<'local>,
 ) -> jstring {
     guard::call(null_mut(), || {
-        password::generate().map_or(null_mut(), |password| java::string(&mut env, &password))
+        password::Recipe::default()
+            .generate()
+            .map_or(null_mut(), |password| java::string(&mut env, &password))
     })
 }
 

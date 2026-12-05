@@ -2,7 +2,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use super::{
     cipher_string::CipherString,
@@ -48,6 +48,12 @@ pub struct NewLogin<'a> {
     pub username: &'a str,
     pub password: &'a str,
     pub uri: &'a str,
+}
+
+pub struct Edit<'a> {
+    pub name: &'a str,
+    pub username: &'a str,
+    pub password: &'a str,
 }
 
 #[derive(Serialize)]
@@ -153,26 +159,35 @@ impl Sealed {
             .transpose()
     }
 
-    pub fn with_password(
-        &self,
+    fn with_password(
+        &mut self,
         password: &str,
-        user_key: &SymmetricKey,
+        key: &SymmetricKey,
         now: &str,
-    ) -> Result<Value, Error> {
-        let item_key = self.item_key(user_key)?;
-        let key = item_key.as_ref().unwrap_or(user_key);
-        let mut changed = self.clone();
+    ) -> Result<(), Error> {
         let history = remembered(
             self.login.password.as_ref(),
             self.unread.get("passwordHistory"),
             now,
         );
-        changed.login.password = Some(CipherString::encrypt(password.as_bytes(), key)?);
-        changed
-            .login
+        self.login.password = Some(CipherString::encrypt(password.as_bytes(), key)?);
+        self.login
             .unread
             .insert("passwordRevisionDate".to_owned(), json!(now));
-        changed.unread.insert("passwordHistory".to_owned(), history);
+        self.unread.insert("passwordHistory".to_owned(), history);
+        Ok(())
+    }
+
+    pub fn edited(&self, edit: &Edit, user_key: &SymmetricKey, now: &str) -> Result<Value, Error> {
+        let item_key = self.item_key(user_key)?;
+        let key = item_key.as_ref().unwrap_or(user_key);
+        let mut changed = self.clone();
+        changed.name = CipherString::encrypt(edit.name.trim().as_bytes(), key)?;
+        changed.login.username = sealed_text(edit.username.trim(), key)?;
+        let current = Zeroizing::new(text(&self.login.password, key)?);
+        if current.as_deref() != Some(edit.password) {
+            changed.with_password(edit.password, key, now)?;
+        }
         let mut edit = serde_json::to_value(&changed)?;
         edit["type"] = json!(LOGIN_TYPE);
         edit["lastKnownRevisionDate"] =

@@ -1,14 +1,16 @@
-use gpui::{App, Context, Div, Entity, Focusable, Subscription, Window, div, prelude::*, rgba};
+use gpui::{
+    App, Context, Div, Entity, Focusable, FontWeight, Subscription, Window, div, prelude::*, rgba,
+};
 use zeroize::Zeroizing;
 
 use super::{
     keyring::{Keyring, Pending, Phase},
-    look::{Emphasis, Look},
+    look::{Emphasis, Look, Selection},
     settings::method_name,
     submit::{CONTEXT, Submit},
 };
 use crate::{locale::Text, ui::field::Field};
-use magpie_engine::bitwarden::{Error, Method, Proof, Server};
+use magpie_engine::bitwarden::{Method, Proof, Region, Server};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Screen {
@@ -25,6 +27,7 @@ pub struct Gate {
     password: Entity<Field>,
     server: Entity<Field>,
     code: Entity<Field>,
+    region: Region,
     method: Option<Method>,
     screen: Option<Screen>,
     _keyring: Subscription,
@@ -40,10 +43,22 @@ fn screen(phase: &Phase) -> Option<Screen> {
     }
 }
 
-fn server(address: &str) -> Result<Server, Error> {
-    match address.trim() {
-        "" => Ok(Server::UnitedStates),
-        address => Server::parse(address),
+const REGIONS: [Region; 3] = [Region::UnitedStates, Region::Europe, Region::SelfHosted];
+const VAULT_ADDRESS_PLACEHOLDER: &str = "https://vault.example.com";
+
+fn region_name(region: Region, look: Look) -> &'static str {
+    match region {
+        Region::UnitedStates => "bitwarden.com",
+        Region::Europe => "bitwarden.eu",
+        Region::SelfHosted => look.text(Text::SelfHosted),
+    }
+}
+
+fn hint(method: Method) -> Text {
+    match method {
+        Method::Authenticator => Text::AuthenticatorHint,
+        Method::Email | Method::NewDevice => Text::EmailCodeHint,
+        Method::YubiKey => Text::YubiKeyHint,
     }
 }
 
@@ -55,8 +70,8 @@ impl Gate {
         cx: &mut Context<Self>,
     ) -> Self {
         let email = cx.new(|cx| Field::new(look.text(Text::Email), "", cx));
-        let password = cx.new(|cx| Field::secret(look.text(Text::MasterPassword), window, cx));
-        let server = cx.new(|cx| Field::new(look.text(Text::ServerOptional), "", cx));
+        let password = cx.new(|cx| Field::secret(look.text(Text::MasterPassword), "", cx));
+        let server = cx.new(|cx| Field::new(VAULT_ADDRESS_PLACEHOLDER, "", cx));
         let code = cx.new(|cx| Field::new(look.text(Text::VerificationCode), "", cx));
         let observer = cx.observe_in(&keyring, window, |gate, _, window, cx| {
             gate.follow(window, cx)
@@ -69,6 +84,7 @@ impl Gate {
             password,
             server,
             code,
+            region: Region::UnitedStates,
             method: None,
             screen,
             _keyring: observer,
@@ -123,7 +139,7 @@ impl Gate {
         let Some(password) = self.password(cx) else {
             return;
         };
-        let server = server(self.server.read(cx).text());
+        let server = Server::in_region(self.region, self.server.read(cx).text());
         self.keyring.update(cx, |keyring, cx| {
             keyring.sign_in_to(server, &email, password, cx)
         });
@@ -184,6 +200,28 @@ impl Gate {
         cx.notify();
     }
 
+    fn pick_region(&mut self, region: Region, window: &mut Window, cx: &mut Context<Self>) {
+        self.region = region;
+        if region == Region::SelfHosted {
+            self.server.focus_handle(cx).focus(window);
+        }
+        cx.notify();
+    }
+
+    fn regions(&self, cx: &Context<Self>) -> Div {
+        let look = self.look;
+        let segments = REGIONS.into_iter().map(|region| {
+            let chosen = Selection::from(self.region == region);
+            look.segment(
+                ("region", region as usize),
+                region_name(region, look),
+                chosen,
+            )
+            .on_click(cx.listener(move |gate, _, window, cx| gate.pick_region(region, window, cx)))
+        });
+        look.segments().children(segments)
+    }
+
     fn proceed_button(&self, label: Text, cx: &Context<Self>) -> impl IntoElement {
         let look = self.look;
         look.button("proceed", look.text(label), Emphasis::Primary)
@@ -196,9 +234,12 @@ impl Gate {
             .flex()
             .flex_col()
             .gap_2()
+            .child(self.regions(cx))
+            .when(self.region == Region::SelfHosted, |account| {
+                account.child(look.input(&self.server, cx))
+            })
             .child(look.input(&self.email, cx))
-            .child(look.input(&self.password, cx))
-            .child(look.input(&self.server, cx))
+            .child(look.secret_input(&self.password, cx))
             .child(self.proceed_button(Text::SignIn, cx))
     }
 
@@ -206,25 +247,21 @@ impl Gate {
         div()
             .flex()
             .gap_2()
-            .child(self.look.input(&self.password, cx).flex_1())
+            .child(self.look.secret_input(&self.password, cx).flex_1())
             .child(self.proceed_button(label, cx))
     }
 
     fn methods(&self, methods: &[Method], chosen: Option<Method>, cx: &Context<Self>) -> Div {
         let look = self.look;
         let choices = methods.iter().copied().enumerate().map(|(index, method)| {
-            let emphasis = match Some(method) == chosen {
-                true => Emphasis::Primary,
-                false => Emphasis::Secondary,
-            };
-            look.button(
+            look.segment(
                 ("method", index),
                 method_name(method, look.locale),
-                emphasis,
+                Selection::from(Some(method) == chosen),
             )
             .on_click(cx.listener(move |gate, _, _, cx| gate.choose(method, cx)))
         });
-        div().flex().flex_wrap().gap_1p5().children(choices)
+        look.segments().children(choices)
     }
 
     fn two_step(&self, pending: &Pending, cx: &Context<Self>) -> Div {
@@ -245,32 +282,31 @@ impl Gate {
             .on_click(
                 cx.listener(|gate, _, _, cx| gate.keyring.update(cx, Keyring::cancel_sign_in)),
             );
+        let hint = chosen.map(|method| look.label(hint(method)));
         div()
             .flex()
             .flex_col()
             .gap_2()
             .child(
                 div()
-                    .text_xs()
-                    .text_color(rgba(look.colors.muted))
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(look.text(Text::TwoStepLogin)),
             )
             .when(methods.len() > 1, |step| {
                 step.child(self.methods(methods, chosen, cx))
             })
+            .children(hint)
+            .child(look.input(&self.code, cx))
             .child(
                 div()
                     .flex()
-                    .gap_2()
-                    .child(look.input(&self.code, cx).flex_1())
-                    .child(self.proceed_button(Text::Continue, cx)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
+                    .items_center()
+                    .gap_3()
                     .children(send_code)
-                    .child(div().ml_auto().child(cancel)),
+                    .child(div().flex_1())
+                    .child(cancel)
+                    .child(self.proceed_button(Text::Continue, cx)),
             )
     }
 }

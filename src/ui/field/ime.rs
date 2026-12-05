@@ -26,6 +26,9 @@ impl Lock {
         cx: &mut Context<T>,
     ) -> Option<Self> {
         let hwnd = window_handle(window).ok()?;
+        if focus.is_focused(window) {
+            associate(hwnd, DETACH);
+        }
         let subscriptions = [
             cx.on_focus(focus, window, move |_, _, _| associate(hwnd, DETACH)),
             cx.on_blur(focus, window, move |_, _, _| associate(hwnd, IACE_DEFAULT)),

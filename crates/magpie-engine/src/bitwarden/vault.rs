@@ -13,7 +13,7 @@ use super::{
     date,
     device::DeviceId,
     error::Error,
-    item::{CipherId, Login, NewLogin, Sealed},
+    item::{CipherId, Edit, Login, NewLogin, Sealed},
     kdf::Kdf,
     key::{MasterKey, SymmetricKey},
     server::Server,
@@ -91,6 +91,11 @@ enum State {
     SignedOut,
     Locked(Snapshot),
     Unlocked(Session),
+}
+
+pub struct Listing<'a> {
+    pub site: Vec<&'a Login>,
+    pub others: Vec<&'a Login>,
 }
 
 pub struct Vault {
@@ -251,12 +256,12 @@ impl Session {
         self.snapshot.save(folder)
     }
 
-    fn change_password(
+    fn update(
         &mut self,
         client: &Client,
         folder: &Path,
         id: &CipherId,
-        password: &str,
+        edit: &Edit,
     ) -> Result<(), Error> {
         let index = self
             .snapshot
@@ -265,7 +270,7 @@ impl Session {
             .position(|sealed| &sealed.id == id)
             .ok_or(Error::Malformed("unknown login"))?;
         let now = date::timestamp(SystemTime::now());
-        let edit = self.snapshot.logins[index].with_password(password, &self.key, &now)?;
+        let edit = self.snapshot.logins[index].edited(edit, &self.key, &now)?;
         let token = self.access_token(client, folder)?;
         let sealed = client.update(&self.snapshot.server, &token, id, &edit)?;
         self.logins[index] = sealed.open(&self.key)?;
@@ -450,10 +455,10 @@ impl Vault {
             .create(&self.client, &self.folder, login)
     }
 
-    pub fn change_password(&mut self, id: &CipherId, password: &str) -> Result<(), Error> {
+    pub fn update_login(&mut self, id: &CipherId, edit: &Edit) -> Result<(), Error> {
         self.state
             .session_mut()?
-            .change_password(&self.client, &self.folder, id, password)
+            .update(&self.client, &self.folder, id, edit)
     }
 
     pub fn lock(&mut self) {
@@ -485,6 +490,14 @@ impl Vault {
             .iter()
             .filter(|login| login.contains(&query))
             .collect()
+    }
+
+    pub fn listing(&self, query: &str, page: Option<&Page>) -> Listing<'_> {
+        let (site, others) = self
+            .search(query)
+            .into_iter()
+            .partition(|login| page.is_some_and(|page| login.matches(page)));
+        Listing { site, others }
     }
 
     pub fn matches_for_url(&self, address: &str) -> Vec<&Login> {
