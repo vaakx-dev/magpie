@@ -3,7 +3,7 @@ use std::{fmt, path::PathBuf};
 use serde::{Deserialize, Deserializer};
 use zeroize::Zeroizing;
 
-use magpie_engine::bitwarden::CipherId;
+use magpie_engine::bitwarden::{CipherId, Region};
 
 use crate::{
     import::Scope,
@@ -26,14 +26,6 @@ pub struct Secret(pub Zeroizing<String>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Host {
-    UnitedStates,
-    Europe,
-    Custom,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum Part {
     Username,
     Password,
@@ -44,7 +36,7 @@ pub enum Part {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PasswordAction {
     SignIn {
-        host: Host,
+        region: Region,
         address: String,
         email: String,
         password: Secret,

@@ -8,9 +8,10 @@ use std::{
 use std::time::{Duration, UNIX_EPOCH};
 
 use magpie_engine::bitwarden::{
-    CipherId, CipherString, Credentials, Error, Kdf, LoginUri, MatchRule, Method, NewLogin, Page,
-    Proof, Sealed, SealedLogin, SealedUri, Server, SignIn, Snapshot, Status, SymmetricKey, Totp,
-    Vault, date, password,
+    CipherId, CipherString, Credentials, Edit, Error, Kdf, LoginUri, MatchRule, Method, NewLogin,
+    Page, Proof, Region, Sealed, SealedLogin, SealedUri, Server, SignIn, Snapshot, Status,
+    SymmetricKey, Totp, Vault, date,
+    password::{Class, Mode, Recipe},
 };
 use serde_json::json;
 use zeroize::Zeroizing;
@@ -175,22 +176,91 @@ fn cipher_string_decrypts_aes_cbc_hmac_from_another_implementation() {
     assert_ne!(round_trip, seal("päss wörd", &user_key()));
 }
 
+fn in_class(character: char, class: Class) -> bool {
+    class.alphabet().contains(character)
+}
+
 #[test]
-fn generated_passwords_are_long_mix_every_class_and_differ() {
-    let alphabet = password::CLASSES.concat();
-    let generated: Vec<_> = (0..20).map(|_| password::generate().unwrap()).collect();
+fn default_passwords_are_twenty_characters_mixing_every_class_and_differ() {
+    let recipe = Recipe::default();
+    let generated: Vec<_> = (0..20).map(|_| recipe.generate().unwrap()).collect();
     for candidate in &generated {
-        assert_eq!(candidate.chars().count(), password::LENGTH);
-        assert!(
-            candidate
-                .chars()
-                .all(|character| alphabet.contains(character))
-        );
-        for class in password::CLASSES {
-            assert!(candidate.chars().any(|character| class.contains(character)));
+        assert_eq!(candidate.chars().count(), 20);
+        for class in Class::ALL {
+            assert!(
+                candidate
+                    .chars()
+                    .any(|character| in_class(character, class))
+            );
         }
     }
     assert_ne!(generated[0], generated[1]);
+}
+
+#[test]
+fn passwords_use_exactly_the_chosen_length_and_classes() {
+    let mut recipe = Recipe::default();
+    recipe.toggle(Class::Symbols);
+    recipe.toggle(Class::Uppercase);
+    recipe.set_length(9);
+    for candidate in (0..20).map(|_| recipe.generate().unwrap()) {
+        assert_eq!(candidate.chars().count(), 9);
+        assert!(
+            candidate
+                .chars()
+                .any(|character| in_class(character, Class::Numbers))
+        );
+        assert!(
+            candidate
+                .chars()
+                .any(|character| in_class(character, Class::Lowercase))
+        );
+        assert!(candidate.chars().all(|character| {
+            in_class(character, Class::Numbers) || in_class(character, Class::Lowercase)
+        }));
+    }
+}
+
+#[test]
+fn password_recipes_keep_one_class_and_a_sane_length() {
+    let mut recipe = Recipe::default();
+    for class in Class::ALL {
+        recipe.toggle(class);
+    }
+    assert_eq!(
+        Class::ALL.map(|class| recipe.includes(class)),
+        [false, false, false, true]
+    );
+    recipe.set_length(2);
+    assert_eq!(recipe.length(), 8);
+    recipe.set_length(500);
+    assert_eq!(recipe.length(), 64);
+}
+
+#[test]
+fn passphrases_join_capitalized_words_and_end_in_a_digit_when_numbers_are_on() {
+    let mut recipe = Recipe::default();
+    recipe.mode = Mode::Passphrase;
+    recipe.set_words(5);
+    let numbered = recipe.generate().unwrap();
+    let words: Vec<&str> = numbered.split('-').collect();
+    assert_eq!(words.len(), 5);
+    assert!(
+        words
+            .iter()
+            .all(|word| word.starts_with(|first: char| first.is_ascii_uppercase()))
+    );
+    assert!(numbered.ends_with(|last: char| last.is_ascii_digit()));
+
+    recipe.toggle(Class::Numbers);
+    recipe.set_words(1);
+    let plain = recipe.generate().unwrap();
+    assert_eq!(plain.split('-').count(), 3);
+    assert!(
+        plain
+            .chars()
+            .all(|character| character == '-' || character.is_ascii_alphabetic())
+    );
 }
 
 #[test]
@@ -259,6 +329,28 @@ fn server_addresses_normalize_to_identity_and_api_endpoints() {
         Err(Error::Address(_))
     ));
     assert!(matches!(Server::parse(""), Err(Error::Address(_))));
+}
+
+#[test]
+fn regions_pick_bitwarden_clouds_and_only_self_hosted_reads_the_address() {
+    assert_eq!(
+        Server::in_region(Region::UnitedStates, "").unwrap(),
+        Server::UnitedStates
+    );
+    assert_eq!(
+        Server::in_region(Region::Europe, "vw.example.org").unwrap(),
+        Server::Europe
+    );
+    assert_eq!(
+        Server::in_region(Region::SelfHosted, "vw.example.org/")
+            .unwrap()
+            .address(),
+        "https://vw.example.org"
+    );
+    assert!(matches!(
+        Server::in_region(Region::SelfHosted, " "),
+        Err(Error::Address(_))
+    ));
 }
 
 #[test]
@@ -449,6 +541,34 @@ fn vault_matches_logins_by_url_and_searches_them() {
     assert!(vault.matches_for_url("not a url").is_empty());
     assert_eq!(names(vault.search(" BANK ")), ["Bank"]);
     assert_eq!(names(vault.search("mail-user")), ["Mail"]);
+}
+
+#[test]
+fn listing_puts_every_login_for_the_page_first_and_keeps_the_rest() {
+    let logins: Vec<Sealed> = (0..60)
+        .map(|index| {
+            let id = format!("site{index}");
+            sealed_login(&id, &format!("Site {index}"), &[("other.test", None)])
+        })
+        .chain([
+            sealed_login("shop", "Shop", &[("shop.example.com", None)]),
+            sealed_login("admin", "Shop admin", &[("example.com", None)]),
+        ])
+        .collect();
+    let (_folder, vault) = unlocked_vault(logins);
+    let page = Page::parse("https://example.com/sign-in").unwrap();
+
+    let everything = vault.listing("", Some(&page));
+    assert_eq!(names(everything.site), ["Shop", "Shop admin"]);
+    assert_eq!(everything.others.len(), 60);
+
+    let searched = vault.listing("site 59", Some(&page));
+    assert!(searched.site.is_empty());
+    assert_eq!(names(searched.others), ["Site 59"]);
+
+    let away = vault.listing("shop", None);
+    assert!(away.site.is_empty());
+    assert_eq!(names(away.others), ["Shop", "Shop admin"]);
 }
 
 #[test]
@@ -804,7 +924,7 @@ fn exported_key_unlocks_a_locked_vault_and_a_wrong_key_is_refused() {
 }
 
 #[test]
-fn change_password_puts_the_whole_item_back_and_remembers_the_old_password() {
+fn update_login_puts_the_whole_item_back_and_remembers_the_old_password() {
     let (address, requests) = serve();
     let mut login = sealed_login("mail", "Mail", &[("example.com", None)]);
     login
@@ -817,10 +937,20 @@ fn change_password_puts_the_whole_item_back_and_remembers_the_old_password() {
     let (folder, mut vault) = vault_on(&address, vec![login]);
 
     vault
-        .change_password(&CipherId("mail".to_owned()), "fresh-secret")
+        .update_login(
+            &CipherId("mail".to_owned()),
+            &Edit {
+                name: "Work mail",
+                username: " boss@example.com ",
+                password: "fresh-secret",
+            },
+        )
         .unwrap();
 
-    assert_eq!(vault.logins()[0].password.as_deref(), Some("fresh-secret"));
+    let updated = &vault.logins()[0];
+    assert_eq!(updated.password.as_deref(), Some("fresh-secret"));
+    assert_eq!(updated.name, "Work mail");
+    assert_eq!(updated.username.as_deref(), Some("boss@example.com"));
     let [body] = &posted(&requests, "PUT /api/ciphers/mail")[..] else {
         panic!("expected one cipher update");
     };

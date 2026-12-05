@@ -1,23 +1,20 @@
-use gpui::{App, ClipboardItem, Context, WeakEntity};
-use zeroize::Zeroizing;
+use gpui::{App, Context, WeakEntity};
 
 use super::{
-    clipboard,
+    copy::copy,
     keyring::{Keyring, Phase, Problem},
 };
 use crate::{
     address::display,
     internal::settings::{
-        Challenge, Host, LoginRow, Method as MethodChoice, Part, PasswordAction, Passwords, Reply,
-        Secret,
+        Challenge, LoginRow, Method as MethodChoice, PasswordAction, Passwords, Reply, Secret,
     },
     locale::{Locale, Text},
     ui::{browser::Browser, internal::post_to_settings, window},
     webview::WebView,
 };
-use magpie_engine::bitwarden::{CipherId, Login, Method, Proof, Server};
+use magpie_engine::bitwarden::{Login, Method, Proof, Region, Server};
 
-const RESULT_LIMIT: usize = 50;
 const YUBIKEY: &str = "YubiKey";
 
 fn method_value(method: Method) -> &'static str {
@@ -83,14 +80,6 @@ pub fn passwords_state(keyring: &Keyring, locale: Locale) -> Passwords {
     }
 }
 
-fn server(host: Host, address: &str) -> Result<Server, magpie_engine::bitwarden::Error> {
-    match host {
-        Host::UnitedStates => Ok(Server::UnitedStates),
-        Host::Europe => Ok(Server::Europe),
-        Host::Custom => Server::parse(address),
-    }
-}
-
 fn row(login: &Login) -> LoginRow {
     let site = login
         .uris
@@ -107,18 +96,8 @@ fn row(login: &Login) -> LoginRow {
     }
 }
 
-fn part(login: &Login, part: Part) -> Option<Zeroizing<String>> {
-    match part {
-        Part::Username => login.username.clone().map(Zeroizing::new),
-        Part::Password => login.password.clone().map(Zeroizing::new),
-        Part::Code => login
-            .authenticator()
-            .map(|totp| Zeroizing::new(totp.code().digits)),
-    }
-}
-
-fn sign_in(host: Host, address: &str, email: &str, password: Secret, cx: &mut App) {
-    let server = server(host, address);
+fn sign_in(region: Region, address: &str, email: &str, password: Secret, cx: &mut App) {
+    let server = Server::in_region(region, address);
     window::keyring(cx).update(cx, |keyring, cx| {
         keyring.sign_in_to(server, email, password.0, cx)
     });
@@ -144,33 +123,11 @@ fn answer(method: &str, code: Secret, cx: &mut App) {
     keyring.update(cx, |keyring, cx| keyring.answer(proof, cx));
 }
 
-pub(super) fn copy(id: &CipherId, wanted: Part, cx: &mut App) {
-    let keyring = window::keyring(cx);
-    let value = keyring
-        .read(cx)
-        .phase()
-        .vault()
-        .and_then(|vault| vault.login(id))
-        .and_then(|login| part(login, wanted));
-    let Some(value) = value else {
-        return;
-    };
-    match wanted {
-        Part::Username => cx.write_to_clipboard(ClipboardItem::new_string(value.to_string())),
-        Part::Password | Part::Code => clipboard::copy_secret(value, cx),
-    }
-}
-
 impl Browser {
     fn reply_logins(&self, view: &WeakEntity<WebView>, query: &str, cx: &mut Context<Self>) {
         let keyring = window::keyring(cx);
         let rows = match keyring.read(cx).phase().vault() {
-            Some(vault) => vault
-                .search(query)
-                .into_iter()
-                .take(RESULT_LIMIT)
-                .map(row)
-                .collect(),
+            Some(vault) => vault.search(query).into_iter().map(row).collect(),
             None => Vec::new(),
         };
         let json = Reply::logins(rows).json();
@@ -188,11 +145,11 @@ impl Browser {
         let keyring = window::keyring(cx);
         match action {
             PasswordAction::SignIn {
-                host,
+                region,
                 address,
                 email,
                 password,
-            } => sign_in(host, &address, &email, password, cx),
+            } => sign_in(region, &address, &email, password, cx),
             PasswordAction::AnswerChallenge { method, code } => answer(&method, code, cx),
             PasswordAction::SendEmailCode => keyring.update(cx, Keyring::send_email_code),
             PasswordAction::CancelSignIn => keyring.update(cx, Keyring::cancel_sign_in),
@@ -203,7 +160,11 @@ impl Browser {
             PasswordAction::Sync => keyring.update(cx, Keyring::sync),
             PasswordAction::SignOut => keyring.update(cx, Keyring::sign_out),
             PasswordAction::Search { query } => self.reply_logins(&view, &query, cx),
-            PasswordAction::Copy { id, part } => copy(&id, part, cx),
+            PasswordAction::Copy { id, part } => {
+                if let Some(notice) = copy(&id, part, cx) {
+                    self.say(&notice, cx);
+                }
+            }
         }
     }
 }

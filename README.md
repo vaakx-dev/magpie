@@ -34,4 +34,4 @@ cd android && .\gradlew :app:assembleDebug
 
 ## License
 
-[MIT](LICENSE). Uses [`adblock-rust`](https://github.com/brave/adblock-rust) (EasyList, EasyPrivacy, uBlock Origin filters), [SponsorBlock](https://sponsor.ajay.app), and [Mozilla GeckoView](https://mozilla.github.io/geckoview/).
+[MIT](LICENSE). Uses [`adblock-rust`](https://github.com/brave/adblock-rust) (EasyList, EasyPrivacy, uBlock Origin filters), [SponsorBlock](https://sponsor.ajay.app), [Mozilla GeckoView](https://mozilla.github.io/geckoview/), and the [EFF long word list](https://www.eff.org/dice) (CC BY 3.0 US) for passphrases.

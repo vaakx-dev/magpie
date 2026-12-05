@@ -1,14 +1,14 @@
 use std::{mem, path::Path, sync::Arc};
 
-use gpui::{AppContext, Context};
+use gpui::{App, AppContext, Context, Entity};
 use url::Url;
 use zeroize::Zeroizing;
 
-use crate::vault_key::VaultKey;
+use crate::{ui::field::Field, vault_key::VaultKey};
 use magpie_engine::{
     bitwarden::{
-        Challenge, CipherId, Credentials, Error, Fetched, Method, NewLogin, Proof, Server, SignIn,
-        Status, Vault,
+        Challenge, CipherId, Credentials, Edit, Error, Fetched, Method, NewLogin, Proof, Server,
+        SignIn, Status, Vault,
     },
     blocker::site,
 };
@@ -24,6 +24,12 @@ pub struct Entry {
     pub username: String,
     pub password: Zeroizing<String>,
     pub uri: String,
+}
+
+pub struct Revision {
+    pub name: String,
+    pub username: String,
+    pub password: Zeroizing<String>,
 }
 
 pub struct Pending {
@@ -67,10 +73,39 @@ fn remembered(key: &VaultKey, vault: &Vault, outcome: SignIn) -> Result<SignIn, 
     Ok(outcome)
 }
 
-impl Entry {
-    pub fn for_page(page: &Url, username: String, password: Zeroizing<String>) -> Self {
+pub struct Form<'a> {
+    pub name: &'a Entity<Field>,
+    pub username: &'a Entity<Field>,
+    pub password: &'a Entity<Field>,
+}
+
+impl Revision {
+    pub fn taken(form: Form, cx: &mut App) -> Self {
+        let text = |field: &Entity<Field>, cx: &App| field.read(cx).text().trim().to_owned();
         Self {
-            name: site(page).unwrap_or_else(|| page.host_str().unwrap_or_default().to_owned()),
+            name: text(form.name, cx),
+            username: text(form.username, cx),
+            password: form.password.update(cx, Field::take),
+        }
+    }
+}
+
+pub fn page_name(page: &Url) -> String {
+    site(page).unwrap_or_else(|| page.host_str().unwrap_or_default().to_owned())
+}
+
+impl Entry {
+    pub fn for_page(page: &Url, revision: Revision) -> Self {
+        let Revision {
+            name,
+            username,
+            password,
+        } = revision;
+        Self {
+            name: match name.is_empty() {
+                true => page_name(page),
+                false => name,
+            },
             username,
             password,
             uri: page.origin().ascii_serialization(),
@@ -88,13 +123,6 @@ impl<'a> Phase<'a> {
 
     pub fn asks_at_login_field(&self) -> bool {
         matches!(self, Phase::Locked(_) | Phase::Expired(_))
-    }
-
-    pub fn awaits_user(&self) -> bool {
-        matches!(
-            self,
-            Phase::Busy | Phase::Challenged(_) | Phase::Locked(_) | Phase::Expired(_)
-        )
     }
 }
 
@@ -370,13 +398,17 @@ impl Keyring {
         self.run(job, |_, (), _| {}, cx);
     }
 
-    pub fn change_password(
-        &mut self,
-        id: CipherId,
-        password: Zeroizing<String>,
-        cx: &mut Context<Self>,
-    ) {
-        let job = move |vault: &mut Vault| vault.change_password(&id, &password);
+    pub fn update_login(&mut self, id: CipherId, revision: Revision, cx: &mut Context<Self>) {
+        let job = move |vault: &mut Vault| {
+            vault.update_login(
+                &id,
+                &Edit {
+                    name: &revision.name,
+                    username: &revision.username,
+                    password: &revision.password,
+                },
+            )
+        };
         self.run(job, |_, (), _| {}, cx);
     }
 

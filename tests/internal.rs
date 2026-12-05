@@ -10,7 +10,7 @@ use magpie::{
     import::{Report, Scope},
     internal::{
         Message, Page, resource,
-        settings::{self, Host, PasswordAction, Passwords, Reply, Secret, Section, Snapshot},
+        settings::{self, PasswordAction, Passwords, Reply, Secret, Section, Snapshot},
     },
     pages::PageAction,
     storage::{
@@ -21,7 +21,7 @@ use magpie::{
     update::Phase,
     zoom::Zoom,
 };
-use magpie_engine::update::Offer;
+use magpie_engine::{bitwarden::Region, update::Offer};
 use serde_json::{Value, json};
 use url::Url;
 use zeroize::Zeroizing;
@@ -189,7 +189,7 @@ fn parses_settings_page_messages() {
         "type": "passwords",
         "action": {
             "kind": "sign_in",
-            "host": "custom",
+            "region": "self_hosted",
             "address": "https://vault.example.com",
             "email": "sam@example.com",
             "password": "hunter2",
@@ -199,7 +199,7 @@ fn parses_settings_page_messages() {
         settings_message(sign_in),
         Some(settings::Message::Passwords {
             action: PasswordAction::SignIn {
-                host: Host::Custom,
+                region: Region::SelfHosted,
                 address: "https://vault.example.com".to_owned(),
                 email: "sam@example.com".to_owned(),
                 password: Secret(Zeroizing::new("hunter2".to_owned())),

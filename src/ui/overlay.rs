@@ -5,7 +5,7 @@ use crate::webview::{Escape, WebView};
 
 enum Dismissible {
     Popover,
-    Gate,
+    Dropdown,
     Find,
     Offer,
     Permission(Entity<WebView>),
@@ -56,15 +56,25 @@ impl Browser {
             .children(view.map(|view| self.corners(view, cx)))
     }
 
-    pub(super) fn bottom_overlays(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let toast = self.download_toast(cx)?;
-        Some(
+    pub(super) fn bottom_overlays(&self, cx: &mut Context<Self>) -> [Option<Div>; 2] {
+        let download = self.download_toast(cx).map(|toast| {
             div()
                 .absolute()
                 .bottom(px(EDGE_PX))
                 .right(px(EDGE_PX + SCROLLBAR_CLEARANCE_PX))
-                .child(toast),
-        )
+                .child(toast)
+        });
+        let notice = self.notice_toast().map(|toast| {
+            div()
+                .absolute()
+                .bottom(px(EDGE_PX))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(toast)
+        });
+        [download, notice]
     }
 
     fn prompted_view(&self, cx: &App) -> Option<Entity<WebView>> {
@@ -80,7 +90,7 @@ impl Browser {
             .is_some_and(|offer| self.shown_views().any(|view| offer.on(view)));
         [
             self.popover.is_some().then_some(Dismissible::Popover),
-            self.gate.is_some().then_some(Dismissible::Gate),
+            self.inline.is_some().then_some(Dismissible::Dropdown),
             self.find.is_some().then_some(Dismissible::Find),
             offered.then_some(Dismissible::Offer),
             self.prompted_view(cx).map(Dismissible::Permission),
@@ -104,7 +114,7 @@ impl Browser {
         };
         match topmost {
             Dismissible::Popover => self.step_back(window, cx),
-            Dismissible::Gate => self.dismiss_gate(window, cx),
+            Dismissible::Dropdown => self.dismiss_dropdown(window, cx),
             Dismissible::Find => self.close_find(&CloseFind, window, cx),
             Dismissible::Offer => self.dismiss_offer(cx),
             Dismissible::Permission(view) => self.dismiss_permission(&view, cx),

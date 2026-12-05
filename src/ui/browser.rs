@@ -28,7 +28,9 @@ use super::{
     menu::Layer,
     mini_player::Player,
     onboarding::Tour,
-    password::{Inline, Look, Offer, Options as SheetOptions, Outcome as SheetOutcome, Sheet},
+    password::{
+        Inline, Look, Offer, Options as SheetOptions, Outcome as SheetOutcome, Sheet, Shown, Start,
+    },
     peek::Peek,
     recovery::Notice as RecoveryNotice,
     resize::Handle,
@@ -110,7 +112,8 @@ pub struct Browser {
     pub(super) popover: Option<Popover>,
     pub(super) offer: Option<Offer>,
     pub(super) save_after_unlock: Option<Offer>,
-    pub(super) gate: Option<Inline>,
+    pub(super) inline: Option<Inline>,
+    pub(super) notice: Option<Shown>,
     pub(super) peek: Peek,
     pub(super) thumbnails: Thumbnails,
     pub(super) palette: Option<Palette>,
@@ -197,7 +200,8 @@ impl Browser {
             popover: None,
             offer: None,
             save_after_unlock: None,
-            gate: None,
+            inline: None,
+            notice: None,
             peek: Peek::default(),
             thumbnails,
             palette: None,
@@ -628,20 +632,45 @@ impl Browser {
     }
 
     pub(super) fn show_passwords(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_passwords_at(Start::List, window, cx);
+    }
+
+    fn follow_sheet(
+        &mut self,
+        outcome: &SheetOutcome,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match outcome {
+            SheetOutcome::Said(notice) => self.say(notice, cx),
+            SheetOutcome::Manage => {
+                self.dismiss_popover(window, cx);
+                self.show_settings(SettingsSection::Passwords, cx);
+            }
+            SheetOutcome::Close | SheetOutcome::AddLogin | SheetOutcome::View(_) => {
+                self.dismiss_popover(window, cx)
+            }
+        }
+    }
+
+    pub(super) fn show_passwords_at(
+        &mut self,
+        start: Start,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let options = SheetOptions {
             keyring: window::keyring(cx),
             page: self.active_view().cloned(),
             look: self.look(),
+            start,
         };
         let sheet = cx.new(|cx| Sheet::new(options, window, cx));
         let outcome = cx.subscribe_in(
             &sheet,
             window,
             |browser, _, outcome: &SheetOutcome, window, cx| {
-                browser.dismiss_popover(window, cx);
-                if let SheetOutcome::Manage = outcome {
-                    browser.show_settings(SettingsSection::Passwords, cx);
-                }
+                browser.follow_sheet(outcome, window, cx)
             },
         );
         self.popover = Some(Popover::Passwords(Passwords {
@@ -867,7 +896,7 @@ impl Browser {
                 anchor.justify_end()
             })
             .child(row)
-            .children(self.bottom_overlays(cx))
+            .children(self.bottom_overlays(cx).into_iter().flatten())
     }
 
     fn viewport(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {

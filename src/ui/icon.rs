@@ -84,6 +84,7 @@ icons! {
     VolumeMuted => "volume-x",
     Menu => "menu",
     AppWindow => "app-window",
+    Eye => "eye",
     EyeOff => "eye-off",
     Copy => "copy",
     Link => "link",
@@ -97,6 +98,7 @@ icons! {
     Moon => "moon",
     User => "user",
     Timer => "timer",
+    LogOut => "log-out",
 }
 
 pub const ICON_PX: f32 = 16.0;
