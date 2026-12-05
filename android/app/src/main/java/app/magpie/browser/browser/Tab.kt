@@ -15,7 +15,7 @@ import app.magpie.browser.external.fallback
 import app.magpie.browser.external.handoff
 import app.magpie.browser.external.leavesBrowser
 import app.magpie.browser.media.Media
-import app.magpie.browser.password.Login
+import app.magpie.browser.password.Submission
 import app.magpie.browser.permission.Requests
 import app.magpie.browser.prompt.Prompts
 import app.magpie.browser.space.Profile
@@ -74,7 +74,7 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     var held by mutableStateOf<ContextElement?>(null); private set
     var dormant by mutableStateOf(false); private set
     var appLink by mutableStateOf<String?>(null); private set
-    var loginTapped by mutableStateOf(false); private set
+    var loginField by mutableStateOf(false); private set
     private var portraitVideo by mutableStateOf(false)
     private var port: WebExtension.Port? = null
     private val revival = Revival()
@@ -173,16 +173,23 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         appLink = null
     }
 
-    fun settleLoginTap() {
-        loginTapped = false
+    fun leaveLoginField() {
+        loginField = false
     }
 
-    fun fill(login: Login) = send(
+    fun fill(username: String, password: String) = send(
         JSONObject()
             .put("kind", "fill")
             .put("page", url)
-            .put("username", login.username)
-            .put("password", login.password),
+            .put("username", username)
+            .put("password", password),
+    )
+
+    fun fillNewPassword(password: String) = send(
+        JSONObject()
+            .put("kind", "new_password")
+            .put("page", url)
+            .put("password", password),
     )
 
     private fun send(message: JSONObject) {
@@ -211,7 +218,7 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         media = null
         held = null
         appLink = null
-        loginTapped = false
+        loginField = false
         port = null
         prompts.clear()
         permissions.clear()
@@ -259,7 +266,10 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? =
         if (browser.blocksPopup(uri, url, retention)) null else GeckoResult.fromValue(browser.adopt(space).session)
 
-    override fun onPageStart(session: GeckoSession, url: String) = prompts.newPage()
+    override fun onPageStart(session: GeckoSession, url: String) {
+        loginField = false
+        prompts.newPage()
+    }
 
     override fun onProgressChange(session: GeckoSession, progress: Int) {
         this.progress = progress
@@ -342,7 +352,8 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         val json = message as? JSONObject ?: return
         when (json.optString("kind")) {
             "icons" -> browser.favicons.learn(json.getString("page"), strings(json.getJSONArray("urls")), retention)
-            "login_field" -> loginTapped = true
+            "login_field" -> loginField = json.getBoolean("focused")
+            "submitted" -> browser.autofill.submitted(Submission(url, json.getString("username"), json.getString("password")))
         }
     }
 

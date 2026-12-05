@@ -63,8 +63,10 @@ import app.magpie.browser.find.FindBar
 import app.magpie.browser.history.HistorySheet
 import app.magpie.browser.menu.MenuPopup
 import app.magpie.browser.onboarding.Onboarding
+import app.magpie.browser.password.LoginStrip
+import app.magpie.browser.password.Opening
 import app.magpie.browser.password.PasswordSheet
-import app.magpie.browser.password.Service
+import app.magpie.browser.password.SavePrompt
 import app.magpie.browser.permission.SitePrompt
 import app.magpie.browser.permission.SystemPrompt
 import app.magpie.browser.prompt.PromptView
@@ -72,6 +74,7 @@ import app.magpie.browser.settings.Edge
 import app.magpie.browser.settings.SettingsScreen
 import app.magpie.browser.site.SiteSheet
 import app.magpie.browser.theme.HAIRLINE
+import app.magpie.browser.theme.ToastHost
 import app.magpie.browser.update.UpdateBanner
 import org.mozilla.geckoview.GeckoView
 
@@ -99,7 +102,7 @@ private fun Modifier.aboveNavigationBar(): Modifier = windowInsetsPadding(Window
 @Composable
 private fun Modifier.aboveChrome(edge: Edge, chrome: Dp): Modifier = when (edge) {
     Edge.Top -> aboveNavigationBar()
-    Edge.Bottom -> padding(bottom = chrome)
+    Edge.Bottom -> padding(bottom = chrome).consumeWindowInsets(PaddingValues(bottom = chrome))
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -113,24 +116,24 @@ private fun Modifier.clearOfChrome(edge: Edge, chrome: Dp): Modifier = when (edg
 @Composable
 private fun Modifier.aboveKeyboard() = windowInsetsPadding(WindowInsets.imeAnimationTarget)
 
-private suspend fun offersVault(browser: Browser, tab: Tab): Boolean =
-    browser.settings.passwordService == Service.BuiltIn && browser.vault.offers(tab.url)
-
 @Composable
 fun BrowserScreen(browser: Browser) {
     if (!browser.settings.onboardingDone) return Onboarding(browser)
     var panel by remember { mutableStateOf<Panel?>(null) }
-    val close = { panel = null }
+    var passwords by remember { mutableStateOf(Opening.Browse) }
+    val close = {
+        panel = null
+        passwords = Opening.Browse
+    }
+    val openPasswords = { opening: Opening ->
+        passwords = opening
+        panel = Panel.Passwords
+    }
     val tab = browser.tab
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val hero = remember(browser) { Hero(browser, scope, density) }
     LaunchedEffect(tab?.id) { if (tab?.blank == true) panel = Panel.Typing }
-    LaunchedEffect(tab, tab?.loginTapped) {
-        if (tab?.loginTapped != true) return@LaunchedEffect
-        tab.settleLoginTap()
-        if (offersVault(browser, tab) && panel == null) panel = Panel.Passwords
-    }
     LaunchedEffect(browser.linked) {
         if (browser.linked == null) return@LaunchedEffect
         panel = null
@@ -179,6 +182,7 @@ fun BrowserScreen(browser: Browser) {
                 if (tab?.blank != false) Welcome()
                 Progress(tab?.progress ?: PROGRESS_DONE)
             }
+            if (!fullScreen && panel == null) tab?.let { LoginStrip(browser, it, openPasswords, Modifier.align(Alignment.BottomCenter)) }
         }
         if (!fullScreen && edge == Edge.Bottom) bar()
     }
@@ -195,18 +199,19 @@ fun BrowserScreen(browser: Browser) {
         Panel.History -> HistorySheet(browser, onDismiss = close)
         Panel.Bookmarks -> BookmarksSheet(browser, onDismiss = close)
         Panel.Downloads -> DownloadsSheet(browser.downloads, onDismiss = close)
-        Panel.Passwords -> PasswordSheet(browser, onDismiss = close)
+        Panel.Passwords -> PasswordSheet(browser, passwords, onDismiss = close)
         Panel.Settings -> SettingsPanel(browser, onBack = close)
         Panel.Menu, Panel.Find, null -> Unit
     }
     tab?.let { Asks(browser, it) }
+    ToastHost()
 }
 
 @Composable
 private fun SettingsPanel(browser: Browser, onBack: () -> Unit) {
     var passwords by remember { mutableStateOf(false) }
     SettingsScreen(browser, onBack = onBack, onPasswords = { passwords = true })
-    if (passwords) PasswordSheet(browser, onDismiss = { passwords = false })
+    if (passwords) PasswordSheet(browser, Opening.Browse, onDismiss = { passwords = false })
 }
 
 @Composable
@@ -216,6 +221,7 @@ private fun Notices(browser: Browser, swipe: Swipe, modifier: Modifier) {
         verticalArrangement = Arrangement.spacedBy(NOTICE_SPACING, Alignment.Bottom),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        SavePrompt(browser.autofill)
         UpdateBanner(browser.updates)
         DownloadBanner(browser.downloads)
         UndoToast(browser)

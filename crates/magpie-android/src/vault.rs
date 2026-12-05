@@ -6,8 +6,8 @@ use std::{
 };
 
 use magpie_engine::bitwarden::{
-    Challenge, Credentials, Error, Fetched, Login, Method, Proof, Pull, Server, SignIn, Status,
-    SymmetricKey, Totp, Vault,
+    Challenge, CipherId, Credentials, Edit, Error, Fetched, Login, Method, NewLogin, Proof, Pull,
+    Server, SignIn, Status, SymmetricKey, Totp, Vault,
 };
 use serde::Serialize;
 use zeroize::Zeroizing;
@@ -41,6 +41,8 @@ struct Entry<'a> {
     password: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     totp: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    uri: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -285,6 +287,7 @@ fn entry(login: &Login) -> Entry<'_> {
         username: login.username.as_deref(),
         password: login.password.as_deref(),
         totp: login.totp.as_deref(),
+        uri: login.uris.first().map(|uri| uri.uri.as_str()),
     }
 }
 
@@ -298,11 +301,10 @@ fn entries(find: impl Fn(&Vault) -> Vec<&Login>) -> String {
     json(&listed)
 }
 
-fn pull() -> Option<(u64, Pull)> {
+fn pull() -> Result<(u64, Pull), Error> {
     let slot = slot();
-    let keyring = slot.as_ref()?;
-    let pull = keyring.vault.pull().ok()?;
-    Some((keyring.generation, pull))
+    let keyring = slot.as_ref().ok_or(Error::SignedOut)?;
+    Ok((keyring.generation, keyring.vault.pull()?))
 }
 
 fn absorb(generation: u64, fetched: Fetched) {
@@ -318,7 +320,7 @@ fn absorb(generation: u64, fetched: Fetched) {
 
 fn sync_quietly() {
     thread::spawn(|| {
-        let Some((generation, pull)) = pull() else {
+        let Ok((generation, pull)) = pull() else {
             return;
         };
         let Ok(fetched) = pull.fetch() else {
@@ -401,6 +403,36 @@ pub fn matches(address: &str) -> String {
 
 pub fn search(query: &str) -> String {
     entries(|vault| vault.search(query))
+}
+
+pub fn sync() -> String {
+    let _turn = turn();
+    let fetched = pull().and_then(|(_, pull)| pull.fetch());
+    account_after(|keyring| keyring.vault.absorb(fetched?))
+}
+
+pub fn create(login: &NewLogin) -> String {
+    let _turn = turn();
+    account_after(|keyring| keyring.vault.create_login(login))
+}
+
+pub fn change_password(id: &str, password: &str) -> String {
+    let _turn = turn();
+    account_after(|keyring| {
+        let id = CipherId(id.to_owned());
+        let login = keyring
+            .vault
+            .login(&id)
+            .ok_or(Error::Malformed("unknown login"))?;
+        let name = Zeroizing::new(login.name.clone());
+        let username = Zeroizing::new(login.username.clone().unwrap_or_default());
+        let edit = Edit {
+            name: &name,
+            username: &username,
+            password,
+        };
+        keyring.vault.update_login(&id, &edit)
+    })
 }
 
 pub fn totp(secret: &str) -> String {

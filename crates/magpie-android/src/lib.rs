@@ -17,7 +17,7 @@ use jni::{
     objects::{JByteArray, JClass, JString},
     sys::{JNI_FALSE, jboolean, jbyteArray, jstring},
 };
-use magpie_engine::{bitwarden::password, blocker::snapshot, sponsorblock::Bridge};
+use magpie_engine::{bitwarden::NewLogin, blocker::snapshot, sponsorblock::Bridge};
 
 const FILTERS_FOLDER: &str = "filters";
 const BITWARDEN_FOLDER: &str = "bitwarden";
@@ -371,6 +371,59 @@ pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_bitwardenSearch<'
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_bitwardenSync<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jstring {
+    guard::call(null_mut(), || java::string(&mut env, &vault::sync()))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_bitwardenCreateLogin<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    name: JString<'local>,
+    username: JString<'local>,
+    password: JString<'local>,
+    uri: JString<'local>,
+) -> jstring {
+    guard::call(null_mut(), || {
+        let (Some(name), Some(username), Some(password), Some(uri)) = (
+            java::text(&mut env, &name),
+            java::text(&mut env, &username),
+            java::text(&mut env, &password),
+            java::text(&mut env, &uri),
+        ) else {
+            return null_mut();
+        };
+        let login = NewLogin {
+            name: &name,
+            username: &username,
+            password: &password,
+            uri: &uri,
+        };
+        java::string(&mut env, &vault::create(&login))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_bitwardenChangePassword<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    id: JString<'local>,
+    password: JString<'local>,
+) -> jstring {
+    guard::call(null_mut(), || {
+        let (Some(id), Some(password)) =
+            (java::text(&mut env, &id), java::text(&mut env, &password))
+        else {
+            return null_mut();
+        };
+        java::string(&mut env, &vault::change_password(&id, &password))
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_bitwardenTotp<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
@@ -381,18 +434,6 @@ pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_bitwardenTotp<'lo
             return null_mut();
         };
         java::string(&mut env, &vault::totp(&secret))
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_bitwardenGeneratePassword<'local>(
-    mut env: JNIEnv<'local>,
-    _class: JClass<'local>,
-) -> jstring {
-    guard::call(null_mut(), || {
-        password::Recipe::default()
-            .generate()
-            .map_or(null_mut(), |password| java::string(&mut env, &password))
     })
 }
 

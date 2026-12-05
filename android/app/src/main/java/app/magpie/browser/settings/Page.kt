@@ -47,7 +47,7 @@ private fun CustomSearch(settings: Settings) {
         snapshotFlow { template.text.trim().toString() }.collect { settings.search = settings.search.copy(custom = it) }
     }
     Section("Custom search engine")
-    Field(template, "Search address", KeyboardType.Uri)
+    Field(template, "Search address", keyboard = KeyboardType.Uri)
     Note(
         if (settings.search.customValid) {
             "%s is replaced with your search terms"

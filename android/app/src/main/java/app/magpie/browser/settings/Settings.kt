@@ -10,7 +10,11 @@ import app.magpie.browser.focus.Distraction
 import app.magpie.browser.focus.Focus
 import app.magpie.browser.onboarding.ONBOARDING_DONE
 import app.magpie.browser.onboarding.onboarded
+import app.magpie.browser.password.Characters
+import app.magpie.browser.password.LENGTHS
+import app.magpie.browser.password.Recipe
 import app.magpie.browser.password.Service
+import app.magpie.browser.password.WORD_COUNTS
 import app.magpie.browser.privacy.Privacy
 import app.magpie.browser.site.Choices
 import app.magpie.browser.site.Site
@@ -77,6 +81,13 @@ private const val AUTO_UPDATE = "auto_update"
 private const val UPDATE_CHANNEL = "update_channel"
 private const val PASSWORD_SERVICE = "password_service"
 private const val SPONSORBLOCK = "sponsorblock"
+private const val NEVER_SAVE_SITES = "never_save_sites"
+private const val GENERATOR_STYLE = "generator_style"
+private const val GENERATOR_LENGTH = "generator_length"
+private const val GENERATOR_CHARACTERS = "generator_characters"
+private const val GENERATOR_WORDS = "generator_words"
+private const val GENERATOR_CAPITALIZE = "generator_capitalize"
+private const val GENERATOR_NUMBER = "generator_number"
 
 private val KEYS = setOf(
     THEME,
@@ -99,6 +110,7 @@ private val KEYS = setOf(
     UPDATE_CHANNEL,
     PASSWORD_SERVICE,
     SPONSORBLOCK,
+    NEVER_SAVE_SITES,
 ) + Distraction.entries.map(Distraction::key)
 
 private fun preference(value: Any?): Preference? = when (value) {
@@ -163,6 +175,19 @@ class Settings(private val preferences: SharedPreferences) {
         putString(PASSWORD_SERVICE, it.name)
     }
 
+    var neverSaveSites: Set<String> by stored({ preferences.getStringSet(NEVER_SAVE_SITES, null).orEmpty() }) {
+        putStringSet(NEVER_SAVE_SITES, it)
+    }
+
+    var generator: Recipe by stored(::storedRecipe) {
+        putString(GENERATOR_STYLE, it.style.name)
+        putInt(GENERATOR_LENGTH, it.length)
+        putStringSet(GENERATOR_CHARACTERS, it.characters.map(Characters::name).toSet())
+        putInt(GENERATOR_WORDS, it.words)
+        putBoolean(GENERATOR_CAPITALIZE, it.capitalize)
+        putBoolean(GENERATOR_NUMBER, it.number)
+    }
+
     var focus: Focus by stored(::storedFocus) { focus ->
         Distraction.entries.forEach { putBoolean(it.key, focus.blocks(it)) }
     }
@@ -205,6 +230,19 @@ class Settings(private val preferences: SharedPreferences) {
 
     private fun storedFocus(): Focus =
         Focus(Distraction.entries.filter { preferences.getBoolean(it.key, it.blockedByDefault) }.toSet())
+
+    private fun storedRecipe(): Recipe {
+        val defaults = Recipe()
+        val characters = preferences.getStringSet(GENERATOR_CHARACTERS, null)?.mapNotNull { name -> Characters.entries.find { it.name == name } }
+        return Recipe(
+            style = enumValue(GENERATOR_STYLE, defaults.style),
+            length = preferences.getInt(GENERATOR_LENGTH, defaults.length).coerceIn(LENGTHS),
+            characters = characters?.toSet()?.takeIf { it.isNotEmpty() } ?: defaults.characters,
+            words = preferences.getInt(GENERATOR_WORDS, defaults.words).coerceIn(WORD_COUNTS),
+            capitalize = preferences.getBoolean(GENERATOR_CAPITALIZE, defaults.capitalize),
+            number = preferences.getBoolean(GENERATOR_NUMBER, defaults.number),
+        )
+    }
 
     private fun storedPrivacy(): Privacy {
         val defaults = Privacy()

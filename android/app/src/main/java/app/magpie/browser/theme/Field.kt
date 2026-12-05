@@ -12,6 +12,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecureTextField
 import androidx.compose.material3.Text
@@ -19,6 +23,10 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,7 +49,13 @@ private fun colors(): TextFieldColors = TextFieldDefaults.colors(
 )
 
 @Composable
-fun Field(state: TextFieldState, label: String?, keyboard: KeyboardType = KeyboardType.Text, onDone: (() -> Unit)? = null) {
+fun Field(
+    state: TextFieldState,
+    label: String?,
+    modifier: Modifier = Modifier,
+    keyboard: KeyboardType = KeyboardType.Text,
+    onDone: (() -> Unit)? = null,
+) {
     TextField(
         state = state,
         label = label?.let { { Text(it) } },
@@ -54,15 +68,24 @@ fun Field(state: TextFieldState, label: String?, keyboard: KeyboardType = Keyboa
         ),
         onKeyboardAction = onDone?.let { done -> KeyboardActionHandler { done() } },
         colors = colors(),
-        modifier = FIELD_PADDING,
+        modifier = FIELD_PADDING.then(modifier),
     )
 }
 
 @Composable
 fun SecretField(state: TextFieldState, label: String, modifier: Modifier = Modifier, onDone: (() -> Unit)? = null) {
+    var revealed by remember { mutableStateOf(false) }
     SecureTextField(
         state = state,
         label = { Text(label) },
+        textObfuscationMode = if (revealed) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
+        trailingIcon = {
+            IconAction(
+                if (revealed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                if (revealed) "Hide password" else "Show password",
+                onClick = { revealed = !revealed },
+            )
+        },
         shape = CONTROL_SHAPE,
         colors = colors(),
         keyboardOptions = KeyboardOptions(

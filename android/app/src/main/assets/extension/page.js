@@ -217,13 +217,20 @@
     input.dispatchEvent(new Event("change", { bubbles: true }));
   };
 
+  const samePage = (page) => new URL(page).origin === location.origin;
+
   const fillLogin = ({ page, username, password }) => {
-    if (new URL(page).origin !== location.origin) return;
+    if (!samePage(page)) return;
     const root = loginForm();
     const usernameInput = usernameIn(root);
     const passwordInput = passwords(root)[0];
     if (usernameInput && username) type(usernameInput, username);
     if (passwordInput && password) type(passwordInput, password);
+  };
+
+  const fillNewPassword = ({ page, password }) => {
+    if (!samePage(page)) return;
+    passwords(loginForm()).forEach((input) => type(input, password));
   };
 
   const receive = (message) => {
@@ -245,6 +252,9 @@
         return;
       case "fill":
         fillLogin(message);
+        return;
+      case "new_password":
+        fillNewPassword(message);
         return;
     }
   };
@@ -274,15 +284,31 @@
     if (urls.length > 0) port.postMessage({ kind: "icons", page: location.href, urls });
   };
 
-  let loginAsked = false;
-  const askForLogin = (event) => {
-    if (loginAsked || !loginField(event.target)) return;
-    loginAsked = true;
-    port.postMessage({ kind: "login_field" });
+  const reportLoginField = (focused) => (event) => {
+    if (loginField(event.target)) port.postMessage({ kind: "login_field", focused });
+  };
+
+  const submittedFrom = (root) => {
+    const password = passwords(root).find((input) => input.value)?.value;
+    if (!password) return;
+    const username = usernameIn(root)?.value ?? "";
+    port.postMessage({ kind: "submitted", username, password });
+  };
+
+  const submitButton = (element) => element.closest("button, input[type='submit' i]");
+
+  const reportSubmit = (event) => submittedFrom(event.target);
+
+  const reportSubmitClick = (event) => {
+    if (submitButton(event.target)) submittedFrom(formOf(event.target));
   };
 
   paintCanvas(BLANK_CANVAS);
-  addEventListener("click", askForLogin, true);
+  addEventListener("focusin", reportLoginField(true), true);
+  addEventListener("click", reportLoginField(true), true);
+  addEventListener("focusout", reportLoginField(false), true);
+  addEventListener("submit", reportSubmit, true);
+  addEventListener("click", reportSubmitClick, true);
   requestAnimationFrame(measureOnceBodied);
   document.addEventListener("DOMContentLoaded", measureOnceBodied);
   addEventListener("load", measureOnceBodied);

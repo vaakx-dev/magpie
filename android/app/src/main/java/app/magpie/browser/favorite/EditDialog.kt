@@ -21,6 +21,6 @@ fun EditDialog(favorite: Favorite, onSave: (Favorite) -> Unit, onDismiss: () -> 
         cancel = { TextAction("Cancel", onDismiss) },
     ) {
         Field(title, "Title", onDone = { save() })
-        Field(url, "URL", KeyboardType.Uri, onDone = { save() })
+        Field(url, "URL", keyboard = KeyboardType.Uri, onDone = { save() })
     }
 }
