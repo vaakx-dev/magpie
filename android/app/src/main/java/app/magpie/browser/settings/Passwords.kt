@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.activity.compose.LocalActivity
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material3.MaterialTheme
@@ -17,17 +19,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.magpie.browser.browser.Browser
+import app.magpie.browser.password.Lock
 import app.magpie.browser.password.Service
 import app.magpie.browser.password.Status
 import app.magpie.browser.password.changeAutofillService
 import app.magpie.browser.password.summary
 import app.magpie.browser.theme.Note
+import kotlinx.coroutines.launch
 
 @Composable
 private fun ServiceOption(service: Service, picked: Boolean, onPick: () -> Unit) {
@@ -53,10 +58,33 @@ private fun SystemAutofill() {
 }
 
 @Composable
+private fun BiometricUnlock(browser: Browser, status: Status?) {
+    val vault = browser.vault
+    val activity = LocalActivity.current ?: return
+    val scope = rememberCoroutineScope()
+    val turnOn = {
+        scope.launch {
+            if (status?.lock != Lock.Unlocked) return@launch browser.toast.show("Unlock your vault first")
+            if (vault.enrollBiometrics(activity)) browser.toast.show("Biometric unlock is on")
+        }
+    }
+    SwitchItem(
+        Icons.Outlined.Fingerprint,
+        "Unlock with biometrics",
+        vault.biometric.enrolled,
+        onChange = { on -> if (on) turnOn() else vault.biometric.forget() },
+        detail = "Your master password always works too",
+    )
+}
+
+@Composable
 private fun BuiltInVault(browser: Browser, onOpen: () -> Unit) {
     var status by remember { mutableStateOf<Status?>(null) }
     LaunchedEffect(Unit) { status = browser.vault.status() }
-    Card(listOf { Link(Icons.Outlined.Key, "Open vault", onClick = onOpen, detail = summary(status)) })
+    val open: Line = { Link(Icons.Outlined.Key, "Open vault", onClick = onOpen, detail = summary(status)) }
+    val biometrics: Line = { BiometricUnlock(browser, status) }
+    val signedIn = status?.signedIn == true && browser.vault.biometric.available
+    Card(if (signedIn) listOf(open, biometrics) else listOf(open))
 }
 
 @Composable

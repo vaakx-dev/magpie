@@ -28,6 +28,7 @@ import app.magpie.browser.privacy.Secrecy
 import app.magpie.browser.privacy.Secret
 import app.magpie.browser.settings.ThemeMode
 import app.magpie.browser.space.Profile
+import app.magpie.browser.theme.LocalToast
 import app.magpie.browser.theme.MagpieTheme
 import app.magpie.browser.theme.dark
 import app.magpie.browser.theme.frame
@@ -51,7 +52,7 @@ class MainActivity : ComponentActivity() {
             MagpieTheme(browser.settings.theme) {
                 SystemBars()
                 FullScreen()
-                CompositionLocalProvider(LocalFavicons provides browser.favicons, LocalSecrecy provides secrecy) {
+                CompositionLocalProvider(LocalFavicons provides browser.favicons, LocalSecrecy provides secrecy, LocalToast provides browser.toast) {
                     if (browser.space.profile == Profile.Private) Secret()
                     BrowserScreen(browser)
                 }

@@ -44,6 +44,7 @@ fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
         dragHandle = { Handle() },
     ) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp), content = content)
+        ToastHost()
     }
 }
 

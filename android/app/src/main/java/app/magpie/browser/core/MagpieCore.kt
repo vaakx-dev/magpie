@@ -56,9 +56,13 @@ object MagpieCore {
 
     external fun bitwardenSearch(query: String): String?
 
-    external fun bitwardenTotp(secret: String): String?
+    external fun bitwardenSync(): String?
 
-    external fun bitwardenGeneratePassword(): String?
+    external fun bitwardenCreateLogin(name: String, username: String, password: String, uri: String): String?
+
+    external fun bitwardenChangePassword(id: String, password: String): String?
+
+    external fun bitwardenTotp(secret: String): String?
 
     external fun updateDue(dataDir: String): Boolean
 

@@ -15,6 +15,7 @@ import app.magpie.browser.favicon.Favicons
 import app.magpie.browser.favorite.Favorites
 import app.magpie.browser.history.History
 import app.magpie.browser.media.Playback
+import app.magpie.browser.password.Autofill
 import app.magpie.browser.password.Vault
 import app.magpie.browser.permission.Permissions
 import app.magpie.browser.privacy.Filter
@@ -26,6 +27,7 @@ import app.magpie.browser.space.Space
 import app.magpie.browser.space.Spaces
 import app.magpie.browser.storage.JsonFile
 import app.magpie.browser.storage.Retention
+import app.magpie.browser.theme.Toast
 import app.magpie.browser.update.Updates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -56,6 +58,8 @@ class Browser(private val context: Context) {
     val favicons = Favicons(context, scope)
     val uploads = Uploads(context, scope)
     val vault = Vault(context)
+    val toast = Toast()
+    val autofill = Autofill(context, vault, settings, toast, scope)
     val zooms = Zooms(JsonFile(context, ZOOMS_FILE, scope)).also { context.deleteFile(PAGE_ZOOMS_FILE) }
     var privateZooms = zooms.inMemory()
         private set

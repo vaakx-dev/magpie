@@ -1,5 +1,15 @@
 package app.magpie.browser.theme
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -8,9 +18,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+
+private val CHIP_HEIGHT = 36.dp
+private val TOGGLE_CHIP_HEIGHT = 32.dp
 
 @Composable
 fun SolidButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
@@ -45,4 +62,42 @@ fun IconAction(
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     IconButton(onClick = onClick, modifier = modifier, shape = CONTROL_SHAPE) { Icon(icon, description, tint = tint) }
+}
+
+enum class Emphasis { Primary, Plain }
+
+@Composable
+fun Chip(label: String, emphasis: Emphasis, onClick: () -> Unit, icon: ImageVector? = null) {
+    val colors = MaterialTheme.colorScheme
+    val primary = emphasis == Emphasis.Primary
+    val content = if (primary) colors.surface else colors.onSurface
+    Row(
+        Modifier.height(CHIP_HEIGHT)
+            .clip(CONTROL_SHAPE)
+            .background(if (primary) colors.onSurface else colors.surface)
+            .border(HAIRLINE, if (primary) Color.Transparent else colors.outlineVariant, CONTROL_SHAPE)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon?.let { Icon(it, contentDescription = null, tint = content, modifier = Modifier.size(16.dp)) }
+        Text(label, color = content, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+fun ToggleChip(label: String, on: Boolean, onToggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier.height(TOGGLE_CHIP_HEIGHT)
+            .clip(INNER_SHAPE)
+            .background(if (on) colors.onSurface else colors.surface)
+            .border(HAIRLINE, if (on) Color.Transparent else colors.outlineVariant, INNER_SHAPE)
+            .toggleable(value = on, role = Role.Checkbox, onValueChange = { onToggle() })
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = if (on) colors.surface else colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+    }
 }

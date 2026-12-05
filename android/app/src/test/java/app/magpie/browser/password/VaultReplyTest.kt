@@ -23,13 +23,21 @@ class VaultReplyTest {
 
     @Test
     fun readsLoginsWithMissingFields() {
-        val logins = parseLogins("""[{"id":"1","name":"Example","username":"sam","password":"hunter2","totp":"JBSWY3DP"},{"id":"2","name":"Bare"}]""")
+        val logins = parseLogins(
+            """[{"id":"1","name":"Example","username":"sam","password":"hunter2","totp":"JBSWY3DP","uri":"https://example.com"},{"id":"2","name":"Bare"}]""",
+        )
         assertEquals(
             listOf(
-                Login("1", "Example", "sam", "hunter2", "JBSWY3DP"),
-                Login("2", "Bare", "", "", ""),
+                Login("1", "Example", "sam", "hunter2", "JBSWY3DP", "https://example.com"),
+                Login("2", "Bare", "", "", "", ""),
             ),
             logins,
         )
+    }
+
+    @Test
+    fun readsTotpCodesAndRejectsFailures() {
+        assertEquals(Code("123456", 17), parseCode("""{"code":"123456","remaining":17}"""))
+        assertEquals(null, parseCode("""{"error":"Not a TOTP secret"}"""))
     }
 }
