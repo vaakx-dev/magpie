@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private val reporter = Reporter()
     private val shakeListener by lazy { ShakeListener(this, ::onDeviceShake) }
     private var activePageView: GeckoView? = null
+    private var pageVisible = false
     private var capturingReport = false
     private var resumed = false
 
@@ -66,7 +67,11 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(browser.settings.shakeToReport, reporter.active) { syncShakeListener() }
                 CompositionLocalProvider(LocalFavicons provides browser.favicons, LocalSecrecy provides secrecy, LocalToast provides browser.toast) {
                     if (browser.space.profile == Profile.Private) Secret()
-                    BrowserScreen(browser, onPageView = { activePageView = it })
+                    BrowserScreen(
+                        browser,
+                        onPageView = { activePageView = it },
+                        onPageVisible = { pageVisible = it },
+                    )
                     ReportOverlay(reporter, browser.settings)
                 }
             }
@@ -116,9 +121,10 @@ class MainActivity : ComponentActivity() {
         shakeListener.stop()
         val source = if (secrecy.active || browser.space.profile == Profile.Private) CaptureSource.PageOnly else CaptureSource.Window
         val pageView = activePageView
+        val compositePage = pageVisible
         browser.scope.launch {
             try {
-                val bitmap = captureScreenshot(window, pageView, source)
+                val bitmap = captureScreenshot(window, pageView, source, compositePage)
                 if (isDestroyed || isFinishing) {
                     bitmap?.recycle()
                     return@launch

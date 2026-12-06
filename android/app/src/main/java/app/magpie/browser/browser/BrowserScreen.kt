@@ -80,6 +80,13 @@ import org.mozilla.geckoview.GeckoView
 
 enum class Panel { Typing, Menu, Find, Site, History, Bookmarks, Downloads, Passwords, Settings }
 
+fun pageUncovered(
+    onboardingDone: Boolean,
+    tabBlank: Boolean,
+    tabSwitcherOpen: Boolean,
+    panel: Panel?,
+): Boolean = onboardingDone && !tabBlank && !tabSwitcherOpen && (panel == null || panel == Panel.Find)
+
 private val COVERS_PAGE = setOf(Panel.Typing, Panel.Settings)
 private const val WELCOME_ALPHA = 0.35f
 private val NOTICE_SPACING = 8.dp
@@ -117,8 +124,15 @@ private fun Modifier.clearOfChrome(edge: Edge, chrome: Dp): Modifier = when (edg
 private fun Modifier.aboveKeyboard() = windowInsetsPadding(WindowInsets.imeAnimationTarget)
 
 @Composable
-fun BrowserScreen(browser: Browser, onPageView: (GeckoView?) -> Unit = {}) {
-    if (!browser.settings.onboardingDone) return Onboarding(browser)
+fun BrowserScreen(
+    browser: Browser,
+    onPageView: (GeckoView?) -> Unit = {},
+    onPageVisible: (Boolean) -> Unit = {},
+) {
+    if (!browser.settings.onboardingDone) {
+        LaunchedEffect(Unit) { onPageVisible(false) }
+        return Onboarding(browser)
+    }
     var panel by remember { mutableStateOf<Panel?>(null) }
     var passwords by remember { mutableStateOf(Opening.Browse) }
     val close = {
@@ -140,6 +154,13 @@ fun BrowserScreen(browser: Browser, onPageView: (GeckoView?) -> Unit = {}) {
         hero.hide()
     }
     val swipe = remember { Swipe() }
+    val pageVisible = pageUncovered(
+        onboardingDone = true,
+        tabBlank = tab?.blank != false,
+        tabSwitcherOpen = hero.shown,
+        panel = panel,
+    )
+    LaunchedEffect(pageVisible) { onPageVisible(pageVisible) }
     val fullScreen = tab?.fullScreen == true
     val edge = browser.settings.addressBar
     var chrome by remember { mutableStateOf(0.dp) }

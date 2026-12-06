@@ -16,6 +16,9 @@ import kotlin.coroutines.resume
 
 enum class CaptureSource { Window, PageOnly }
 
+fun shouldCompositePage(source: CaptureSource, hasPageView: Boolean, pageVisible: Boolean): Boolean =
+    source == CaptureSource.Window && hasPageView && pageVisible
+
 private suspend fun copyWindow(window: Window): Bitmap? {
     val width = window.decorView.width
     val height = window.decorView.height
@@ -56,8 +59,9 @@ private fun compositePage(windowBitmap: Bitmap, pageBitmap: Bitmap, destination:
     return windowBitmap
 }
 
-private suspend fun captureWindow(window: Window, pageView: GeckoView?): Bitmap? {
+private suspend fun captureWindow(window: Window, pageView: GeckoView?, pageVisible: Boolean): Bitmap? {
     val windowBitmap = copyWindow(window)
+    if (!shouldCompositePage(CaptureSource.Window, pageView != null, pageVisible)) return windowBitmap
     val pageBounds = pageView?.let(::viewBoundsInWindow)
     val pageBitmap = if (pageView != null && (windowBitmap == null || pageBounds != null)) {
         pageView.capturePixelsBitmap()
@@ -75,7 +79,12 @@ private suspend fun captureWindow(window: Window, pageView: GeckoView?): Bitmap?
     }
 }
 
-suspend fun captureScreenshot(window: Window, pageView: GeckoView?, source: CaptureSource): Bitmap? = when (source) {
-    CaptureSource.Window -> captureWindow(window, pageView)
+suspend fun captureScreenshot(
+    window: Window,
+    pageView: GeckoView?,
+    source: CaptureSource,
+    pageVisible: Boolean = true,
+): Bitmap? = when (source) {
+    CaptureSource.Window -> captureWindow(window, pageView, pageVisible)
     CaptureSource.PageOnly -> pageView?.capturePixelsBitmap()
 }
