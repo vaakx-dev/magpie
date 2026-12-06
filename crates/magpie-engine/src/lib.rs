@@ -3,5 +3,7 @@ pub mod blocker;
 pub mod file;
 pub mod focus;
 pub mod sponsorblock;
+pub mod telemetry;
 pub mod tracking;
 pub mod update;
+pub mod web_engine;
