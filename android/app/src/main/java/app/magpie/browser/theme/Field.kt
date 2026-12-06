@@ -54,12 +54,13 @@ fun Field(
     label: String?,
     modifier: Modifier = Modifier,
     keyboard: KeyboardType = KeyboardType.Text,
+    lineLimits: TextFieldLineLimits = TextFieldLineLimits.SingleLine,
     onDone: (() -> Unit)? = null,
 ) {
     TextField(
         state = state,
         label = label?.let { { Text(it) } },
-        lineLimits = TextFieldLineLimits.SingleLine,
+        lineLimits = lineLimits,
         shape = CONTROL_SHAPE,
         keyboardOptions = KeyboardOptions(
             keyboardType = keyboard,

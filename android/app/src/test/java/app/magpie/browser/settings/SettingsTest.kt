@@ -69,4 +69,19 @@ class SettingsTest {
         assertEquals(Edge.Top, restarted.addressBar)
         assertEquals(Edge.Top, restored.addressBar)
     }
+
+    @Test
+    fun shakeToReportAndDiagnosticsRememberChoicesAcrossRestarts() {
+        val preferences = MemoryPreferences()
+        val initial = Settings(preferences)
+        assertTrue(initial.shakeToReport)
+        assertFalse(initial.reportDiagnostics)
+
+        initial.shakeToReport = false
+        initial.reportDiagnostics = true
+
+        val restarted = Settings(preferences)
+        assertFalse(restarted.shakeToReport)
+        assertTrue(restarted.reportDiagnostics)
+    }
 }

@@ -117,7 +117,7 @@ private fun Modifier.clearOfChrome(edge: Edge, chrome: Dp): Modifier = when (edg
 private fun Modifier.aboveKeyboard() = windowInsetsPadding(WindowInsets.imeAnimationTarget)
 
 @Composable
-fun BrowserScreen(browser: Browser) {
+fun BrowserScreen(browser: Browser, onPageView: (GeckoView?) -> Unit = {}) {
     if (!browser.settings.onboardingDone) return Onboarding(browser)
     var panel by remember { mutableStateOf<Panel?>(null) }
     var passwords by remember { mutableStateOf(Opening.Browse) }
@@ -177,7 +177,16 @@ fun BrowserScreen(browser: Browser) {
         if (!fullScreen && edge == Edge.Top) bar()
         Box(Modifier.weight(1f).fillMaxWidth().then(clear).then(keyboard).onGloballyPositioned { hero.page = it.bounds() }) {
             val pullable = panel == null && !hero.shown && !fullScreen && tab?.blank == false
-            tab?.let { Page(it, pullable, onView = { created -> hero.view = created }) }
+            tab?.let {
+                Page(
+                    it,
+                    pullable,
+                    onView = { created ->
+                        hero.view = created
+                        onPageView(created)
+                    },
+                )
+            }
             if (!fullScreen) {
                 if (tab?.blank != false) Welcome()
                 Progress(tab?.progress ?: PROGRESS_DONE)

@@ -3,6 +3,7 @@ package app.magpie.browser.settings
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -70,15 +71,26 @@ fun General(browser: Browser) {
     val settings = browser.settings
     Section("Browsing")
     Card(
-        listOf {
-            SwitchItem(
-                Icons.Outlined.SwipeLeft,
-                "Swipe address bar to switch tabs",
-                checked = settings.swipeTabs,
-                onChange = { settings.swipeTabs = it },
-                detail = "Swipe ${settings.addressBar.towardPage} on it to see all tabs",
-            )
-        },
+        listOf(
+            {
+                SwitchItem(
+                    Icons.Outlined.SwipeLeft,
+                    "Swipe address bar to switch tabs",
+                    checked = settings.swipeTabs,
+                    onChange = { settings.swipeTabs = it },
+                    detail = "Swipe ${settings.addressBar.towardPage} on it to see all tabs",
+                )
+            },
+            {
+                SwitchItem(
+                    Icons.Outlined.BugReport,
+                    "Shake to report",
+                    checked = settings.shakeToReport,
+                    onChange = { settings.shakeToReport = it },
+                    detail = "Shake your device to capture a screenshot and report a problem",
+                )
+            },
+        ),
     )
     Section("Spaces")
     Card(

@@ -9,6 +9,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 class Secrecy(private val window: Window) {
     private var holders = 0
 
+    val active: Boolean get() = holders > 0
+
     fun hold() {
         if (holders++ == 0) window.addFlags(FLAG_SECURE)
     }

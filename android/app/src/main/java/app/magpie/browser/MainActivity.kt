@@ -26,6 +26,11 @@ import app.magpie.browser.favicon.LocalFavicons
 import app.magpie.browser.privacy.LocalSecrecy
 import app.magpie.browser.privacy.Secrecy
 import app.magpie.browser.privacy.Secret
+import app.magpie.browser.report.CaptureSource
+import app.magpie.browser.report.ReportOverlay
+import app.magpie.browser.report.Reporter
+import app.magpie.browser.report.ShakeListener
+import app.magpie.browser.report.captureScreenshot
 import app.magpie.browser.settings.ThemeMode
 import app.magpie.browser.space.Profile
 import app.magpie.browser.theme.LocalToast
@@ -33,6 +38,7 @@ import app.magpie.browser.theme.MagpieTheme
 import app.magpie.browser.theme.dark
 import app.magpie.browser.theme.frame
 import kotlinx.coroutines.launch
+import org.mozilla.geckoview.GeckoView
 
 private val NIGHT_MODES = mapOf(
     ThemeMode.System to UiModeManager.MODE_NIGHT_AUTO,
@@ -43,6 +49,11 @@ private val NIGHT_MODES = mapOf(
 class MainActivity : ComponentActivity() {
     private val browser get() = (application as Magpie).browser
     private val secrecy by lazy { Secrecy(window) }
+    private val reporter = Reporter()
+    private val shakeListener by lazy { ShakeListener(this, ::onDeviceShake) }
+    private var activePageView: GeckoView? = null
+    private var capturingReport = false
+    private var resumed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,9 +63,11 @@ class MainActivity : ComponentActivity() {
             MagpieTheme(browser.settings.theme) {
                 SystemBars()
                 FullScreen()
+                LaunchedEffect(browser.settings.shakeToReport, reporter.active) { syncShakeListener() }
                 CompositionLocalProvider(LocalFavicons provides browser.favicons, LocalSecrecy provides secrecy, LocalToast provides browser.toast) {
                     if (browser.space.profile == Profile.Private) Secret()
-                    BrowserScreen(browser)
+                    BrowserScreen(browser, onPageView = { activePageView = it })
+                    ReportOverlay(reporter, browser.settings)
                 }
             }
         }
@@ -65,6 +78,18 @@ class MainActivity : ComponentActivity() {
         browser.resume()
     }
 
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        syncShakeListener()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        resumed = false
+        shakeListener.stop()
+    }
+
     override fun onStop() {
         super.onStop()
         browser.background()
@@ -73,7 +98,37 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        reporter.dismiss()
         if (isFinishing) browser.exit()
+    }
+
+    private fun syncShakeListener() {
+        if (resumed && browser.settings.shakeToReport && !reporter.active) {
+            shakeListener.start()
+        } else {
+            shakeListener.stop()
+        }
+    }
+
+    private fun onDeviceShake() {
+        if (!resumed || !browser.settings.shakeToReport || reporter.active || capturingReport) return
+        capturingReport = true
+        shakeListener.stop()
+        val source = if (secrecy.active || browser.space.profile == Profile.Private) CaptureSource.PageOnly else CaptureSource.Window
+        val pageView = activePageView
+        browser.scope.launch {
+            try {
+                val bitmap = captureScreenshot(window, pageView, source)
+                if (isDestroyed || isFinishing) {
+                    bitmap?.recycle()
+                    return@launch
+                }
+                reporter.trigger(bitmap)
+            } finally {
+                capturingReport = false
+                syncShakeListener()
+            }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

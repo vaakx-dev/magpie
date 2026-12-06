@@ -76,6 +76,8 @@ private const val FORCE_DARK_SITES = "force_dark_sites"
 private const val MENU_SIDE = "menu_side"
 private const val ADDRESS_BAR = "address_bar"
 private const val SWIPE_TABS = "swipe_tabs"
+private const val SHAKE_TO_REPORT = "shake_to_report"
+private const val REPORT_DIAGNOSTICS = "report_diagnostics"
 private const val BACKGROUND_PLAY = "background_play"
 private const val AUTO_UPDATE = "auto_update"
 private const val UPDATE_CHANNEL = "update_channel"
@@ -105,6 +107,8 @@ private val KEYS = setOf(
     MENU_SIDE,
     ADDRESS_BAR,
     SWIPE_TABS,
+    SHAKE_TO_REPORT,
+    REPORT_DIAGNOSTICS,
     BACKGROUND_PLAY,
     AUTO_UPDATE,
     UPDATE_CHANNEL,
@@ -164,6 +168,10 @@ class Settings(private val preferences: SharedPreferences) {
     }
 
     var swipeTabs: Boolean by stored({ preferences.getBoolean(SWIPE_TABS, true) }) { putBoolean(SWIPE_TABS, it) }
+
+    var shakeToReport: Boolean by stored({ preferences.getBoolean(SHAKE_TO_REPORT, true) }) { putBoolean(SHAKE_TO_REPORT, it) }
+
+    var reportDiagnostics: Boolean by stored({ preferences.getBoolean(REPORT_DIAGNOSTICS, false) }) { putBoolean(REPORT_DIAGNOSTICS, it) }
 
     var backgroundPlay: Boolean by stored({ preferences.getBoolean(BACKGROUND_PLAY, true) }) { putBoolean(BACKGROUND_PLAY, it) }
 

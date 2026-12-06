@@ -25,7 +25,7 @@ private fun thumbnail(page: Bitmap): ImageBitmap? {
     return scaled?.asImageBitmap()
 }
 
-private suspend fun GeckoView.pixels(): Bitmap? = suspendCancellableCoroutine { continuation ->
+suspend fun GeckoView.capturePixelsBitmap(): Bitmap? = suspendCancellableCoroutine { continuation ->
     capturePixels().accept(
         { page -> continuation.resume(page) { _, late, _ -> late?.recycle() } },
         { continuation.resume(null) },
@@ -33,6 +33,6 @@ private suspend fun GeckoView.pixels(): Bitmap? = suspendCancellableCoroutine { 
 }
 
 suspend fun snapshot(view: GeckoView): ImageBitmap? {
-    val page = view.pixels() ?: return null
+    val page = view.capturePixelsBitmap() ?: return null
     return withContext(Dispatchers.Default) { thumbnail(page) }
 }

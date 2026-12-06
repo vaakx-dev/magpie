@@ -15,7 +15,7 @@ enum class Category(val label: String, val icon: ImageVector, private val terms:
     General(
         "General",
         Icons.Outlined.Layers,
-        listOf("Swipe address bar to switch tabs", "Spaces", "Profiles", "New space", "Rename space", "Clear profile data", "Delete space", "Backup", "Export Magpie backup", "Import Magpie backup"),
+        listOf("Swipe address bar to switch tabs", "Shake to report", "Spaces", "Profiles", "New space", "Rename space", "Clear profile data", "Delete space", "Backup", "Export Magpie backup", "Import Magpie backup"),
     ),
     Appearance("Appearance", Icons.Outlined.Palette, listOf("Theme", "Menu side", "Address bar") + MenuSide.entries.map(MenuSide::placement)),
     Search("Search", Icons.Outlined.Search, listOf("Default search engine", "Custom search engine") + SearchEngine.entries.map(SearchEngine::label)),
