@@ -81,7 +81,7 @@ class Biometric(private val context: Context) {
 
     val available: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            context.getSystemService(BiometricManager::class.java).canAuthenticate(BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+            context.getSystemService(BiometricManager::class.java)?.canAuthenticate(BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
 
     suspend fun enroll(activity: Activity, key: ByteArray): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false

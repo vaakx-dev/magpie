@@ -8,11 +8,11 @@ import android.hardware.SensorManager
 import kotlin.math.sqrt
 
 private const val EARTH_GRAVITY = 9.80665f
-private const val DEFAULT_THRESHOLD_G = 2.7f
+private const val DEFAULT_THRESHOLD_G = 2.2f
 private const val DEFAULT_REQUIRED_PEAKS = 2
-private const val DEFAULT_WINDOW_MS = 600L
+private const val DEFAULT_WINDOW_MS = 700L
 private const val DEFAULT_COOLDOWN_MS = 2000L
-private const val DEFAULT_PEAK_GAP_MS = 150L
+private const val DEFAULT_PEAK_GAP_MS = 120L
 private const val NEVER = Long.MIN_VALUE / 4
 
 class ShakeDetector(
@@ -65,7 +65,7 @@ class ShakeListener(
     fun start() {
         if (active || manager == null || accelerometer == null) return
         detector.reset()
-        active = manager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_UI)
+        active = manager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME)
     }
 
     fun stop() {
