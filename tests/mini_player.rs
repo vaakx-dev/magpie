@@ -103,3 +103,18 @@ fn reads_media_messages_and_ignores_other_page_messages() {
     );
     assert_eq!(track("\"hidden{display:none}\""), None);
 }
+
+#[test]
+fn caches_measured_widths_per_text_and_invalidates_on_track_change() {
+    let mut player = Player::default();
+    assert_eq!(player.title_px("The FINAL Balance Changes"), None);
+
+    assert!(player.measure_title("The FINAL Balance Changes", 210.0));
+    assert!(!player.measure_title("The FINAL Balance Changes", 210.0));
+    assert_eq!(player.title_px("The FINAL Balance Changes"), Some(210.0));
+    assert_eq!(player.title_px("Next Video"), None);
+
+    assert!(player.measure_subtitle("Channel Name", 95.0));
+    assert_eq!(player.subtitle_px("Channel Name"), Some(95.0));
+    assert_eq!(player.subtitle_px("Other Channel"), None);
+}

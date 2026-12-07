@@ -6,9 +6,37 @@ pub struct Candidate {
     pub playing: bool,
 }
 
+#[derive(Debug, PartialEq)]
+struct Measured {
+    text: String,
+    width_px: f32,
+}
+
 #[derive(Debug, Default)]
 pub struct Player {
     held: Option<TabId>,
+    title: Option<Measured>,
+    subtitle: Option<Measured>,
+}
+
+fn measure(slot: &mut Option<Measured>, text: &str, width_px: f32) -> bool {
+    if slot
+        .as_ref()
+        .is_some_and(|saved| saved.text == text && saved.width_px == width_px)
+    {
+        return false;
+    }
+    *slot = Some(Measured {
+        text: text.to_owned(),
+        width_px,
+    });
+    true
+}
+
+fn measured_width(slot: &Option<Measured>, text: &str) -> Option<f32> {
+    slot.as_ref()
+        .filter(|saved| saved.text == text)
+        .map(|saved| saved.width_px)
 }
 
 impl Player {
@@ -39,5 +67,21 @@ impl Player {
         if self.held == Some(tab) {
             self.release();
         }
+    }
+
+    pub fn title_px(&self, text: &str) -> Option<f32> {
+        measured_width(&self.title, text)
+    }
+
+    pub fn subtitle_px(&self, text: &str) -> Option<f32> {
+        measured_width(&self.subtitle, text)
+    }
+
+    pub fn measure_title(&mut self, text: &str, width_px: f32) -> bool {
+        measure(&mut self.title, text, width_px)
+    }
+
+    pub fn measure_subtitle(&mut self, text: &str, width_px: f32) -> bool {
+        measure(&mut self.subtitle, text, width_px)
     }
 }

@@ -10,11 +10,14 @@ use futures::{
     StreamExt,
     channel::mpsc::{UnboundedSender, unbounded},
 };
-use gpui::{ClickEvent, Context, Div, Stateful, Task, div, prelude::*, px, relative, rgba};
+use gpui::{
+    ClickEvent, Context, Div, MouseButton, Stateful, Task, div, prelude::*, px, relative, rgba,
+};
 use serde_json::Value;
 
 use super::{
     browser::Browser,
+    context_menu::Target,
     icon::Icon,
     surface::{Colors, tint},
     toolbar::icon_button,
@@ -253,7 +256,11 @@ impl Browser {
             .on_click(cx.listener(|browser, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 browser.toggle_downloads(window, cx);
-            }));
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                self.context_menu_opener(Target::Downloads, cx),
+            );
         Some(button)
     }
 }

@@ -1,17 +1,21 @@
 mod player;
 
 use gpui::{
-    AnyElement, App, Context, Div, Entity, SharedString, Stateful, div, prelude::*, px, rgba,
+    AnyElement, App, Context, Div, Entity, MouseButton, SharedString, Stateful, div, prelude::*,
+    px, rgba,
 };
 
 pub use player::{Candidate, Player};
 
 use super::{
     browser::Browser,
+    context_menu::Target,
     favicon::site_icon,
-    icon::Icon,
+    frame::INSET_PX,
+    icon::{ICON_PX, Icon},
+    marquee::{Marquee, marquee},
     surface::{CONTROL_CORNER_PX, PANEL_CORNER_PX, tint},
-    tab::row_button,
+    tab::{ROW_BUTTON_PX, row_button},
     toolbar::icon_button,
 };
 use crate::{
@@ -25,7 +29,11 @@ use magpie_engine::blocker::site;
 
 const CONTROL_ICON_PX: f32 = 14.0;
 const PLAY_BUTTON_PX: f32 = 26.0;
+const CARD_PADDING_PX: f32 = 8.0;
+const HEADING_GAP_PX: f32 = 8.0;
 const BUTTON_HIGHLIGHT_ALPHA: u8 = 0x2e;
+const FNV_OFFSET: u64 = 0xcbf29ce484222325;
+const FNV_PRIME: u64 = 0x100000001b3;
 const PREVIOUS: Skip = Skip {
     id: "mini-player-previous",
     icon: Icon::SkipBack,
@@ -67,6 +75,14 @@ fn subtitle(view: &WebView) -> SharedString {
         .filter(|artist| !artist.is_empty())
         .unwrap_or_else(host)
         .into()
+}
+
+fn line_id(tab: TabId, text: &str) -> u64 {
+    text.as_bytes()
+        .iter()
+        .fold(FNV_OFFSET ^ tab.0, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME)
+        })
 }
 
 fn toggle_icon(playback: Playback) -> Icon {
@@ -118,7 +134,18 @@ impl Browser {
         })
     }
 
-    fn control_media(&mut self, tab: TabId, control: Control, cx: &mut Context<Self>) {
+    pub(super) fn media_playback(&self, tab: TabId, cx: &App) -> Option<Playback> {
+        Some(playback(self.media_view(tab, cx)?.read(cx)))
+    }
+
+    pub(super) fn media_url(&self, tab: TabId, cx: &App) -> Option<String> {
+        self.media_view(tab, cx)?
+            .read(cx)
+            .url()
+            .map(ToString::to_string)
+    }
+
+    pub(super) fn control_media(&mut self, tab: TabId, control: Control, cx: &mut Context<Self>) {
         let Some(view) = self.media_view(tab, cx) else {
             return;
         };
@@ -127,9 +154,30 @@ impl Browser {
         cx.notify();
     }
 
-    fn dismiss_media(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn dismiss_media(&mut self, cx: &mut Context<Self>) {
         self.player.release();
         cx.notify();
+    }
+
+    fn measure_media_title(&mut self, text: &str, width_px: f32, cx: &mut Context<Self>) {
+        if self.player.measure_title(text, width_px) {
+            cx.notify();
+        }
+    }
+
+    fn measure_media_subtitle(&mut self, text: &str, width_px: f32, cx: &mut Context<Self>) {
+        if self.player.measure_subtitle(text, width_px) {
+            cx.notify();
+        }
+    }
+
+    fn track_width_px(&self, paused: bool) -> f32 {
+        let dismiss = match paused {
+            true => ROW_BUTTON_PX + HEADING_GAP_PX,
+            false => 0.0,
+        };
+        let reserved = 2.0 * INSET_PX + 2.0 * CARD_PADDING_PX + ICON_PX + HEADING_GAP_PX + dismiss;
+        (self.sidebar_width_px() - reserved).max(0.0)
     }
 
     fn skip_button(&self, tab: TabId, skip: Skip, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -187,8 +235,55 @@ impl Browser {
             .on_click(cx.listener(|browser, _, _, cx| browser.dismiss_media(cx)))
     }
 
-    fn track_details(&self, playing: &Playing, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn title_line(&self, playing: &Playing, width_px: f32, cx: &Context<Self>) -> Div {
+        let browser = cx.weak_entity();
+        let text = playing.title.clone();
+        let measured_text = text.clone();
+        let line = Marquee {
+            id: ("mini-player-title", line_id(playing.tab, &text)).into(),
+            text,
+            width_px,
+            text_px: self.player.title_px(&playing.title),
+        };
+        marquee(line, move |text_px, cx| {
+            browser
+                .update(cx, |browser, cx| {
+                    browser.measure_media_title(&measured_text, text_px, cx)
+                })
+                .ok();
+        })
+        .font_weight(gpui::FontWeight::MEDIUM)
+    }
+
+    fn subtitle_line(&self, playing: &Playing, width_px: f32, cx: &Context<Self>) -> Div {
+        let browser = cx.weak_entity();
+        let text = playing.subtitle.clone();
+        let measured_text = text.clone();
+        let line = Marquee {
+            id: ("mini-player-subtitle", line_id(playing.tab, &text)).into(),
+            text,
+            width_px,
+            text_px: self.player.subtitle_px(&playing.subtitle),
+        };
+        marquee(line, move |text_px, cx| {
+            browser
+                .update(cx, |browser, cx| {
+                    browser.measure_media_subtitle(&measured_text, text_px, cx)
+                })
+                .ok();
+        })
+        .text_xs()
+        .text_color(rgba(self.colors().muted))
+    }
+
+    fn track_details(
+        &self,
+        playing: &Playing,
+        paused: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let tab = playing.tab;
+        let width_px = self.track_width_px(paused);
         div()
             .id("mini-player-track")
             .flex_1()
@@ -197,19 +292,8 @@ impl Browser {
             .flex_col()
             .cursor_pointer()
             .on_click(cx.listener(move |browser, _, _, cx| browser.activate(tab, cx)))
-            .child(
-                div()
-                    .truncate()
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .child(playing.title.clone()),
-            )
-            .child(
-                div()
-                    .truncate()
-                    .text_xs()
-                    .text_color(rgba(self.colors().muted))
-                    .child(playing.subtitle.clone()),
-            )
+            .child(self.title_line(playing, width_px, cx))
+            .child(self.subtitle_line(playing, width_px, cx))
     }
 
     fn transport(&self, playing: &Playing, cx: &mut Context<Self>) -> Div {
@@ -235,7 +319,7 @@ impl Browser {
             .items_center()
             .gap_2()
             .child(favicon)
-            .child(self.track_details(&playing, cx))
+            .child(self.track_details(&playing, paused, cx))
             .when(paused, |heading| heading.child(self.dismiss_button(cx)));
         let card = div()
             .flex_none()
@@ -246,6 +330,10 @@ impl Browser {
             .rounded(px(PANEL_CORNER_PX))
             .bg(rgba(colors.row_active))
             .shadow_sm()
+            .on_mouse_down(
+                MouseButton::Right,
+                self.context_menu_opener(Target::Media(playing.tab), cx),
+            )
             .child(heading)
             .child(self.transport(&playing, cx));
         Some(card.into_any_element())
@@ -255,11 +343,16 @@ impl Browser {
         let playing = self.playing(cx)?;
         let tab = playing.tab;
         let colors = self.colors();
-        let button = icon_button("mini-player-button", toggle_icon(playing.playback), colors)
-            .bg(tint(colors.text, BUTTON_HIGHLIGHT_ALPHA))
-            .on_click(cx.listener(move |browser, _, _, cx| {
-                browser.control_media(tab, Control::Toggle, cx)
-            }));
+        let button =
+            icon_button("mini-player-button", toggle_icon(playing.playback), colors)
+                .bg(tint(colors.text, BUTTON_HIGHLIGHT_ALPHA))
+                .on_click(cx.listener(move |browser, _, _, cx| {
+                    browser.control_media(tab, Control::Toggle, cx)
+                }))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    self.context_menu_opener(Target::Media(tab), cx),
+                );
         Some(button.into_any_element())
     }
 }

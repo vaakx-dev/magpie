@@ -9,6 +9,7 @@ use super::{
     Back, Forward, Reload, ToggleSidebar,
     browser::Browser,
     command::{Mode, Target},
+    context_menu::Target as MenuTarget,
     field::Field,
     icon::Icon,
     sidebar::Density,
@@ -81,6 +82,10 @@ impl Browser {
             .flex_none()
             .items_center()
             .gap(px(NAVIGATION_GAP_PX))
+            .on_mouse_down(
+                MouseButton::Right,
+                self.context_menu_opener(MenuTarget::Navigation, cx),
+            )
             .child(
                 nav_button("back", Icon::ArrowLeft, back, colors).on_click(
                     cx.listener(|browser, _, window, cx| browser.back(&Back, window, cx)),
@@ -201,6 +206,21 @@ impl Browser {
         cx.notify();
     }
 
+    pub(super) fn address_field(&self) -> Option<&Entity<Field>> {
+        self.address_edit.as_ref().map(|edit| &edit.field)
+    }
+
+    pub(super) fn paste_and_go(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        self.address_edit = None;
+        self.focus.focus(window);
+        let url = destination(trimmed, &self.settings().general.search).url();
+        self.open(url, Target::Current, cx);
+    }
+
     pub(super) fn stop_editing_address(&mut self, cx: &mut Context<Self>) {
         self.address_edit = None;
         cx.notify();
@@ -285,7 +305,11 @@ impl Browser {
             .rounded(px(CONTROL_CORNER_PX))
             .border_1()
             .border_color(transparent_black())
-            .bg(rgba(self.colors().surface));
+            .bg(rgba(self.colors().surface))
+            .on_mouse_down(
+                MouseButton::Right,
+                self.context_menu_opener(MenuTarget::AddressBar, cx),
+            );
         match &self.address_edit {
             Some(edit) => self.address_editor(bar, edit, cx),
             None => self.address_display(bar, cx),

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gpui::{App, Context, Div, ElementId, MouseButton, Stateful, Svg, div, prelude::*, px, rgba};
 
 use super::{
@@ -7,7 +9,7 @@ use super::{
 use crate::{storage::session::TabId, webview::sleep::IDLE_BEFORE_SLEEP};
 
 const ASLEEP_OPACITY: f32 = 0.55;
-const ROW_BUTTON_PX: f32 = 20.0;
+pub(super) const ROW_BUTTON_PX: f32 = 20.0;
 
 pub fn row_button(id: impl Into<ElementId>, icon: Svg, colors: &Colors) -> Stateful<Div> {
     let overlay = colors.overlay;
@@ -28,6 +30,39 @@ impl Browser {
         for pane in self.live.values().flatten() {
             pane.view
                 .update(cx, |view, cx| view.rest(IDLE_BEFORE_SLEEP, cx));
+        }
+    }
+
+    pub(super) fn can_sleep(&self, id: TabId, cx: &App) -> bool {
+        if self.current().active == Some(id) {
+            return false;
+        }
+        let Some(panes) = self.live.get(&id) else {
+            return false;
+        };
+        panes.iter().any(|pane| {
+            let view = pane.view.read(cx);
+            !view.asleep() && !view.audio().playing
+        })
+    }
+
+    pub(super) fn sleep_tab(&mut self, id: TabId, cx: &mut Context<Self>) {
+        let Some(panes) = self.live.get(&id) else {
+            return;
+        };
+        for pane in panes {
+            pane.view
+                .update(cx, |view, cx| view.rest(Duration::ZERO, cx));
+        }
+    }
+
+    pub(super) fn reload_tab(&mut self, id: TabId, cx: &mut Context<Self>) {
+        let Some(panes) = self.live.get(&id) else {
+            self.activate(id, cx);
+            return;
+        };
+        for pane in panes {
+            pane.view.update(cx, |view, cx| view.reload(cx));
         }
     }
 

@@ -226,7 +226,11 @@ impl Browser {
         let row = self
             .drop_zone(row, zones, cx)
             .hover(move |row| row.bg(rgba(row_hover)))
-            .on_click(cx.listener(move |browser, _, _, cx| browser.toggle_folder(id, cx)));
+            .on_click(cx.listener(move |browser, _, _, cx| browser.toggle_folder(id, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                self.context_menu_opener(Target::Folder(id), cx),
+            );
         let row = match self.density() {
             Density::Compact => compact_row(row).child(icon.tinted(muted)),
             Density::Roomy => roomy_row(row, depth)
@@ -338,7 +342,8 @@ impl Browser {
         )
     }
 
-    fn space_name(&self) -> Div {
+    fn space_name(&self, cx: &mut Context<Self>) -> Div {
+        let id = self.current().id;
         frame::drag()
             .min_w_0()
             .flex()
@@ -347,6 +352,10 @@ impl Browser {
             .text_xs()
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(rgba(self.colors().muted))
+            .on_mouse_down(
+                MouseButton::Right,
+                self.context_menu_opener(Target::Space(id), cx),
+            )
             .child(
                 div()
                     .min_w_0()
@@ -360,7 +369,7 @@ impl Browser {
         let switcher = div().flex().gap_1().pt_2();
         let switcher = match self.density() {
             Density::Compact => switcher.flex_col().items_center(),
-            Density::Roomy => switcher.child(self.space_name()),
+            Density::Roomy => switcher.child(self.space_name(cx)),
         };
         switcher
             .children(self.space_buttons(cx))
@@ -467,6 +476,10 @@ impl Browser {
                     browser.stop_peeking(cx);
                 }
             }))
+            .on_mouse_down(
+                MouseButton::Right,
+                self.context_menu_opener(Target::Sidebar, cx),
+            )
             .w(px(self.sidebar_width_px()))
             .h_full()
             .flex_none()

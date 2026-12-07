@@ -623,11 +623,16 @@ impl Browser {
         self.show_page(Page::Settings, cx);
     }
 
-    fn show_downloads(&mut self, _: &ShowDownloads, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_downloads(
+        &mut self,
+        _: &ShowDownloads,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.show_page(Page::Downloads, cx);
     }
 
-    fn show_history(&mut self, _: &ShowHistory, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_history(&mut self, _: &ShowHistory, _: &mut Window, cx: &mut Context<Self>) {
         self.show_page(Page::History, cx);
     }
 
@@ -745,7 +750,7 @@ impl Browser {
         self.with_view(cx, WebView::reload);
     }
 
-    fn hard_reload(&mut self, _: &HardReload, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn hard_reload(&mut self, _: &HardReload, _: &mut Window, cx: &mut Context<Self>) {
         self.with_view(cx, WebView::hard_reload);
     }
 

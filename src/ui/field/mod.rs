@@ -147,6 +147,36 @@ impl Field {
         self.buffer.text()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.buffer.text().is_empty()
+    }
+
+    pub fn has_selection(&self) -> bool {
+        !self.buffer.selected().is_empty() && !self.secret_kept()
+    }
+
+    pub fn select_all_text(&mut self, cx: &mut Context<Self>) {
+        self.select(Buffer::select_all, cx);
+    }
+
+    pub fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            return;
+        };
+        let line = text.replace(['\r', '\n'], " ");
+        self.edit(|buffer| buffer.insert(&line), cx);
+    }
+
+    pub fn copy_text(&self, cx: &mut Context<Self>) {
+        self.copy_selection(cx);
+    }
+
+    pub fn cut_selection(&mut self, cx: &mut Context<Self>) {
+        if self.copy_selection(cx) {
+            self.edit(|buffer| buffer.insert(""), cx);
+        }
+    }
+
     pub fn revealed(&self) -> bool {
         self.mask == Mask::Revealed
     }
@@ -270,7 +300,7 @@ impl Field {
     }
 
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
-        self.select(Buffer::select_all, cx);
+        self.select_all_text(cx);
     }
 
     fn backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
@@ -298,21 +328,15 @@ impl Field {
     }
 
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
-            return;
-        };
-        let line = text.replace(['\r', '\n'], " ");
-        self.edit(|buffer| buffer.insert(&line), cx);
+        self.paste_clipboard(cx);
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        self.copy_selection(cx);
+        self.copy_text(cx);
     }
 
     fn cut(&mut self, _: &Cut, _: &mut Window, cx: &mut Context<Self>) {
-        if self.copy_selection(cx) {
-            self.edit(|buffer| buffer.insert(""), cx);
-        }
+        self.cut_selection(cx);
     }
 
     fn copy_selection(&self, cx: &mut Context<Self>) -> bool {

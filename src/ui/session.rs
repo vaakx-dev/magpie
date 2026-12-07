@@ -337,6 +337,30 @@ impl Browser {
         self.drop_tab(id, cx);
     }
 
+    pub(super) fn close_other_tabs(&mut self, keep: TabId, cx: &mut Context<Self>) {
+        let others: Vec<TabId> = self
+            .current()
+            .today
+            .iter()
+            .map(|tab| tab.id)
+            .filter(|id| *id != keep)
+            .collect();
+        for id in others {
+            self.close(id, cx);
+        }
+    }
+
+    pub(super) fn close_tabs_below(&mut self, id: TabId, cx: &mut Context<Self>) {
+        let today = &self.current().today;
+        let Some(index) = today.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        let below: Vec<TabId> = today[index + 1..].iter().map(|tab| tab.id).collect();
+        for tab in below {
+            self.close(tab, cx);
+        }
+    }
+
     pub(super) fn remove_pinned(&mut self, id: TabId, cx: &mut Context<Self>) {
         let Some(space) = self.store.session.space_of(id) else {
             return;
