@@ -15,6 +15,12 @@ use super::{
     sync,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeleteMode {
+    Trash,
+    Permanent,
+}
+
 #[derive(Clone)]
 pub struct Client {
     agent: ureq::Agent,
@@ -154,5 +160,27 @@ impl Client {
         let request = authorized(identified(self.agent.put(&address)), access_token);
         let body = send_json(request, edit)?.success()?;
         Ok(serde_json::from_str(&body)?)
+    }
+
+    pub fn delete(
+        &self,
+        server: &Server,
+        access_token: &str,
+        id: &CipherId,
+        mode: DeleteMode,
+    ) -> Result<(), Error> {
+        let reply = match mode {
+            DeleteMode::Trash => {
+                let address = format!("{}/ciphers/{}/delete", server.api(), id.0);
+                let request = authorized(identified(self.agent.put(&address)), access_token);
+                read(request.send_empty())?
+            }
+            DeleteMode::Permanent => {
+                let address = format!("{}/ciphers/{}", server.api(), id.0);
+                let request = authorized(identified(self.agent.delete(&address)), access_token);
+                read(request.call())?
+            }
+        };
+        reply.success().map(drop)
     }
 }

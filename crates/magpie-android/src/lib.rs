@@ -1,6 +1,8 @@
 mod address;
+mod backup;
 mod focus;
 pub mod guard;
+mod import;
 mod java;
 mod popup;
 mod sponsorblock;
@@ -17,7 +19,11 @@ use jni::{
     objects::{JByteArray, JClass, JString},
     sys::{JNI_FALSE, jboolean, jbyteArray, jstring},
 };
-use magpie_engine::{bitwarden::NewLogin, blocker::snapshot, sponsorblock::Bridge};
+use magpie_engine::{
+    bitwarden::{DeleteMode, NewLogin},
+    blocker::{CustomFilters, snapshot},
+    sponsorblock::Bridge,
+};
 
 const FILTERS_FOLDER: &str = "filters";
 const BITWARDEN_FOLDER: &str = "bitwarden";
@@ -472,5 +478,138 @@ pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_updateCheck<'loca
             &mut env,
             &update::latest(Path::new(&data_dir), &version, &abis, &channel),
         )
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_filtersRefreshWithCustom<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    data_dir: JString<'local>,
+    custom_json: JString<'local>,
+) -> jbyteArray {
+    guard::call(null_mut(), || {
+        let (Some(data_dir), Some(custom_json)) = (
+            java::text(&mut env, &data_dir),
+            java::text(&mut env, &custom_json),
+        ) else {
+            return null_mut();
+        };
+        let custom: CustomFilters = serde_json::from_str(&custom_json).unwrap_or_default();
+        snapshot::refreshed_with_custom(&PathBuf::from(data_dir).join(FILTERS_FOLDER), &custom)
+            .inspect(|bytes| popup::adopt(bytes))
+            .map_or(null_mut(), |bytes| java::bytes(&mut env, &bytes))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_filtersRebuildWithCustom<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    data_dir: JString<'local>,
+    custom_json: JString<'local>,
+) -> jbyteArray {
+    guard::call(null_mut(), || {
+        let (Some(data_dir), Some(custom_json)) = (
+            java::text(&mut env, &data_dir),
+            java::text(&mut env, &custom_json),
+        ) else {
+            return null_mut();
+        };
+        let custom: CustomFilters = serde_json::from_str(&custom_json).unwrap_or_default();
+        let bytes =
+            snapshot::rebuild_with_custom(&PathBuf::from(data_dir).join(FILTERS_FOLDER), &custom);
+        popup::adopt(&bytes);
+        java::bytes(&mut env, &bytes)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_bitwardenDeleteLogin<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    id: JString<'local>,
+    permanent: jboolean,
+) -> jstring {
+    guard::call(null_mut(), || {
+        let Some(id) = java::text(&mut env, &id) else {
+            return null_mut();
+        };
+        let mode = match java::truth(permanent) {
+            true => DeleteMode::Permanent,
+            false => DeleteMode::Trash,
+        };
+        java::string(&mut env, &vault::delete(&id, mode))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_importCsvPasswords<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    csv: JString<'local>,
+) -> jstring {
+    guard::call(null_mut(), || {
+        let Some(csv) = java::text(&mut env, &csv) else {
+            return null_mut();
+        };
+        java::string(&mut env, &import::csv_passwords(&csv))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_importBookmarksHtml<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    html: JString<'local>,
+) -> jstring {
+    guard::call(null_mut(), || {
+        let Some(html) = java::text(&mut env, &html) else {
+            return null_mut();
+        };
+        java::string(&mut env, &import::import_bookmarks_html(&html))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_exportBookmarksHtml<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    items_json: JString<'local>,
+) -> jstring {
+    guard::call(null_mut(), || {
+        let Some(items_json) = java::text(&mut env, &items_json) else {
+            return null_mut();
+        };
+        import::export_bookmarks_html(&items_json)
+            .map_or(null_mut(), |html| java::string(&mut env, &html))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_backupParse<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    json: JString<'local>,
+) -> jstring {
+    guard::call(null_mut(), || {
+        let Some(json) = java::text(&mut env, &json) else {
+            return null_mut();
+        };
+        java::string(&mut env, &backup::parse(&json))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_magpie_browser_core_MagpieCore_backupSerialize<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    backup_json: JString<'local>,
+) -> jstring {
+    guard::call(null_mut(), || {
+        let Some(backup_json) = java::text(&mut env, &backup_json) else {
+            return null_mut();
+        };
+        java::string(&mut env, &backup::serialize(&backup_json))
     })
 }

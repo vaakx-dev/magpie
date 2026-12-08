@@ -99,14 +99,32 @@ pub fn filter_list(text: &str) -> bool {
 }
 
 pub(super) fn subscriptions(folder: &Path, sources: &[Source]) -> Subscriptions {
+    let owned: Vec<(String, String, Trust)> = sources
+        .iter()
+        .map(|source| {
+            (
+                source.file.to_owned(),
+                source.address.to_owned(),
+                source.trust,
+            )
+        })
+        .collect();
+    subscriptions_for(folder, &owned)
+}
+
+pub(super) fn subscriptions_for(
+    folder: &Path,
+    sources: &[(String, String, Trust)],
+) -> Subscriptions {
     let agent = agent();
     let fetched: Vec<Fetched> = thread::scope(|scope| {
         let loading: Vec<_> = sources
             .iter()
-            .map(|source| {
-                let path = folder.join(source.file);
+            .map(|(file, address, _)| {
+                let path = folder.join(file);
                 let agent = &agent;
-                scope.spawn(move || subscription(agent, &path, source.address))
+                let address = address.as_str();
+                scope.spawn(move || subscription(agent, &path, address))
             })
             .collect();
         loading
@@ -119,11 +137,11 @@ pub(super) fn subscriptions(folder: &Path, sources: &[Source]) -> Subscriptions 
         lists: fetched
             .into_iter()
             .zip(sources)
-            .filter_map(|(fetched, source)| {
+            .filter_map(|(fetched, (_, _, trust))| {
                 let text = fetched.text()?;
                 Some(List {
                     text,
-                    trust: source.trust,
+                    trust: *trust,
                 })
             })
             .collect(),

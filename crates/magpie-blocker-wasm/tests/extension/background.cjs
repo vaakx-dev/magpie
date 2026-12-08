@@ -75,7 +75,10 @@ const browser = {
     getAllFrames: () => Promise.resolve([{ frameId: TOP_FRAME, url: PAGE }]),
     onCommitted: new Event(),
   },
-  webRequest: { onBeforeRequest: new Event() },
+  webRequest: {
+    onBeforeRequest: new Event(),
+    onBeforeSendHeaders: new Event(),
+  },
   scripting: {
     executeScript: record("scripting.executeScript"),
     registerContentScripts: record("scripting.registerContentScripts"),

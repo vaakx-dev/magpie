@@ -17,6 +17,7 @@ pub mod vault;
 
 pub use auth::{Method, Proof};
 pub use cipher_string::CipherString;
+pub use client::DeleteMode;
 pub use error::Error;
 pub use item::{CipherId, Edit, Login, NewLogin, Sealed, SealedLogin};
 pub use kdf::Kdf;

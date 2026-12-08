@@ -1,7 +1,9 @@
+pub mod backup;
 pub mod bitwarden;
 pub mod blocker;
 pub mod file;
 pub mod focus;
+pub mod import;
 pub mod sponsorblock;
 pub mod telemetry;
 pub mod tracking;

@@ -9,7 +9,7 @@ use zeroize::Zeroizing;
 use super::{
     auth::{self, Grant, Method, PasswordGrant, Proof, Tokens},
     cipher_string::CipherString,
-    client::{Client, EmailCode},
+    client::{Client, DeleteMode, EmailCode},
     date,
     device::DeviceId,
     error::Error,
@@ -277,6 +277,26 @@ impl Session {
         self.snapshot.logins[index] = sealed;
         self.snapshot.save(folder)
     }
+
+    fn delete(
+        &mut self,
+        client: &Client,
+        folder: &Path,
+        id: &CipherId,
+        mode: DeleteMode,
+    ) -> Result<(), Error> {
+        let index = self
+            .snapshot
+            .logins
+            .iter()
+            .position(|sealed| &sealed.id == id)
+            .ok_or(Error::Malformed("unknown login"))?;
+        let token = self.access_token(client, folder)?;
+        client.delete(&self.snapshot.server, &token, id, mode)?;
+        self.logins.remove(index);
+        self.snapshot.logins.remove(index);
+        self.snapshot.save(folder)
+    }
 }
 
 impl State {
@@ -459,6 +479,12 @@ impl Vault {
         self.state
             .session_mut()?
             .update(&self.client, &self.folder, id, edit)
+    }
+
+    pub fn delete_login(&mut self, id: &CipherId, mode: DeleteMode) -> Result<(), Error> {
+        self.state
+            .session_mut()?
+            .delete(&self.client, &self.folder, id, mode)
     }
 
     pub fn lock(&mut self) {

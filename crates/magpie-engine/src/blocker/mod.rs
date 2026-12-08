@@ -1,4 +1,6 @@
 pub use magpie_shield::captcha;
+mod counts;
+mod custom;
 mod list;
 pub mod snapshot;
 
@@ -13,6 +15,8 @@ use std::{
 use magpie_shield::{Blocker, host::within};
 use url::Url;
 
+pub use counts::{BlockOutcome, BlockedCounts};
+pub use custom::{CustomFilters, CustomSubscription};
 pub use list::filter_list;
 pub use magpie_shield::{
     Decision, DecodedDataUri, List, PageCosmetics, Popups, ProceduralOrActionFilter, SnapshotError,
@@ -174,6 +178,21 @@ impl Shield {
         }
         self.blocker()
             .check(url.as_str(), page.as_str(), resource.kind(), method)
+    }
+
+    pub fn evaluate(
+        &self,
+        url: &Url,
+        page: &Url,
+        resource: Resource,
+        method: &str,
+    ) -> BlockOutcome {
+        let decision = self.decide(url, page, resource, method);
+        let category = match decision {
+            Decision::Allow => None,
+            Decision::Block | Decision::Redirect(_) => Some(counts::classify(resource, url, page)),
+        };
+        BlockOutcome { decision, category }
     }
 
     pub fn blocks(&self, url: &Url, page: &Url, resource: Resource) -> bool {

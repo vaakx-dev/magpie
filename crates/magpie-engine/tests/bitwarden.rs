@@ -8,9 +8,9 @@ use std::{
 use std::time::{Duration, UNIX_EPOCH};
 
 use magpie_engine::bitwarden::{
-    CipherId, CipherString, Credentials, Edit, Error, Kdf, LoginUri, MatchRule, Method, NewLogin,
-    Page, Proof, Region, Sealed, SealedLogin, SealedUri, Server, SignIn, Snapshot, Status,
-    SymmetricKey, Totp, Vault, date,
+    CipherId, CipherString, Credentials, DeleteMode, Edit, Error, Kdf, LoginUri, MatchRule, Method,
+    NewLogin, Page, Proof, Region, Sealed, SealedLogin, SealedUri, Server, SignIn, Snapshot,
+    Status, SymmetricKey, Totp, Vault, date,
     password::{Class, Mode, Recipe},
 };
 use serde_json::json;
@@ -718,6 +718,8 @@ fn reply(request: &Request) -> (u16, String) {
         "/api/sync?excludeDomains=true" if request.head.contains("Bearer access-1") => (200, sync_body()),
         "/api/ciphers" if request.head.contains("Bearer access-1") => (200, created(&request.body)),
         "/api/ciphers/mail" if request.head.starts_with("PUT") => (200, request.body.clone()),
+        "/api/ciphers/mail/delete" if request.head.starts_with("PUT") => (200, String::new()),
+        "/api/ciphers/mail" if request.head.starts_with("DELETE") => (200, String::new()),
         _ if request.head.contains("Bearer access-revoked") => (401, String::new()),
         _ => (404, "{}".to_owned()),
     }
@@ -974,4 +976,29 @@ fn update_login_puts_the_whole_item_back_and_remembers_the_old_password() {
         reopened.logins()[0].password.as_deref(),
         Some("fresh-secret")
     );
+}
+
+#[test]
+fn delete_login_supports_trash_and_permanent_modes_and_persists_removal() {
+    for (mode, expected_head) in [
+        (DeleteMode::Trash, "PUT /api/ciphers/mail/delete"),
+        (DeleteMode::Permanent, "DELETE /api/ciphers/mail"),
+    ] {
+        let (address, requests) = serve();
+        let login = sealed_login("mail", "Mail", &[("example.com", None)]);
+        let (folder, mut vault) = vault_on(&address, vec![login]);
+
+        vault
+            .delete_login(&CipherId("mail".to_owned()), mode)
+            .unwrap();
+        assert!(vault.logins().is_empty());
+        assert_eq!(posted(&requests, expected_head).len(), 1);
+
+        let mut reopened = Vault::open(folder.path()).unwrap();
+        reopened.unlock(PASSWORD).unwrap();
+        assert!(reopened.logins().is_empty());
+
+        let missing = vault.delete_login(&CipherId("mail".to_owned()), mode);
+        assert!(matches!(missing, Err(Error::Malformed("unknown login"))));
+    }
 }

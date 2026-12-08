@@ -6,8 +6,8 @@ use std::{
 };
 
 use magpie_engine::bitwarden::{
-    Challenge, CipherId, Credentials, Edit, Error, Fetched, Login, Method, NewLogin, Proof, Pull,
-    Server, SignIn, Status, SymmetricKey, Totp, Vault,
+    Challenge, CipherId, Credentials, DeleteMode, Edit, Error, Fetched, Login, Method, NewLogin,
+    Proof, Pull, Server, SignIn, Status, SymmetricKey, Totp, Vault,
 };
 use serde::Serialize;
 use zeroize::Zeroizing;
@@ -433,6 +433,11 @@ pub fn change_password(id: &str, password: &str) -> String {
         };
         keyring.vault.update_login(&id, &edit)
     })
+}
+
+pub fn delete(id: &str, mode: DeleteMode) -> String {
+    let _turn = turn();
+    account_after(|keyring| keyring.vault.delete_login(&CipherId(id.to_owned()), mode))
 }
 
 pub fn totp(secret: &str) -> String {
