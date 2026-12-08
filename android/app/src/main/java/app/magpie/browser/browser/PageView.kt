@@ -134,6 +134,7 @@ class PageLayout(context: Context, private var backdrop: Int) : SwipeRefreshLayo
     fun applyToolbar(maxHeightPx: Int, clippingPx: Int) {
         if (maxHeightPx != lastToolbarMaxHeight) {
             lastToolbarMaxHeight = maxHeightPx
+            lastVerticalClipping = Int.MIN_VALUE
             page.setDynamicToolbarMaxHeight(maxHeightPx)
         }
         if (clippingPx != lastVerticalClipping) {

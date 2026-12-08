@@ -13,6 +13,7 @@ import kotlin.math.roundToInt
 
 private const val SNAP_DURATION_MS = 180
 private const val SNAP_THRESHOLD = 0.5f
+private const val FULL_HIDE_TOLERANCE_PX = 2
 
 class ToolbarScroll(private val scope: CoroutineScope) {
     private val offset = Animatable(0f)
@@ -52,9 +53,10 @@ class ToolbarScroll(private val scope: CoroutineScope) {
         Edge.Bottom -> hiddenPx
     }
 
-    fun clippingPx(edge: Edge): Int = when (edge) {
-        Edge.Top -> visiblePx.roundToInt()
-        Edge.Bottom -> -visiblePx.roundToInt()
+    fun clippingPx(): Int {
+        val hidden = hiddenPx.roundToInt()
+        val nearHidden = hidden > 0 && maxHeightPx - hidden <= FULL_HIDE_TOLERANCE_PX
+        return if (nearHidden) -maxHeightPx else -hidden
     }
 
     private fun animateTo(target: Float) {
