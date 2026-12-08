@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -34,14 +36,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.magpie.browser.browser.Browser
+import app.magpie.browser.settings.MenuStyle
 import app.magpie.browser.theme.CARD_SHAPE
 import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.Confirmation
 import app.magpie.browser.theme.GUTTER
 import app.magpie.browser.theme.IconAction
+import app.magpie.browser.theme.LocalUiTokens
+import app.magpie.browser.theme.MenuPanel
 import app.magpie.browser.theme.Note
-import app.magpie.browser.theme.Sheet
-import app.magpie.browser.theme.SolidButton
 import kotlinx.coroutines.launch
 
 enum class Opening { Browse, Search, Add }
@@ -119,12 +122,27 @@ internal fun Problem(error: String) {
 
 @Composable
 internal fun Action(label: String, enabled: Boolean, onClick: () -> Unit) {
-    SolidButton(label, onClick, Modifier.fillMaxWidth().padding(horizontal = GUTTER, vertical = 8.dp), enabled)
+    val colors = MaterialTheme.colorScheme
+    val tokens = LocalUiTokens.current
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = GUTTER, vertical = 8.dp),
+        enabled = enabled,
+        shape = CONTROL_SHAPE,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colors.onSurface,
+            contentColor = tokens.onInk,
+            disabledContainerColor = colors.surfaceVariant,
+            disabledContentColor = colors.onSurfaceVariant,
+        ),
+        elevation = null,
+    ) { Text(label) }
 }
 
 @Composable
-fun PasswordSheet(browser: Browser, opening: Opening, onDismiss: () -> Unit) {
+fun PasswordSheet(browser: Browser, opening: Opening, onDismiss: () -> Unit, style: MenuStyle = browser.settings.menuStyle) {
     val vault = browser.vault
+    val settings = browser.settings
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<Status?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -143,9 +161,9 @@ fun PasswordSheet(browser: Browser, opening: Opening, onDismiss: () -> Unit) {
     }
     LaunchedEffect(Unit) { status = vault.status() }
 
-    Sheet(onDismiss) {
+    MenuPanel(style, settings.menuSide, settings.addressBar, onDismiss) {
         val current = status
-        if (current == null) return@Sheet Busy(busy = true)
+        if (current == null) return@MenuPanel Busy(busy = true)
         when (current.lock) {
             Lock.Unavailable -> Note(current.error.ifEmpty { "Bitwarden needs Magpie's core library, which isn't in this build." })
             Lock.SignedOut -> SignIn(current, busy) { server, email, password -> run { signedIn(vault.signIn(server, email, password)) } }

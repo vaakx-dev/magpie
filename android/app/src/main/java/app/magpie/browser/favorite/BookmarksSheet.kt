@@ -17,12 +17,13 @@ import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,15 +33,20 @@ import app.magpie.browser.theme.CARD_SHAPE
 import app.magpie.browser.theme.Dialog
 import app.magpie.browser.theme.Entry
 import app.magpie.browser.theme.Field
+import app.magpie.browser.theme.GUTTER
 import app.magpie.browser.theme.IconAction
+import app.magpie.browser.theme.MenuPanel
 import app.magpie.browser.theme.Note
-import app.magpie.browser.theme.Sheet
+import app.magpie.browser.theme.SearchBox
 import app.magpie.browser.theme.SiteEntry
 import app.magpie.browser.theme.SolidButton
 import app.magpie.browser.theme.TextAction
 import app.magpie.browser.theme.Title
 
 private fun bookmarkCount(count: Int): String = if (count == 1) "1 bookmark" else "$count bookmarks"
+
+private fun Favorite.matches(query: String): Boolean =
+    title.contains(query, ignoreCase = true) || url.contains(query, ignoreCase = true)
 
 @Composable
 private fun Overflow(favorite: Favorite, favorites: Favorites, onOpenInNewTab: (Favorite) -> Unit) {
@@ -64,6 +70,7 @@ private fun FolderOverflow(
             expanded = menu,
             onDismissRequest = { menu = false },
             shape = CARD_SHAPE,
+            containerColor = MaterialTheme.colorScheme.surface,
             tonalElevation = 0.dp,
         ) {
             DropdownMenuItem(
@@ -110,66 +117,92 @@ fun BookmarksSheet(browser: Browser, onDismiss: () -> Unit) {
     val favorites = browser.favorites
     val page = browser.tab?.takeUnless { it.blank }
     var currentFolder by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var creatingFolder by remember { mutableStateOf(false) }
     var renamingFolder by remember { mutableStateOf<String?>(null) }
-    val extraFolders = remember { mutableStateListOf<String>() }
     val openInNewTab = { favorite: Favorite ->
         browser.openInNewTab(favorite.url)
         onDismiss()
     }
-    val allFolders = (favorites.folders + extraFolders).distinct().sorted()
-    val visibleItems = if (currentFolder.isEmpty()) favorites.inFolder("") else favorites.inFolder(currentFolder)
-    Sheet(onDismiss) {
+    val typed = query.trim()
+    val allFolders = favorites.folders
+    val visibleFolders = when {
+        currentFolder.isNotEmpty() -> emptyList()
+        typed.isEmpty() -> allFolders
+        else -> allFolders.filter { it.contains(typed, ignoreCase = true) }
+    }
+    val visibleItems = when {
+        typed.isEmpty() -> favorites.inFolder(currentFolder)
+        currentFolder.isEmpty() -> favorites.list.filter { it.matches(typed) }
+        else -> favorites.inFolder(currentFolder).filter { it.matches(typed) }
+    }
+    val settings = browser.settings
+    MenuPanel(settings.menuStyle, settings.menuSide, settings.addressBar, onDismiss) {
         if (currentFolder.isEmpty()) {
             Title("Bookmarks")
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconAction(Icons.AutoMirrored.Outlined.ArrowBack, "All bookmarks", onClick = { currentFolder = "" })
+                IconAction(Icons.AutoMirrored.Outlined.ArrowBack, "All bookmarks", onClick = {
+                    currentFolder = ""
+                    query = ""
+                })
                 Title(currentFolder, Modifier.weight(1f))
             }
         }
-        page?.let {
-            val saved = favorites.contains(it.url)
-            val label = when {
-                saved -> "Remove this page"
-                currentFolder.isNotEmpty() -> "Bookmark in $currentFolder"
-                else -> "Bookmark this page"
-            }
-            Entry(
-                if (saved) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                label,
-                detail = it.label,
-                onClick = { favorites.toggle(it.url, it.title, currentFolder) },
+        if (favorites.list.isNotEmpty() || allFolders.isNotEmpty()) {
+            SearchBox(
+                query,
+                "Search bookmarks",
+                { query = it },
+                Modifier.padding(start = GUTTER, end = GUTTER, top = 4.dp, bottom = 4.dp),
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
             )
         }
-        if (currentFolder.isEmpty()) {
-            Entry(Icons.Outlined.CreateNewFolder, "New folder", onClick = { creatingFolder = true })
+        if (typed.isEmpty()) {
+            page?.let {
+                val saved = favorites.contains(it.url)
+                val label = when {
+                    saved -> "Remove this page"
+                    currentFolder.isNotEmpty() -> "Bookmark in $currentFolder"
+                    else -> "Bookmark this page"
+                }
+                Entry(
+                    if (saved) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                    label,
+                    detail = it.label,
+                    onClick = { favorites.toggle(it.url, it.title, currentFolder) },
+                )
+            }
+            if (currentFolder.isEmpty()) {
+                Entry(Icons.Outlined.CreateNewFolder, "New folder", onClick = { creatingFolder = true })
+            }
         }
-        if (favorites.list.isEmpty() && allFolders.isEmpty()) {
-            Note("Bookmarks show up here and in Favorites on the tabs sheet.")
-        } else if (currentFolder.isNotEmpty() && visibleItems.isEmpty()) {
-            Note("No bookmarks in $currentFolder yet.")
+        when {
+            favorites.list.isEmpty() && allFolders.isEmpty() ->
+                Note("Bookmarks show up here, on the new tab screen, and in the address bar.")
+            typed.isNotEmpty() && visibleFolders.isEmpty() && visibleItems.isEmpty() ->
+                Note("No bookmarks match “$typed”.")
+            currentFolder.isNotEmpty() && visibleItems.isEmpty() ->
+                Note("No bookmarks in $currentFolder yet.")
         }
         LazyColumn(Modifier.heightIn(max = 480.dp)) {
-            if (currentFolder.isEmpty()) {
-                items(allFolders, key = { "folder:$it" }) { folder ->
-                    Entry(
-                        Icons.Outlined.Folder,
-                        folder,
-                        detail = bookmarkCount(favorites.inFolder(folder).size),
-                        onClick = { currentFolder = folder },
-                        trailing = {
-                            FolderOverflow(
-                                folder,
-                                onRename = { renamingFolder = folder },
-                                onDelete = {
-                                    favorites.deleteFolder(folder)
-                                    extraFolders.remove(folder)
-                                },
-                            )
-                        },
-                    )
-                }
+            items(visibleFolders, key = { "folder:$it" }) { folder ->
+                Entry(
+                    Icons.Outlined.Folder,
+                    folder,
+                    detail = bookmarkCount(favorites.inFolder(folder).size),
+                    onClick = {
+                        currentFolder = folder
+                        query = ""
+                    },
+                    trailing = {
+                        FolderOverflow(
+                            folder,
+                            onRename = { renamingFolder = folder },
+                            onDelete = { favorites.deleteFolder(folder) },
+                        )
+                    },
+                )
             }
             items(visibleItems, key = { it.url }) { favorite ->
                 SiteEntry(
@@ -190,7 +223,7 @@ fun BookmarksSheet(browser: Browser, onDismiss: () -> Unit) {
             "",
             "Create",
             onConfirm = { name ->
-                if (name !in extraFolders) extraFolders += name
+                favorites.createFolder(name)
                 currentFolder = name
                 creatingFolder = false
             },
@@ -204,7 +237,6 @@ fun BookmarksSheet(browser: Browser, onDismiss: () -> Unit) {
             "Rename",
             onConfirm = { updated ->
                 favorites.renameFolder(old, updated)
-                if (extraFolders.remove(old) && updated !in extraFolders) extraFolders += updated
                 if (currentFolder == old) currentFolder = updated
                 renamingFolder = null
             },

@@ -27,17 +27,17 @@ import app.magpie.browser.browser.Browser
 import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.Confirmation
 import app.magpie.browser.theme.GUTTER
+import app.magpie.browser.theme.MenuPanel
 import app.magpie.browser.theme.Note
 import app.magpie.browser.theme.SearchBox
 import app.magpie.browser.theme.Section
-import app.magpie.browser.theme.Sheet
 import app.magpie.browser.theme.SiteEntry
 import app.magpie.browser.theme.TextAction
 import app.magpie.browser.theme.Title
 
 @Composable
 private fun Remove(onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(32.dp), shape = CONTROL_SHAPE) {
+    IconButton(onClick = onClick, modifier = Modifier.size(44.dp), shape = CONTROL_SHAPE) {
         Icon(Icons.Outlined.Close, "Remove from history", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -48,7 +48,8 @@ fun HistorySheet(browser: Browser, onDismiss: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val groups by remember { derivedStateOf { grouped(matching(history.visits, query), System.currentTimeMillis()) } }
     var clearing by remember { mutableStateOf(false) }
-    Sheet(onDismiss) {
+    val settings = browser.settings
+    MenuPanel(settings.menuStyle, settings.menuSide, settings.addressBar, onDismiss) {
         Row(
             Modifier.fillMaxWidth().padding(end = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,

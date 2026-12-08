@@ -39,9 +39,15 @@ private fun RenameDialog(space: Space, onRename: (String) -> Unit, onDismiss: ()
 }
 
 @Composable
-private fun SpaceLine(browser: Browser, space: Space, onRename: () -> Unit, onDelete: () -> Unit) {
+private fun SpaceLine(
+    browser: Browser,
+    space: Space,
+    onSwitch: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val current = if (space == browser.space) " · Current" else ""
-    Item(Icons.Outlined.Layers, space.name, onClick = { browser.switch(space) }, detail = "Profile: ${space.profile.label}$current") {
+    Item(Icons.Outlined.Layers, space.name, onClick = onSwitch, detail = "Profile: ${space.profile.label}$current") {
         IconAction(Icons.Outlined.Edit, "Rename ${space.name}", onRename)
         if (browser.spaces.saved.size > 1) IconAction(Icons.Outlined.Delete, "Delete ${space.name}", onDelete)
     }
@@ -62,7 +68,7 @@ private fun ConfirmDelete(browser: Browser, space: Space, onDone: () -> Unit) {
 }
 
 @Composable
-fun General(browser: Browser) {
+fun General(browser: Browser, onMessage: (String) -> Unit = { browser.toast.show(it) }) {
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Space?>(null) }
     var deleting by remember { mutableStateOf<Space?>(null) }
@@ -94,7 +100,22 @@ fun General(browser: Browser) {
     )
     Section("Spaces")
     Card(
-        spaces.saved.map<Space, Line> { space -> { SpaceLine(browser, space, onRename = { renaming = space }, onDelete = { deleting = space }) } } +
+        spaces.saved.map<Space, Line> { space ->
+            {
+                SpaceLine(
+                    browser,
+                    space,
+                    onSwitch = {
+                        if (space != browser.space) {
+                            browser.switch(space)
+                            onMessage("Switched to ${space.name}")
+                        }
+                    },
+                    onRename = { renaming = space },
+                    onDelete = { deleting = space },
+                )
+            }
+        } +
             { Item(Icons.Outlined.Add, "New space", onClick = { creating = true }) },
     )
     Section("Profiles")
@@ -102,7 +123,7 @@ fun General(browser: Browser) {
         spaces.profiles.map { profile ->
             {
                 val users = spaces.saved.filter { it.profile == profile }.joinToString { it.name }
-                Item(Icons.Outlined.Person, profile.label, onClick = { clearing = profile }, detail = "Used by $users") {
+                Item(Icons.Outlined.Person, profile.label, onClick = null, detail = "Used by $users") {
                     IconAction(Icons.Outlined.CleaningServices, "Clear ${profile.label} data", onClick = { clearing = profile })
                 }
             }

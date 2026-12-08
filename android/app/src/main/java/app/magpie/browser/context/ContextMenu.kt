@@ -2,7 +2,6 @@ package app.magpie.browser.context
 
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -15,8 +14,11 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.magpie.browser.browser.Browser
@@ -54,19 +56,19 @@ private class Actions(private val browser: Browser, private val tab: Tab, privat
     fun save(url: String) = finish {
         val flags = if (privately) GeckoWebExecutor.FETCH_FLAGS_PRIVATE else GeckoWebExecutor.FETCH_FLAGS_ANONYMOUS
         GeckoWebExecutor(browser.engine.runtime).fetch(WebRequest.Builder(url).referrer(tab.url).build(), flags)
-            .accept({ response -> response?.let { browser.downloads.save(it, tab.retention) } }, { notify("Couldn't save image") })
+            .accept({ response -> response?.let { browser.downloads.save(it, tab.retention) } }, { browser.toast.show("Couldn't save image") })
     }
 
-    private fun openInBackground(url: String, space: Space, notice: String) = finish(notice) {
-        browser.openInBackground(space, url)
+    private fun openInBackground(url: String, space: Space, notice: String) {
+        close()
+        val opened = browser.openInBackground(space, url)
+        browser.toast.show(notice, actionLabel = "Switch") { browser.select(opened) }
     }
-
-    private fun notify(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     private fun finish(notice: String? = null, action: () -> Unit) {
         close()
         action()
-        notice?.let(::notify)
+        notice?.let(browser.toast::show)
     }
 }
 
@@ -100,6 +102,10 @@ private fun ImageActions(actions: Actions, url: String) {
 @Composable
 fun ContextMenu(browser: Browser, tab: Tab, element: ContextElement) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(element) {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
     val actions = Actions(browser, tab, context, tab::clearHeld)
     val link = element.linkUri
     val image = element.image()

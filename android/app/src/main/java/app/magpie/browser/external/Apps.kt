@@ -4,10 +4,10 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
+import app.magpie.browser.theme.Toast
 import java.net.URISyntaxException
 
-class Apps(private val context: Context) {
+class Apps(private val context: Context, private val toast: Toast) {
     fun open(uri: String): Boolean {
         val intent = intent(uri) ?: return false
         return try {
@@ -20,7 +20,7 @@ class Apps(private val context: Context) {
         }
     }
 
-    fun unavailable() = Toast.makeText(context, "No app can open this link", Toast.LENGTH_SHORT).show()
+    fun unavailable() = toast.show("No app can open this link")
 
     private fun parsed(uri: String): Intent? {
         if (!appIntent(uri)) return Intent(Intent.ACTION_VIEW, Uri.parse(uri))

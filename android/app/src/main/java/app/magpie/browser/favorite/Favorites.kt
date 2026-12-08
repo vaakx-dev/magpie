@@ -9,6 +9,7 @@ import org.json.JSONObject
 data class Favorite(val url: String, val title: String, val folder: String = "")
 
 private const val FAVORITES = "favorites"
+private const val FOLDERS = "favorite_folders"
 private val DEFAULTS = listOf(
     Favorite("https://www.youtube.com", "YouTube"),
     Favorite("https://github.com/vaakx-dev/magpie", "Magpie"),
@@ -25,15 +26,29 @@ fun favorites(array: JSONArray): List<Favorite> =
 
 fun stored(json: String?): List<Favorite> = json?.let { favorites(JSONArray(it)) } ?: DEFAULTS
 
+fun storedFolders(json: String?): List<String> {
+    if (json.isNullOrBlank()) return emptyList()
+    val array = JSONArray(json)
+    return (0 until array.length()).map { array.getString(it).trim() }.filter(String::isNotBlank).distinct()
+}
+
 class Favorites(private val preferences: SharedPreferences) {
     val list = mutableStateListOf<Favorite>().apply { addAll(stored(preferences.getString(FAVORITES, null))) }
+    private val savedFolders = mutableStateListOf<String>().apply { addAll(storedFolders(preferences.getString(FOLDERS, null))) }
 
     val folders: List<String>
-        get() = list.map(Favorite::folder).filter(String::isNotBlank).distinct().sorted()
+        get() = (list.map(Favorite::folder) + savedFolders).filter(String::isNotBlank).distinct().sorted()
 
     fun inFolder(folder: String): List<Favorite> = list.filter { it.folder == folder }
 
     fun contains(url: String): Boolean = list.any { it.url == url }
+
+    fun createFolder(name: String) {
+        val clean = name.trim()
+        if (clean.isBlank() || clean in savedFolders) return
+        savedFolders += clean
+        save()
+    }
 
     fun toggle(url: String, title: String, folder: String = "") {
         val existing = list.find { it.url == url }
@@ -48,6 +63,7 @@ class Favorites(private val preferences: SharedPreferences) {
             val item = list[index]
             if (item.folder == from) list[index] = item.copy(folder = clean)
         }
+        if (savedFolders.remove(from) && clean !in savedFolders) savedFolders += clean
         save()
     }
 
@@ -57,6 +73,7 @@ class Favorites(private val preferences: SharedPreferences) {
             val item = list[index]
             if (item.folder == folder) list[index] = item.copy(folder = "")
         }
+        savedFolders.remove(folder)
         save()
     }
 
@@ -74,11 +91,16 @@ class Favorites(private val preferences: SharedPreferences) {
     fun restore(favorites: List<Favorite>) {
         list.clear()
         list.addAll(favorites.distinctBy(Favorite::url))
+        savedFolders.clear()
         save()
     }
 
     private fun save() {
         val array = JSONArray(list.map { it.json() })
-        preferences.edit { putString(FAVORITES, array.toString()) }
+        val folderArray = JSONArray(savedFolders.distinct().sorted())
+        preferences.edit {
+            putString(FAVORITES, array.toString())
+            putString(FOLDERS, folderArray.toString())
+        }
     }
 }

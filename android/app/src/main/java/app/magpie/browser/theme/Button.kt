@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 
 private val CHIP_HEIGHT = 34.dp
 private val TOGGLE_CHIP_HEIGHT = 32.dp
+private val ICON_ACTION_SIZE = 40.dp
+private val ICON_ACTION_GLYPH = 18.dp
 
 @Composable
 fun SolidButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
@@ -88,7 +90,9 @@ fun IconAction(
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    IconButton(onClick = onClick, modifier = modifier, shape = INNER_SHAPE) { Icon(icon, description, tint = tint) }
+    IconButton(onClick = onClick, modifier = modifier.size(ICON_ACTION_SIZE), shape = INNER_SHAPE) {
+        Icon(icon, description, modifier = Modifier.size(ICON_ACTION_GLYPH), tint = tint)
+    }
 }
 
 enum class Emphasis { Primary, Plain }

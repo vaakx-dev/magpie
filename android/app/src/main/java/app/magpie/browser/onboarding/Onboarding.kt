@@ -1,5 +1,6 @@
 package app.magpie.browser.onboarding
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import app.magpie.browser.browser.Browser
 import app.magpie.browser.theme.CARD_MARGIN
 import app.magpie.browser.theme.CONTROL_SHAPE
+import app.magpie.browser.theme.IconAction
 
 private enum class Step(val action: String) {
     Welcome("Get started"),
@@ -38,6 +42,7 @@ private enum class Step(val action: String) {
     Search("Next"),
     Stuff("Start browsing");
 
+    val previous: Step? get() = entries.getOrNull(ordinal - 1)
     val next: Step? get() = entries.getOrNull(ordinal + 1)
 }
 
@@ -66,8 +71,13 @@ private fun Dots(current: Step) {
 }
 
 @Composable
-private fun Top(step: Step, onSkip: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = CARD_MARGIN, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun Top(step: Step, onBack: (() -> Unit)?, onSkip: () -> Unit) {
+    val startPadding = if (onBack != null) 4.dp else CARD_MARGIN
+    Row(
+        Modifier.fillMaxWidth().padding(start = startPadding, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        onBack?.let { IconAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onClick = it) }
         Box(Modifier.weight(1f)) { Dots(step) }
         TextButton(onClick = onSkip) { Text("Skip", color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -103,9 +113,11 @@ private fun Primary(text: String, onClick: () -> Unit) {
 @Composable
 fun Onboarding(browser: Browser) {
     var step by rememberSaveable { mutableStateOf(Step.Welcome) }
+    val previous = step.previous
     val finish = { browser.startBrowsing() }
+    BackHandler(enabled = previous != null) { previous?.let { step = it } }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
-        Top(step, onSkip = finish)
+        Top(step, onBack = previous?.let { prev -> { step = prev } }, onSkip = finish)
         Body(step, browser)
         Primary(step.action) { step.next?.let { step = it } ?: finish() }
     }

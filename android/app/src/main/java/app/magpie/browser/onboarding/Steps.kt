@@ -31,9 +31,11 @@ import app.magpie.browser.R
 import app.magpie.browser.focus.Distraction
 import app.magpie.browser.focus.Focus
 import app.magpie.browser.password.changeAutofillService
+import app.magpie.browser.theme.LocalToast
 import app.magpie.browser.privacy.Privacy
 import app.magpie.browser.privacy.TrackingProtection
 import app.magpie.browser.settings.Card
+import app.magpie.browser.settings.Edge
 import app.magpie.browser.settings.Item
 import app.magpie.browser.settings.Link
 import app.magpie.browser.settings.MenuSide
@@ -94,6 +96,8 @@ fun Look(settings: Settings) {
     Heading("Look & layout")
     Section("Theme")
     Choices(THEMES, settings.theme, ThemeMode::label) { settings.theme = it }
+    Section("Address bar")
+    Choices(Edge.entries, settings.addressBar, Edge::label) { settings.addressBar = it }
     Section("Menu side")
     Choices(MenuSide.entries, settings.menuSide, MenuSide::label) { settings.menuSide = it }
 }
@@ -146,6 +150,7 @@ fun SearchAndFocus(settings: Settings) {
 @Composable
 fun Stuff() {
     val context = LocalContext.current
+    val toast = LocalToast.current
     var autofill by remember { mutableStateOf(autofillOn(context)) }
     val defaultBrowser = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     LifecycleResumeEffect(Unit) {
@@ -156,8 +161,8 @@ fun Stuff() {
     Section("All optional")
     Card(
         listOf(
-            { Item(Icons.Outlined.Password, "System autofill", onClick = {}, detail = if (autofill) "Set up" else "Not set up") },
-            { Link(null, "Open autofill settings", onClick = { changeAutofillService(context) }) },
+            { Item(Icons.Outlined.Password, "System autofill", onClick = null, detail = if (autofill) "Set up" else "Not set up") },
+            { Link(null, "Open autofill settings", onClick = { changeAutofillService(context, toast::show) }) },
         ),
     )
     Card(listOf { Link(Icons.Outlined.Language, "Set as default browser", onClick = { defaultBrowser.launch(defaultBrowserRequest(context)) }) })

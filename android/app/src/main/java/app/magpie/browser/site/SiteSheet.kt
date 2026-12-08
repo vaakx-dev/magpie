@@ -48,13 +48,13 @@ private fun connection(tab: Tab): Pair<ImageVector, String> =
 @Composable
 private fun Connection(tab: Tab, origin: Origin) {
     val (icon, label) = connection(tab)
-    Entry(icon, label, onClick = {}, detail = origin.value)
+    Entry(icon, label, detail = origin.value)
 }
 
 @Composable
 private fun Shield(browser: Browser, tab: Tab, site: Site) {
     val privacy = browser.settings.privacy
-    if (!privacy.adBlock) return Entry(Icons.Outlined.Shield, "Magpie Shield", onClick = {}, detail = "Turned off for every site in Settings", enabled = false)
+    if (!privacy.adBlock) return Entry(Icons.Outlined.Shield, "Magpie Shield", detail = "Turned off for every site in Settings", enabled = false)
     val blocking = privacy.blocksAdsOn(site, tab.retention)
     ToggleEntry(
         Icons.Outlined.Shield,

@@ -75,6 +75,8 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     var media by mutableStateOf<Media?>(null); private set
     var fullScreen by mutableStateOf(false); private set
     var desktop by mutableStateOf(false); private set
+    var inReaderMode by mutableStateOf(false); private set
+    var pageLoadId by mutableIntStateOf(0); private set
     var held by mutableStateOf<ContextElement?>(null); private set
     var dormant by mutableStateOf(false); private set
     var appLink by mutableStateOf<String?>(null); private set
@@ -190,7 +192,15 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
 
     fun connect(extension: WebExtension) = session.webExtensionController.setMessageDelegate(extension, this, NATIVE_APP)
 
-    fun toggleReader() = send(JSONObject().put("kind", "reader"))
+    fun toggleReader() {
+        inReaderMode = !inReaderMode
+        send(JSONObject().put("kind", "reader"))
+    }
+
+    fun exitReader() {
+        if (!inReaderMode) return
+        toggleReader()
+    }
 
     fun setReaderStyle(font: String, size: Int) = send(
         JSONObject().put("kind", "reader_style").put("font", font).put("size", size),
@@ -260,6 +270,7 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     private fun forgetPage() {
         progress = PROGRESS_DONE
         fullScreen = false
+        inReaderMode = false
         portraitVideo = false
         media = null
         held = null
@@ -291,6 +302,7 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         hasUserGesture: Boolean,
     ) {
         if (!location.onLocationChange(url)) return
+        inReaderMode = false
         syncUrl()
         zoom = zooms.of(this.url)
         browser.redirect(this.url)?.let(::replace)
@@ -314,11 +326,14 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         if (browser.blocksPopup(uri, url, retention)) null else GeckoResult.fromValue(browser.adopt(space, uri).session)
 
     override fun onPageStart(session: GeckoSession, url: String) {
+        inReaderMode = false
+        pageLoadId++
         loginField = false
         prompts.newPage()
     }
 
     override fun onPageStop(session: GeckoSession, success: Boolean) {
+        pageLoadId++
         if (success && !blank && shown) browser.scheduleCapture(this)
     }
 
@@ -405,6 +420,7 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
             "icons" -> browser.favicons.learn(json.getString("page"), strings(json.getJSONArray("urls")), retention)
             "login_field" -> loginField = json.getBoolean("focused")
             "submitted" -> browser.autofill.submitted(Submission(url, json.getString("username"), json.getString("password")))
+            "reader_state" -> inReaderMode = json.optBoolean("active")
         }
     }
 

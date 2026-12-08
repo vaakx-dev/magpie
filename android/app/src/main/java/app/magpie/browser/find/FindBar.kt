@@ -7,14 +7,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,13 +42,31 @@ import app.magpie.browser.browser.Tab
 import app.magpie.browser.theme.CARD_MARGIN
 import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.HAIRLINE
-import app.magpie.browser.theme.IconAction
+import app.magpie.browser.theme.INNER_SHAPE
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSession.FinderResult
 
+private val CLEAR_BUTTON_SIZE = 44.dp
+
+internal fun matchLabel(query: String, current: Int, total: Int): String? {
+    if (query.isEmpty()) return null
+    if (total == 0) return "No matches"
+    return "$current/$total"
+}
+
 @Composable
-private fun Action(icon: ImageVector, description: String, onClick: () -> Unit) {
-    IconAction(icon, description, onClick, tint = MaterialTheme.colorScheme.onSurface)
+private fun Action(icon: ImageVector, description: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    IconButton(onClick = onClick, enabled = enabled, shape = INNER_SHAPE) {
+        Icon(icon, description, tint = if (enabled) colors.onSurface else colors.outline)
+    }
+}
+
+@Composable
+private fun ClearButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(CLEAR_BUTTON_SIZE), shape = INNER_SHAPE) {
+        Icon(Icons.Outlined.Close, "Clear search", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable
@@ -54,16 +76,19 @@ fun FindBar(tab: Tab, onClose: () -> Unit) {
     val state = rememberTextFieldState()
     val focus = remember { FocusRequester() }
     var result by remember { mutableStateOf<FinderResult?>(null) }
-    val search = { query: String?, flags: Int -> finder.find(query, flags).accept { result = it } }
+    val query = state.text.toString()
+    val total = result?.total ?: 0
+    val hasMatches = total > 0
+    val search = { term: String?, flags: Int -> finder.find(term, flags).accept { result = it } }
     LaunchedEffect(finder) {
         focus.requestFocus()
-        snapshotFlow { state.text.toString() }.collect { query ->
-            if (query.isEmpty()) {
+        snapshotFlow { state.text.toString() }.collect { term ->
+            if (term.isEmpty()) {
                 finder.clear()
                 result = null
                 return@collect
             }
-            search(query, 0)
+            search(term, 0)
         }
     }
     DisposableEffect(finder) { onDispose { finder.clear() } }
@@ -83,19 +108,34 @@ fun FindBar(tab: Tab, onClose: () -> Unit) {
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                 cursorBrush = SolidColor(colors.onSurface),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
-                onKeyboardAction = { search(null, 0) },
+                onKeyboardAction = { if (hasMatches) search(null, 0) },
                 decorator = { field ->
                     Box(contentAlignment = Alignment.CenterStart) {
-                        if (state.text.isEmpty()) Text("Find in page", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                        if (query.isEmpty()) Text("Find in page", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                         field()
                     }
                 },
                 modifier = Modifier.weight(1f).focusRequester(focus),
             )
-            result?.let { Text("${it.current}/${it.total}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
-            Action(Icons.Outlined.KeyboardArrowUp, "Previous match") { search(null, GeckoSession.FINDER_FIND_BACKWARDS) }
-            Action(Icons.Outlined.KeyboardArrowDown, "Next match") { search(null, 0) }
-            Action(Icons.Outlined.Close, "Close find", onClose)
+            if (query.isNotEmpty()) ClearButton { state.clearText() }
+            result?.let { current ->
+                matchLabel(query, current.current, current.total)?.let { label ->
+                    Text(
+                        label,
+                        color = if (current.total == 0) colors.outline else colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
+            }
+            Action(Icons.Outlined.KeyboardArrowUp, "Previous match", enabled = hasMatches) {
+                search(null, GeckoSession.FINDER_FIND_BACKWARDS)
+            }
+            Action(Icons.Outlined.KeyboardArrowDown, "Next match", enabled = hasMatches) {
+                search(null, 0)
+            }
+            Action(Icons.Outlined.Close, "Close find", onClick = onClose)
         }
     }
 }
