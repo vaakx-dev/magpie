@@ -7,7 +7,14 @@
   const PLAYERS = "#movie_player, #shorts-player";
   const NOTICE_MS = 4000;
   const MARKER_CLASS = "magpie-sponsorblock-marker";
-  const state = { href: "", request: 0, skips: [], notice: true, unskipped: new Set() };
+  const state = {
+    href: "",
+    request: 0,
+    skips: [],
+    notice: true,
+    skipped: new Set(),
+    unskipped: new Set(),
+  };
   const toast = { element: null, timer: 0 };
 
   const playerVideo = () => document.querySelector("#movie_player video, #shorts-player video");
@@ -17,16 +24,19 @@
     pageSide(document.getElementById("movie_player"))?.getPlayerResponse?.()?.videoDetails ??
     pageSide(window).ytInitialPlayerResponse?.videoDetails;
 
+  const effectiveEnd = (skip, duration) =>
+    Number.isFinite(duration) && duration > 0 ? Math.min(skip.end, duration) : skip.end;
   const clearMarkers = () => document.querySelectorAll("." + MARKER_CLASS).forEach((marker) => marker.remove());
   const marker = (skip, duration) => {
     const element = document.createElement("div");
+    const end = effectiveEnd(skip, duration);
     element.className = MARKER_CLASS;
     Object.assign(element.style, {
       position: "absolute",
       top: "0",
       height: "100%",
       left: (skip.start / duration) * 100 + "%",
-      width: ((skip.end - skip.start) / duration) * 100 + "%",
+      width: (Math.max(0, end - skip.start) / duration) * 100 + "%",
       background: skip.color,
       opacity: "0.6",
       pointerEvents: "none",
@@ -91,19 +101,33 @@
     toast.timer = setTimeout(hideToast, NOTICE_MS);
   };
 
-  const activeSkip = (time) =>
-    state.skips.findIndex((skip, index) => !state.unskipped.has(index) && time >= skip.start && time < skip.end);
+  const rearmSkipped = (time) => {
+    state.skipped.forEach((index) => {
+      const skip = state.skips[index];
+      if (!skip || time < skip.start) state.skipped.delete(index);
+    });
+  };
+  const activeSkip = (time, duration) =>
+    state.skips.findIndex((skip, index) => {
+      if (state.unskipped.has(index) || state.skipped.has(index)) return false;
+      const end = effectiveEnd(skip, duration);
+      return time >= skip.start && time < end;
+    });
   const skipAhead = (event) => {
     if (location.href !== state.href) request();
     const video = event.target;
     if (!(video instanceof HTMLVideoElement) || !video.closest(PLAYERS) || video.closest(".ad-showing")) return;
-    const index = activeSkip(video.currentTime);
+    if (video.ended || video.seeking) return;
+    rearmSkipped(video.currentTime);
+    const index = activeSkip(video.currentTime, video.duration);
     if (index < 0) return;
     const skip = state.skips[index];
-    video.currentTime = skip.end;
+    state.skipped.add(index);
+    video.currentTime = effectiveEnd(skip, video.duration);
     if (!state.notice) return;
     showToast(video, skip, () => {
       state.unskipped.add(index);
+      state.skipped.delete(index);
       video.currentTime = skip.start;
     });
   };
@@ -111,6 +135,7 @@
   const reset = () => {
     state.href = location.href;
     state.skips = [];
+    state.skipped = new Set();
     state.unskipped = new Set();
     clearMarkers();
     hideToast();
@@ -131,6 +156,8 @@
     if (reply?.kind !== REPLY || reply.request !== state.request) return;
     state.skips = reply.skips;
     state.notice = reply.notice;
+    state.skipped = new Set();
+    state.unskipped = new Set();
     drawMarkers();
   };
 
