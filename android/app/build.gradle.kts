@@ -70,8 +70,8 @@ android {
         applicationId = "app.magpie.browser"
         minSdk = 26
         targetSdk = 35
-        versionCode = option("magpieVersionCode")?.toInt() ?: 4
-        versionName = option("magpieVersionName") ?: "0.1.3"
+        versionCode = option("magpieVersionCode")?.toInt() ?: 5
+        versionName = option("magpieVersionName") ?: "0.1.4"
         buildConfigField("String", "BUILD_SHA", "\"${option("magpieBuildSha").orEmpty()}\"")
     }
 

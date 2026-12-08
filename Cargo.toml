@@ -1,6 +1,6 @@
 [package]
 name = "magpie"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 description = "Magpie, a fast Arc-style web browser: a GPUI shell around Windows WebView2"
 license = "MIT"
