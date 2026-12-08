@@ -200,7 +200,7 @@ private fun ReloadButton(tab: Tab) {
 
 @Composable
 private fun MenuButton(onClick: () -> Unit, menu: @Composable () -> Unit) {
-    Box {
+    Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
         IconButton(onClick = onClick, modifier = Modifier.size(FIELD_HEIGHT), shape = CONTROL_SHAPE) {
             Icon(Icons.Outlined.Menu, contentDescription = "Menu", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
         }
