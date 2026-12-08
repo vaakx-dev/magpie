@@ -6,7 +6,7 @@ use super::{
     browser::Browser,
     surface::{CONTROL_CORNER_PX, Colors},
 };
-use crate::{storage::session::TabId, webview::sleep::IDLE_BEFORE_SLEEP};
+use crate::storage::session::TabId;
 
 const ASLEEP_OPACITY: f32 = 0.55;
 pub(super) const ROW_BUTTON_PX: f32 = 20.0;
@@ -27,9 +27,16 @@ pub fn row_button(id: impl Into<ElementId>, icon: Svg, colors: &Colors) -> State
 
 impl Browser {
     pub(super) fn rest(&mut self, cx: &mut Context<Self>) {
+        let hibernation = self.settings().general.hibernation.clone();
         for pane in self.live.values().flatten() {
-            pane.view
-                .update(cx, |view, cx| view.rest(IDLE_BEFORE_SLEEP, cx));
+            let host = pane
+                .view
+                .read(cx)
+                .url()
+                .and_then(|url| url.host_str().map(str::to_owned));
+            if let Some(idle) = hibernation.idle_for(host.as_deref()) {
+                pane.view.update(cx, |view, cx| view.rest(idle, cx));
+            }
         }
     }
 

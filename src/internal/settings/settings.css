@@ -1,8 +1,9 @@
 body {
-  --rail-width: 236px;
+  --rail-width: 224px;
   display: grid;
   grid-template-columns: var(--rail-width) minmax(0, 1fr);
   min-height: 100vh;
+  background: var(--canvas);
 }
 
 .rail {
@@ -12,8 +13,9 @@ body {
   flex-direction: column;
   gap: 2px;
   height: 100vh;
-  padding: 20px 12px;
-  border-right: 1px solid var(--border);
+  padding: 16px 10px;
+  border-right: 1px solid var(--hairline);
+  background: var(--page);
   overflow-y: auto;
 }
 
@@ -21,21 +23,21 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 2px 10px 14px;
-  font-size: 18px;
+  padding: 2px 10px 12px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .brand img {
-  width: 24px;
-  height: 24px;
-  border-radius: 5px;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-inner);
 }
 
 .rail-divider {
   height: 1px;
-  margin: 8px 10px;
+  margin: 6px 10px;
   background: var(--hairline);
   flex: none;
 }
@@ -44,22 +46,23 @@ body {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 11px;
-  height: 34px;
+  gap: 10px;
+  height: 30px;
   padding: 0 10px;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--radius);
   color: var(--muted);
   font-size: 13.5px;
   font-weight: 500;
+  line-height: 1;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color var(--transition), color var(--transition), border-color var(--transition);
+  transition: background-color var(--transition), color var(--transition);
 }
 
 .rail a .icon {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
   color: var(--muted);
 }
 
@@ -73,21 +76,9 @@ body {
 }
 
 .rail a[aria-current="page"] {
-  border-color: var(--border);
   background: var(--surface);
   color: var(--text);
   font-weight: 600;
-}
-
-.rail a[aria-current="page"]::before {
-  content: "";
-  position: absolute;
-  left: -1px;
-  top: 7px;
-  bottom: 7px;
-  width: 3px;
-  border-radius: 0 2px 2px 0;
-  background: var(--ink);
 }
 
 .rail a[aria-current="page"] .icon {
@@ -95,24 +86,25 @@ body {
 }
 
 main {
-  padding: 24px 40px 64px;
+  padding: 20px 28px 48px;
+  background: var(--canvas);
 }
 
 main > * {
-  max-width: 760px;
+  max-width: 740px;
 }
 
 .find {
   position: relative;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .find .icon {
   position: absolute;
   top: 50%;
-  left: 11px;
-  width: 15px;
-  height: 15px;
+  left: 10px;
+  width: 14px;
+  height: 14px;
   color: var(--muted);
   translate: 0 -50%;
   pointer-events: none;
@@ -120,15 +112,27 @@ main > * {
 
 .find input {
   width: 100%;
-  height: 36px;
-  padding-left: 34px;
+  height: 32px;
+  padding-left: 30px;
+  padding-block: 0;
+  border: 1px solid var(--hairline);
+  background-color: var(--page);
+  line-height: normal;
+}
+
+.find input:hover {
   border-color: var(--border);
+  background-color: var(--page);
+}
+
+.find input:focus {
+  border-color: var(--indicator);
   background-color: var(--surface);
 }
 
 h1 {
   margin: 0;
-  font-size: 25px;
+  font-size: 21px;
   font-weight: 600;
   letter-spacing: -0.02em;
 }
@@ -138,19 +142,19 @@ h1 {
 }
 
 .searching .section {
-  margin-bottom: 24px;
+  margin-bottom: 18px;
 }
 
 .searching h1 {
-  font-size: 20px;
+  font-size: 18px;
 }
 
 .group {
-  margin-top: 24px;
+  margin-top: 18px;
 }
 
 .group h2 {
-  margin: 0 0 8px 4px;
+  margin: 0 0 6px 4px;
   color: var(--muted);
   font-size: 11.5px;
   font-weight: 600;
@@ -167,9 +171,9 @@ h1 {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 24px;
-  min-height: 52px;
-  padding-block: 10px;
+  gap: 8px 20px;
+  min-height: 44px;
+  padding-block: 8px;
 }
 
 label.row {
@@ -183,7 +187,7 @@ label.row {
 
 .title {
   display: block;
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 500;
 }
 
@@ -191,7 +195,7 @@ label.row {
   display: block;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -225,8 +229,8 @@ label.row {
 
 .row.option {
   justify-content: flex-start;
-  gap: 12px;
-  min-height: 40px;
+  gap: 10px;
+  min-height: 36px;
 }
 
 .row.option .label {
@@ -241,23 +245,23 @@ label.row {
 
 .value {
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13.5px;
   font-variant-numeric: tabular-nums;
 }
 
 .url {
-  width: 300px;
+  width: 280px;
   max-width: 100%;
 }
 
 .hero {
-  gap: 16px;
-  padding-block: 14px;
+  gap: 14px;
+  padding-block: 12px;
 }
 
 .hero img {
-  width: 56px;
-  height: 56px;
+  width: 52px;
+  height: 52px;
 }
 
 .hero .label {
@@ -265,13 +269,13 @@ label.row {
 }
 
 .hero .title {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
 }
 
 .row.shortcut {
-  min-height: 40px;
-  padding-block: 6px;
+  min-height: 34px;
+  padding-block: 5px;
 }
 
 .keys {
@@ -280,15 +284,15 @@ label.row {
   align-items: center;
   gap: 4px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .keys .or {
-  margin: 0 6px;
+  margin: 0 5px;
 }
 
 .no-results {
-  padding: 48px 0;
+  padding: 40px 0;
   text-align: center;
 }
 
@@ -298,7 +302,7 @@ label.row {
 
 @media (max-width: 760px) {
   body {
-    --rail-width: 64px;
+    --rail-width: 56px;
   }
 
   .rail a span,
@@ -306,16 +310,26 @@ label.row {
     display: none;
   }
 
+  .rail a {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .brand {
+    justify-content: center;
+    padding: 2px 0 12px;
+  }
+
   .find {
     position: fixed;
-    top: 16px;
-    right: 20px;
+    top: 14px;
+    right: 18px;
     z-index: 1;
-    width: min(240px, calc(100vw - var(--rail-width) - 40px));
+    width: min(220px, calc(100vw - var(--rail-width) - 36px));
   }
 
   main {
-    padding: 64px 20px 64px;
+    padding: 58px 18px 48px;
   }
 }
 
@@ -350,13 +364,13 @@ label.row {
 }
 
 .confirm {
-  width: min(400px, calc(100vw - 32px));
-  padding: 20px;
-  border: 0;
+  width: min(380px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--surface);
   color: var(--text);
-  box-shadow: 0 12px 40px rgb(0 0 0 / 0.28);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.28);
 }
 
 .confirm::backdrop {
@@ -364,7 +378,7 @@ label.row {
 }
 
 .confirm h2 {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
 }
 
@@ -374,5 +388,5 @@ label.row {
 
 .confirm .actions {
   justify-content: flex-end;
-  margin-top: 20px;
+  margin-top: 16px;
 }

@@ -1,4 +1,4 @@
-use url::{Host, Position, Url};
+use url::{Host, Position, Url, form_urlencoded};
 
 use crate::{config::Search, internal::Page};
 
@@ -7,7 +7,113 @@ pub enum Destination {
     Search(Url),
 }
 
-const OPENABLE_SCHEMES: [&str; 4] = ["http", "https", "data", "file"];
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeywordHit {
+    pub tag: &'static str,
+    pub name: &'static str,
+    pub query: String,
+    pub url: Url,
+}
+
+struct Keyword {
+    tags: &'static [&'static str],
+    name: &'static str,
+    home: &'static str,
+    template: &'static str,
+}
+
+const KEYWORDS: [Keyword; 10] = [
+    Keyword {
+        tags: &["yt", "youtube"],
+        name: "YouTube",
+        home: "https://www.youtube.com/",
+        template: "https://www.youtube.com/results?search_query=%s",
+    },
+    Keyword {
+        tags: &["gh", "github"],
+        name: "GitHub",
+        home: "https://github.com/",
+        template: "https://github.com/search?q=%s",
+    },
+    Keyword {
+        tags: &["w", "wiki"],
+        name: "Wikipedia",
+        home: "https://en.wikipedia.org/",
+        template: "https://en.wikipedia.org/w/index.php?search=%s",
+    },
+    Keyword {
+        tags: &["r", "reddit"],
+        name: "Reddit",
+        home: "https://www.reddit.com/",
+        template: "https://www.reddit.com/search/?q=%s",
+    },
+    Keyword {
+        tags: &["g", "google"],
+        name: "Google",
+        home: "https://www.google.com/",
+        template: "https://www.google.com/search?q=%s",
+    },
+    Keyword {
+        tags: &["ddg"],
+        name: "DuckDuckGo",
+        home: "https://duckduckgo.com/",
+        template: "https://duckduckgo.com/?q=%s",
+    },
+    Keyword {
+        tags: &["mdn"],
+        name: "MDN",
+        home: "https://developer.mozilla.org/",
+        template: "https://developer.mozilla.org/en-US/search?q=%s",
+    },
+    Keyword {
+        tags: &["crates"],
+        name: "crates.io",
+        home: "https://crates.io/",
+        template: "https://crates.io/search?q=%s",
+    },
+    Keyword {
+        tags: &["npm"],
+        name: "npm",
+        home: "https://www.npmjs.com/",
+        template: "https://www.npmjs.com/search?q=%s",
+    },
+    Keyword {
+        tags: &["maps"],
+        name: "Google Maps",
+        home: "https://maps.google.com/",
+        template: "https://www.google.com/maps/search/%s",
+    },
+];
+
+pub fn keyword_search(input: &str) -> Option<KeywordHit> {
+    let trimmed = input.trim();
+    let rest = trimmed.strip_prefix('@')?;
+    let (raw_tag, raw_query) = match rest.split_once(char::is_whitespace) {
+        Some((tag, query)) => (tag, query.trim()),
+        None => (rest, ""),
+    };
+    let keyword = KEYWORDS.iter().find(|keyword| {
+        keyword
+            .tags
+            .iter()
+            .any(|tag| tag.eq_ignore_ascii_case(raw_tag))
+    })?;
+    let url = match raw_query.is_empty() {
+        true => Url::parse(keyword.home).ok()?,
+        false => {
+            let encoded: String = form_urlencoded::byte_serialize(raw_query.as_bytes()).collect();
+            Url::parse(&keyword.template.replace("%s", &encoded)).ok()?
+        }
+    };
+    Some(KeywordHit {
+        tag: keyword.tags[0],
+        name: keyword.name,
+        query: raw_query.to_owned(),
+        url,
+    })
+}
+
+const OPENABLE_SCHEMES: [&str; 5] = ["http", "https", "data", "file", "view-source"];
 const LOCAL_DOMAIN: &str = "localhost";
 const LOCAL_DOMAIN_SUFFIX: &str = ".localhost";
 
@@ -50,6 +156,9 @@ pub fn address(input: &str) -> Option<Url> {
 }
 
 pub fn destination(input: &str, search: &Search) -> Destination {
+    if let Some(hit) = keyword_search(input) {
+        return Destination::Search(hit.url);
+    }
     match address(input) {
         Some(url) => Destination::Address(url),
         None => Destination::Search(search.url(input.trim())),

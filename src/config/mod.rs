@@ -11,7 +11,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub use general::{ArchiveAfter, Downloads, Engine, General, Search, Startup};
+pub use general::{
+    ArchiveAfter, Downloads, Engine, General, Hibernation, Search, SleepAfter, Startup,
+};
 pub use language::Language;
 pub use layout::{
     ControlStyle, Controls, FavoritesColumns, FavoritesSize, Layout, Side, Sidebar, SidebarWidth,
@@ -209,6 +211,14 @@ impl Settings {
             "startup" => choose(&mut general.startup, value),
             "home_page" => general.home_page = value.to_owned(),
             "auto_archive" => choose(&mut general.archive_after, value),
+            "tab_hibernation" => choose(&mut general.hibernation.enabled, value),
+            "sleep_after" => choose(&mut general.hibernation.after, value),
+            "never_sleep_sites" => {
+                general.hibernation.never_sleep.clear();
+                for entry in value.split(',') {
+                    general.hibernation.add_never_sleep(entry);
+                }
+            }
             "download_folder" => {
                 general.downloads.folder = (!value.is_empty()).then(|| PathBuf::from(value))
             }
@@ -286,6 +296,24 @@ impl Settings {
             ("startup", general.startup.label().into_owned()),
             ("home_page", general.home_page.clone()),
             ("auto_archive", general.archive_after.label().into_owned()),
+            (
+                "tab_hibernation",
+                general.hibernation.enabled.label().into_owned(),
+            ),
+            (
+                "sleep_after",
+                general.hibernation.after.label().into_owned(),
+            ),
+            (
+                "never_sleep_sites",
+                general
+                    .hibernation
+                    .never_sleep
+                    .iter()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
             (
                 "download_folder",
                 folder_text(general.downloads.folder.as_deref()),

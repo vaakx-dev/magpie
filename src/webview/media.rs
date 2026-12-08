@@ -17,11 +17,17 @@ pub enum Playback {
     Paused,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Track {
     pub title: String,
     pub artist: String,
     pub state: Playback,
+    #[serde(default)]
+    pub position: Option<f64>,
+    #[serde(default)]
+    pub duration: Option<f64>,
+    #[serde(default)]
+    pub artwork: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -41,6 +47,12 @@ enum Message {
 #[derive(Serialize)]
 struct Command {
     control: Control,
+}
+
+#[derive(Serialize)]
+struct SeekCommand {
+    control: &'static str,
+    position: f64,
 }
 
 pub fn track(json: &str) -> Option<Track> {
@@ -67,5 +79,14 @@ pub(super) fn wire(native: &Native, token: Token, signals: Signals) -> Result<()
 pub fn control(webview: &ICoreWebView2, control: Control) {
     let json = serde_json::to_string(&Command { control })
         .expect("a media command always serializes to JSON");
+    report(unsafe { webview.PostWebMessageAsJson(&HSTRING::from(json)) });
+}
+
+pub fn seek(webview: &ICoreWebView2, position: f64) {
+    let json = serde_json::to_string(&SeekCommand {
+        control: "seek",
+        position: position.max(0.0),
+    })
+    .expect("a media seek command always serializes to JSON");
     report(unsafe { webview.PostWebMessageAsJson(&HSTRING::from(json)) });
 }

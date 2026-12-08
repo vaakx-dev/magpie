@@ -84,9 +84,24 @@ fn reads_media_messages_and_ignores_other_page_messages() {
         title: "Night Drive".to_owned(),
         artist: "Example Band".to_owned(),
         state: Playback::Playing,
+        position: None,
+        duration: None,
+        artwork: None,
     };
 
     assert_eq!(track(message), Some(expected));
+    let full = r#"{"kind":"media","title":"Live Set","artist":"DJ","state":"playing","position":42,"duration":185,"artwork":"https://cdn.example.com/cover.jpg"}"#;
+    assert_eq!(
+        track(full),
+        Some(Track {
+            title: "Live Set".to_owned(),
+            artist: "DJ".to_owned(),
+            state: Playback::Playing,
+            position: Some(42.0),
+            duration: Some(185.0),
+            artwork: Some("https://cdn.example.com/cover.jpg".to_owned()),
+        })
+    );
     assert_eq!(
         track(r#"{"kind":"media","title":"Clip","artist":"","state":"paused"}"#)
             .map(|track| track.state),
@@ -117,4 +132,20 @@ fn caches_measured_widths_per_text_and_invalidates_on_track_change() {
     assert!(player.measure_subtitle("Channel Name", 95.0));
     assert_eq!(player.subtitle_px("Channel Name"), Some(95.0));
     assert_eq!(player.subtitle_px("Other Channel"), None);
+}
+
+#[test]
+fn cycles_across_multiple_background_media_tabs() {
+    let mut player = Player::default();
+    let tabs = [playing(VIDEO), playing(MUSIC), paused(ARTICLE)];
+
+    assert_eq!(player.shown(&tabs, Some(ARTICLE)), Some(VIDEO));
+    assert_eq!(player.position(&tabs, Some(ARTICLE)), Some((1, 2)));
+
+    assert_eq!(player.cycle(&tabs, Some(ARTICLE), 1), Some(MUSIC));
+    assert_eq!(player.shown(&tabs, Some(ARTICLE)), Some(MUSIC));
+    assert_eq!(player.position(&tabs, Some(ARTICLE)), Some((2, 2)));
+
+    assert_eq!(player.cycle(&tabs, Some(ARTICLE), 1), Some(VIDEO));
+    assert_eq!(player.shown(&tabs, Some(ARTICLE)), Some(VIDEO));
 }

@@ -46,6 +46,8 @@
     if (download.status === "paused") return [primaryButton("Resume", "resume_download", download.path), cancel];
     if (download.status === "completed")
       return [primaryButton("Open", "open_download", download.path), button("Show in folder", "show_download_in_folder", download.path)];
+    if (download.status === "failed" || download.status === "cancelled")
+      return [element("button", { className: "button primary", text: "Retry", on: { click: () => send("retry_download", { path: download.path, url: download.url }) } })];
     return [];
   };
 

@@ -235,6 +235,23 @@ function pausedSiteRows(sites) {
   })
 }
 
+function neverSleepRows(sites) {
+  if (!sites || sites.length === 0) return []
+  return sites.map(site => {
+    const remove = button({ variant: "Remove", onclick: () => post({ type: "remove_never_sleep_site", site }) })
+    return row({ title: plain(site, "title"), description: plain("Always kept awake", "description"), controls: [remove] })
+  })
+}
+
+function addNeverSleepSite(event) {
+  event.preventDefault()
+  const input = byId("never-sleep-input")
+  const site = input.value.trim()
+  if (!site) return
+  post({ type: "add_never_sleep_site", site })
+  input.value = ""
+}
+
 function darkSiteRows(sites) {
   if (sites.length === 0) return [emptyRow(phrase("NoDarkSites", "title"), phrase("NoDarkSitesHint", "description"))]
   return sites.map(({ site, mode }) => {
@@ -654,6 +671,7 @@ function applyState(next) {
   renderDownloads()
   renderList(byId("zooms"), state.zooms, zoomRows)
   renderList(byId("paused-sites"), state.paused_sites, pausedSiteRows)
+  renderList(byId("never-sleep-sites"), state.never_sleep_sites, neverSleepRows)
   renderList(byId("dark-sites"), state.dark_sites, darkSiteRows)
   renderList(byId("site-permissions"), state.permissions, sitePermissionRows)
   renderSponsorBlock(state.sponsorblock)
@@ -815,6 +833,7 @@ function listen() {
   byId("backup-export").addEventListener("click", () => post({ type: "export_backup" }))
   byId("backup-import").addEventListener("click", confirmBackupImport)
   byId("profile-add").addEventListener("submit", addProfile)
+  byId("never-sleep-add").addEventListener("submit", addNeverSleepSite)
   byId("clear-start").addEventListener("click", confirmClearing)
   byId("confirm-run").addEventListener("click", () => confirmed())
   byId("download-change").addEventListener("click", () => post({ type: "choose_download_folder" }))

@@ -1,10 +1,11 @@
-use std::{borrow::Cow, path::PathBuf, time::Duration};
+use std::{borrow::Cow, collections::BTreeSet, path::PathBuf, time::Duration};
 
 use url::{Url, form_urlencoded};
 
 use super::{Choosable, Language, Switch};
 
 const QUERY: &str = "%s";
+const MINUTE_SECS: u64 = 60;
 const HOUR_SECS: u64 = 60 * 60;
 const DEFAULT_HOME_PAGE: &str = "https://duckduckgo.com/";
 
@@ -42,6 +43,24 @@ pub enum ArchiveAfter {
     OneWeek,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SleepAfter {
+    Off,
+    FiveMinutes,
+    FifteenMinutes,
+    #[default]
+    ThirtyMinutes,
+    OneHour,
+    TwoHours,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hibernation {
+    pub enabled: Switch,
+    pub after: SleepAfter,
+    pub never_sleep: BTreeSet<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Downloads {
     pub folder: Option<PathBuf>,
@@ -55,6 +74,7 @@ pub struct General {
     pub startup: Startup,
     pub home_page: String,
     pub archive_after: ArchiveAfter,
+    pub hibernation: Hibernation,
     pub downloads: Downloads,
 }
 
@@ -105,6 +125,28 @@ impl Choosable for ArchiveAfter {
     }
 }
 
+impl Choosable for SleepAfter {
+    const ALL: &'static [Self] = &[
+        Self::Off,
+        Self::FiveMinutes,
+        Self::FifteenMinutes,
+        Self::ThirtyMinutes,
+        Self::OneHour,
+        Self::TwoHours,
+    ];
+
+    fn label(self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
+            Self::Off => "Off",
+            Self::FiveMinutes => "5 minutes",
+            Self::FifteenMinutes => "15 minutes",
+            Self::ThirtyMinutes => "30 minutes",
+            Self::OneHour => "1 hour",
+            Self::TwoHours => "2 hours",
+        })
+    }
+}
+
 impl Engine {
     fn template(self) -> Option<&'static str> {
         match self {
@@ -150,6 +192,85 @@ impl ArchiveAfter {
     }
 }
 
+impl SleepAfter {
+    pub fn idle(self) -> Option<Duration> {
+        let secs = match self {
+            Self::Off => return None,
+            Self::FiveMinutes => 5 * MINUTE_SECS,
+            Self::FifteenMinutes => 15 * MINUTE_SECS,
+            Self::ThirtyMinutes => 30 * MINUTE_SECS,
+            Self::OneHour => HOUR_SECS,
+            Self::TwoHours => 2 * HOUR_SECS,
+        };
+        Some(Duration::from_secs(secs))
+    }
+}
+
+pub fn normalize_site(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let host = Url::parse(trimmed)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_else(|| {
+            trimmed
+                .split('/')
+                .next()
+                .unwrap_or_default()
+                .split(':')
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        });
+    let clean = host
+        .trim()
+        .trim_start_matches("www.")
+        .trim_matches('.')
+        .to_ascii_lowercase();
+    (!clean.is_empty() && !clean.contains(char::is_whitespace)).then_some(clean)
+}
+
+impl Default for Hibernation {
+    fn default() -> Self {
+        Self {
+            enabled: Switch::On,
+            after: SleepAfter::default(),
+            never_sleep: BTreeSet::new(),
+        }
+    }
+}
+
+impl Hibernation {
+    pub fn idle_for(&self, host: Option<&str>) -> Option<Duration> {
+        if !self.enabled.on() {
+            return None;
+        }
+        if let Some(host) = host.and_then(normalize_site)
+            && self
+                .never_sleep
+                .iter()
+                .any(|site| host == *site || host.ends_with(&format!(".{site}")))
+        {
+            return None;
+        }
+        self.after.idle()
+    }
+
+    pub fn add_never_sleep(&mut self, raw: &str) {
+        if let Some(site) = normalize_site(raw) {
+            self.never_sleep.insert(site);
+        }
+    }
+
+    pub fn remove_never_sleep(&mut self, raw: &str) {
+        if let Some(site) = normalize_site(raw) {
+            self.never_sleep.remove(&site);
+        }
+    }
+}
+
 impl Default for General {
     fn default() -> Self {
         Self {
@@ -158,6 +279,7 @@ impl Default for General {
             startup: Startup::default(),
             home_page: DEFAULT_HOME_PAGE.to_owned(),
             archive_after: ArchiveAfter::default(),
+            hibernation: Hibernation::default(),
             downloads: Downloads::default(),
         }
     }

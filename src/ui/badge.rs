@@ -3,7 +3,7 @@ use gpui::{AnyElement, Div, FontWeight, div, prelude::*, px, rgba};
 use super::{
     browser::Browser,
     icon::Icon,
-    surface::{CONTROL_CORNER_PX, Colors},
+    surface::{Colors, INNER_CORNER_PX},
 };
 use crate::{internal::BRAND, locale::Text};
 
@@ -18,9 +18,7 @@ pub(super) fn pill(colors: &Colors) -> Div {
         .flex_none()
         .items_center()
         .gap_1()
-        .rounded(px(CONTROL_CORNER_PX))
-        .border_1()
-        .border_color(rgba(colors.line))
+        .rounded(px(INNER_CORNER_PX))
         .bg(rgba(colors.raised))
         .text_xs()
         .font_weight(FontWeight::SEMIBOLD)

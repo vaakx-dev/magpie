@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use url::Url;
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler};
@@ -42,6 +42,7 @@ pub struct Filter {
     pub environment: ICoreWebView2Environment,
     pub runtime: Rc<Runtime>,
     pub page: CurrentPage,
+    pub blocked: Rc<Cell<usize>>,
 }
 
 impl Action {
@@ -252,6 +253,7 @@ impl Filter {
         let privacy = self.runtime.privacy();
         match self.decide(args, &headers, &url, &method, privacy)? {
             Some(action) => {
+                self.blocked.set(self.blocked.get().saturating_add(1));
                 self.respond(args, &action)?;
                 announce(webview, &url, &action)
             }

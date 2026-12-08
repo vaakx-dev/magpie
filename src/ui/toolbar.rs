@@ -1,7 +1,9 @@
+use std::{cell::Cell, rc::Rc};
+
 use gpui::{
-    ClickEvent, Context, CursorStyle, Div, ElementId, Entity, Focusable, Hsla, KeyBinding,
-    MouseButton, Stateful, Subscription, Window, actions, div, prelude::*, px, rgba,
-    transparent_black,
+    AnyElement, Bounds, ClickEvent, Context, CursorStyle, Div, ElementId, Entity, Focusable, Hsla,
+    KeyBinding, MouseButton, Pixels, Stateful, Subscription, Window, actions, anchored, canvas,
+    div, point, prelude::*, px, rgba, transparent_black,
 };
 use url::Url;
 
@@ -10,21 +12,51 @@ use super::{
     browser::Browser,
     command::{Mode, Target},
     context_menu::Target as MenuTarget,
-    field::Field,
+    favicon::site_icon,
+    field::{Changed, Field},
     icon::Icon,
     sidebar::Density,
-    surface::{CONTROL_CORNER_PX, Colors, tint},
+    surface::{CONTROL_CORNER_PX, Colors, PANEL_CORNER_PX, panel, tint},
 };
 use crate::{
-    address::{destination, display},
+    address::{destination, display, keyword_search},
+    autocomplete,
     config::{Side, Sidebar},
     locale::Text,
+    storage::{search::Source, session::TabId},
 };
 
-actions!(address_bar, [Navigate, CancelEdit]);
+actions!(
+    address_bar,
+    [Navigate, CancelEdit, SelectPrevious, SelectNext]
+);
+
+const MAX_SUGGESTIONS: usize = 7;
+const DROPDOWN_GAP_PX: f32 = 4.0;
+const DROPDOWN_MIN_WIDTH_PX: f32 = 280.0;
+const DROPDOWN_ROW_HEIGHT_PX: f32 = 30.0;
+
+#[derive(Clone)]
+enum SuggestionKind {
+    Keyword(Url),
+    OpenTab(TabId),
+    Page(Url),
+}
+
+#[derive(Clone)]
+struct Suggestion {
+    title: String,
+    detail: String,
+    url: String,
+    kind: SuggestionKind,
+}
 
 pub struct Edit {
     field: Entity<Field>,
+    suggestions: Vec<Suggestion>,
+    selected: Option<usize>,
+    bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    _changed: Subscription,
     _blur: Subscription,
 }
 
@@ -44,6 +76,8 @@ pub fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("enter", Navigate, context),
         KeyBinding::new("escape", CancelEdit, context),
+        KeyBinding::new("up", SelectPrevious, context),
+        KeyBinding::new("down", SelectNext, context),
     ]
 }
 
@@ -198,12 +232,156 @@ impl Browser {
         let placeholder = self.text(Text::SearchOrEnterAddress);
         let field = cx.new(|cx| Field::new(placeholder, address, cx));
         let focus = field.focus_handle(cx);
+        let changed = cx.subscribe(&field, |browser, _, _: &Changed, cx| {
+            browser.refresh_address_suggestions(cx);
+        });
         let blur = cx.on_blur(&focus, window, |browser, _, cx| {
             browser.stop_editing_address(cx)
         });
         focus.focus(window);
-        self.address_edit = Some(Edit { field, _blur: blur });
+        let suggestions = self.address_suggestions(address);
+        self.address_edit = Some(Edit {
+            field,
+            suggestions,
+            selected: None,
+            bounds: Rc::new(Cell::new(None)),
+            _changed: changed,
+            _blur: blur,
+        });
         cx.notify();
+    }
+
+    fn address_suggestions(&self, raw: &str) -> Vec<Suggestion> {
+        let query = raw.trim();
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let mut items = Vec::new();
+        if let Some(hit) = keyword_search(query) {
+            let title = match hit.query.is_empty() {
+                true => format!("Open {}", hit.name),
+                false => format!("Search {} for \"{}\"", hit.name, hit.query),
+            };
+            let url = hit.url.to_string();
+            items.push(Suggestion {
+                title,
+                detail: format!("@{}", hit.tag),
+                url,
+                kind: SuggestionKind::Keyword(hit.url),
+            });
+        }
+        let results = self.results(query);
+        for result in &results {
+            if items.len() >= MAX_SUGGESTIONS {
+                break;
+            }
+            let kind = match (result.source, result.tab) {
+                (Source::OpenTab, Some(id)) => SuggestionKind::OpenTab(id),
+                _ => match Url::parse(&result.url) {
+                    Ok(url) => SuggestionKind::Page(url),
+                    Err(_) => continue,
+                },
+            };
+            let detail = match result.source {
+                Source::OpenTab => "Switch to tab".to_owned(),
+                Source::Pinned | Source::Favorite => format!("Bookmark · {}", display(&result.url)),
+                Source::History | Source::Archived => display(&result.url),
+            };
+            let title = match result.title.is_empty() {
+                true => display(&result.url),
+                false => result.title.clone(),
+            };
+            items.push(Suggestion {
+                title,
+                detail,
+                url: result.url.clone(),
+                kind,
+            });
+        }
+        if items.len() < MAX_SUGGESTIONS {
+            let known: Vec<&str> = results.iter().map(|result| result.url.as_str()).collect();
+            for url in autocomplete::suggestions(query, known) {
+                if items.len() >= MAX_SUGGESTIONS {
+                    break;
+                }
+                let shown = display(url.as_str());
+                items.push(Suggestion {
+                    title: shown.clone(),
+                    detail: shown,
+                    url: url.to_string(),
+                    kind: SuggestionKind::Page(url),
+                });
+            }
+        }
+        items
+    }
+
+    fn refresh_address_suggestions(&mut self, cx: &mut Context<Self>) {
+        let Some(query) = self
+            .address_edit
+            .as_ref()
+            .map(|edit| edit.field.read(cx).text().to_owned())
+        else {
+            return;
+        };
+        let suggestions = self.address_suggestions(&query);
+        if let Some(edit) = &mut self.address_edit {
+            edit.suggestions = suggestions;
+            edit.selected = None;
+        }
+        cx.notify();
+    }
+
+    fn select_previous_suggestion(
+        &mut self,
+        _: &SelectPrevious,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(edit) = &mut self.address_edit else {
+            return;
+        };
+        if edit.suggestions.is_empty() {
+            return;
+        }
+        edit.selected = match edit.selected {
+            None => Some(edit.suggestions.len() - 1),
+            Some(0) => None,
+            Some(index) => Some(index - 1),
+        };
+        cx.notify();
+    }
+
+    fn select_next_suggestion(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = &mut self.address_edit else {
+            return;
+        };
+        if edit.suggestions.is_empty() {
+            return;
+        }
+        edit.selected = match edit.selected {
+            None => Some(0),
+            Some(index) if index + 1 < edit.suggestions.len() => Some(index + 1),
+            Some(_) => None,
+        };
+        cx.notify();
+    }
+
+    fn pick_suggestion(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.address_edit.take() else {
+            return;
+        };
+        self.focus.focus(window);
+        cx.notify();
+        let Some(suggestion) = edit.suggestions.into_iter().nth(index) else {
+            return;
+        };
+        match suggestion.kind {
+            SuggestionKind::OpenTab(id) => self.activate(id, cx),
+            SuggestionKind::Keyword(url) | SuggestionKind::Page(url) => {
+                self.open(url, Target::Current, cx)
+            }
+        }
     }
 
     pub(super) fn address_field(&self) -> Option<&Entity<Field>> {
@@ -227,6 +405,10 @@ impl Browser {
     }
 
     fn navigate(&mut self, _: &Navigate, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(selected) = self.address_edit.as_ref().and_then(|edit| edit.selected) {
+            self.pick_suggestion(selected, window, cx);
+            return;
+        }
         let Some(edit) = self.address_edit.take() else {
             return;
         };
@@ -251,11 +433,22 @@ impl Browser {
         edit: &Edit,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        bar.key_context(CONTEXT)
+        let bounds_slot = Rc::clone(&edit.bounds);
+        let measure = canvas(
+            move |bounds, _, _| bounds_slot.set(Some(bounds)),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0();
+        bar.relative()
+            .key_context(CONTEXT)
             .on_action(cx.listener(Self::navigate))
             .on_action(cx.listener(Self::cancel_edit))
+            .on_action(cx.listener(Self::select_previous_suggestion))
+            .on_action(cx.listener(Self::select_next_suggestion))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .border_color(tint(self.colors().muted, EDIT_RING_ALPHA))
+            .child(measure)
             .child(
                 div()
                     .flex_1()
@@ -263,6 +456,82 @@ impl Browser {
                     .overflow_hidden()
                     .child(edit.field.clone()),
             )
+    }
+
+    pub(super) fn address_suggestions_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let edit = self.address_edit.as_ref()?;
+        if edit.suggestions.is_empty() {
+            return None;
+        }
+        let bounds = edit.bounds.get()?;
+        let colors = self.colors();
+        let width_px = f32::from(bounds.size.width).max(DROPDOWN_MIN_WIDTH_PX);
+        let origin = point(bounds.origin.x, bounds.bottom() + px(DROPDOWN_GAP_PX));
+        let rows: Vec<Stateful<Div>> = edit
+            .suggestions
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                let selected = edit.selected == Some(index);
+                let hover = colors.overlay;
+                let active = colors.row_active;
+                let icon = match item.kind {
+                    SuggestionKind::Keyword(_) => {
+                        Icon::Search.tinted(rgba(colors.muted)).into_any_element()
+                    }
+                    SuggestionKind::OpenTab(_) | SuggestionKind::Page(_) => {
+                        site_icon(&self.favicons, &item.url, rgba(colors.muted), cx)
+                    }
+                };
+                div()
+                    .id(("address-suggestion", index))
+                    .h(px(DROPDOWN_ROW_HEIGHT_PX))
+                    .px_2()
+                    .rounded(px(CONTROL_CORNER_PX))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .cursor_pointer()
+                    .when(selected, |row| row.bg(rgba(active)))
+                    .when(!selected, |row| row.hover(move |row| row.bg(rgba(hover))))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |browser, _, window, cx| {
+                            cx.stop_propagation();
+                            browser.pick_suggestion(index, window, cx);
+                        }),
+                    )
+                    .child(icon)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(rgba(colors.text))
+                            .child(item.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .max_w(px(width_px * 0.45))
+                            .truncate()
+                            .text_xs()
+                            .text_color(rgba(colors.muted))
+                            .child(item.detail.clone()),
+                    )
+            })
+            .collect();
+        let card = panel(colors)
+            .w(px(width_px))
+            .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+            .children(rows);
+        Some(
+            anchored()
+                .position(origin)
+                .snap_to_window_with_margin(px(8.0))
+                .child(self.cutouts.see_through(PANEL_CORNER_PX).child(card))
+                .into_any_element(),
+        )
     }
 
     fn address_display(&self, bar: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {

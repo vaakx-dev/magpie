@@ -9,7 +9,7 @@ use crate::{
     ui::{
         field::Field,
         icon::Icon,
-        surface::{CONTROL_CORNER_PX, Colors, PANEL_CORNER_PX, surface, tint},
+        surface::{CONTROL_CORNER_PX, Colors, INNER_CORNER_PX, PANEL_CORNER_PX, surface, tint},
     },
 };
 use magpie_engine::bitwarden::Code;
@@ -121,7 +121,7 @@ impl Look {
             .flex_none()
             .items_center()
             .justify_center()
-            .rounded(px(CONTROL_CORNER_PX))
+            .rounded(px(INNER_CORNER_PX))
             .cursor_pointer()
             .hover(move |button| button.bg(rgba(hover)))
             .child(icon)
@@ -165,7 +165,7 @@ impl Look {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(CONTROL_CORNER_PX))
+            .rounded(px(INNER_CORNER_PX))
             .text_xs()
             .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
@@ -221,7 +221,7 @@ impl Look {
             .flex_none()
             .items_center()
             .gap_1p5()
-            .rounded(px(CONTROL_CORNER_PX))
+            .rounded(px(INNER_CORNER_PX))
             .bg(rgba(colors.raised))
             .cursor_pointer()
             .hover(move |pill| pill.bg(rgba(hover)))
@@ -243,7 +243,7 @@ impl Look {
             .flex()
             .flex_none()
             .items_center()
-            .rounded(px(CONTROL_CORNER_PX))
+            .rounded(px(INNER_CORNER_PX))
             .bg(rgba(colors.text))
             .text_color(rgba(colors.on_text))
             .text_xs()

@@ -310,12 +310,96 @@ impl Browser {
         self.refresh_pages(&[Page::Bookmarks, Page::NewTab], cx);
     }
 
+    pub(super) fn step_space(&mut self, direction: Direction, cx: &mut Context<Self>) {
+        let spaces = &self.store.session.spaces;
+        if spaces.len() <= 1 {
+            return;
+        }
+        let current = self.current().id;
+        let Some(index) = spaces.iter().position(|space| space.id == current) else {
+            return;
+        };
+        let next = match direction {
+            Direction::Forward => (index + 1) % spaces.len(),
+            Direction::Backward => (index + spaces.len() - 1) % spaces.len(),
+        };
+        let id = spaces[next].id;
+        self.switch_space(id, cx);
+    }
+
     pub(super) fn new_space(&mut self, cx: &mut Context<Self>) {
         let id = self.store.session.next_space_id();
         let theme = &THEMES[self.store.session.spaces.len() % THEMES.len()];
         self.store.session.spaces.push(space::space(id, theme));
         self.switch_space(id, cx);
         self.refresh_pages(&[Page::Settings], cx);
+    }
+
+    pub(super) fn rename_space(&mut self, id: SpaceId, name: &str, cx: &mut Context<Self>) {
+        if self.store.session.rename_space(id, name) {
+            self.bookmarks_changed(cx);
+            self.refresh_pages(&[Page::Settings], cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn retheme_space(&mut self, id: SpaceId, theme_name: &str, cx: &mut Context<Self>) {
+        if self.store.session.retheme_space(id, theme_name) {
+            self.bookmarks_changed(cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn move_space(&mut self, id: SpaceId, direction: Direction, cx: &mut Context<Self>) {
+        if self.store.session.move_space(id, direction) {
+            self.bookmarks_changed(cx);
+            self.refresh_pages(&[Page::Settings], cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn delete_space(&mut self, id: SpaceId, cx: &mut Context<Self>) {
+        let Some(removed) = self.store.session.delete_space(id) else {
+            return;
+        };
+        for tab in removed.tabs() {
+            self.live.remove(&tab.id);
+        }
+        self.show_active(cx);
+        self.bookmarks_changed(cx);
+        self.refresh_pages(&[Page::Settings], cx);
+    }
+
+    pub(super) fn rename_folder(
+        &mut self,
+        id: session::FolderId,
+        name: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if self.store.session.rename_folder(id, name) {
+            self.bookmarks_changed(cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn delete_folder(&mut self, id: session::FolderId, cx: &mut Context<Self>) {
+        let Some(folder) = self.store.session.delete_folder(id) else {
+            return;
+        };
+        let mut stack = vec![folder];
+        while let Some(current) = stack.pop() {
+            for item in current.items {
+                match item {
+                    Pinned::Tab(tab) => {
+                        self.current_mut().leave(tab.id);
+                        self.live.remove(&tab.id);
+                    }
+                    Pinned::Folder(child) => stack.push(child),
+                }
+            }
+        }
+        self.show_active(cx);
+        self.bookmarks_changed(cx);
     }
 
     fn drop_tab(&mut self, id: TabId, cx: &mut Context<Self>) {
@@ -626,8 +710,37 @@ impl Browser {
         if let Some(pane) = detached {
             self.live.insert(id, vec![pane]);
         }
+        self.split_divider.ratio = 0.5;
         self.save_session();
         cx.notify();
+    }
+
+    pub(super) fn swap_panes(&mut self, cx: &mut Context<Self>) {
+        let Some(active) = self.current().active else {
+            return;
+        };
+        if !self.tab_mut(active).is_some_and(Tab::swap_panes) {
+            return;
+        }
+        if let Some(panes) = self.live.get_mut(&active)
+            && panes.len() == 2
+        {
+            panes.swap(0, 1);
+        }
+        self.save_session();
+        cx.notify();
+    }
+
+    pub(super) fn focus_next_pane(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.current().active_tab() else {
+            return;
+        };
+        let count = tab.panes().len();
+        if count < 2 {
+            return;
+        }
+        let next = (tab.focused_index() + 1) % count;
+        self.focus_pane(next, cx);
     }
 
     pub(super) fn focus_pane(&mut self, index: usize, cx: &mut Context<Self>) {

@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::{
     config::{
         ArchiveAfter, Choosable, ControlStyle, Engine, FavoritesColumns, FavoritesSize, Language,
-        Scheme, Settings, Side, Sidebar, Startup, Switch, Theme, TrackingPrevention,
+        Scheme, Settings, Side, Sidebar, SleepAfter, Startup, Switch, Theme, TrackingPrevention,
     },
     darkmode::Mode,
     import::{Profile as ImportProfile, Report},
@@ -337,6 +337,7 @@ pub struct State {
     downloads_folder: String,
     data_folder: String,
     paused_sites: BTreeSet<String>,
+    never_sleep_sites: BTreeSet<String>,
     zooms: Vec<SiteZoom>,
     permissions: Vec<SitePermission>,
     sponsorblock: sponsorblock::View,
@@ -408,6 +409,8 @@ fn all_choices(locale: Locale) -> BTreeMap<&'static str, Vec<Choice>> {
         ("search_engine", choices::<Engine>(locale)),
         ("startup", choices::<Startup>(locale)),
         ("auto_archive", choices::<ArchiveAfter>(locale)),
+        ("tab_hibernation", choices::<Switch>(locale)),
+        ("sleep_after", choices::<SleepAfter>(locale)),
         ("tracking_prevention", choices::<TrackingPrevention>(locale)),
         ("reader_font", choices::<Font>(locale)),
         ("reader_text_size", choices::<TextSize>(locale)),
@@ -534,6 +537,7 @@ impl State {
             downloads_folder,
             data_folder: data_folder.display().to_string(),
             paused_sites,
+            never_sleep_sites: settings.general.hibernation.never_sleep.clone(),
             zooms: site_zooms(zooms),
             permissions: site_permissions(permissions, locale),
             sponsorblock: sponsorblock::View::from(&settings.sponsorblock),

@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, Context, Div, ElementId, MouseButton, Stateful, Window, WindowControlArea, div,
-    prelude::*, px, rgba,
+    AnyElement, Context, Div, ElementId, Entity, Focusable, KeyBinding, MouseButton, Stateful,
+    Subscription, Window, WindowControlArea, actions, div, prelude::*, px, rgba,
 };
 
 use super::{
@@ -9,6 +9,7 @@ use super::{
     context_menu::Target,
     drag::Zones,
     favicon::site_icon,
+    field::Field,
     frame::{self, Flow, INSET_PX},
     icon::Icon,
     session::pane_label,
@@ -23,9 +24,33 @@ use crate::{
     locale::Text,
     storage::{
         arrange::{Item, Spot},
-        session::{Folder, Pinned, Section, Tab},
+        session::{Folder, FolderId, Pinned, Section, SpaceId, Tab},
     },
 };
+
+actions!(sidebar_rename, [CommitRename, CancelRename]);
+
+const RENAME_CONTEXT: &str = "SidebarRename";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RenameTarget {
+    Space(SpaceId),
+    Folder(FolderId),
+}
+
+pub struct Rename {
+    target: RenameTarget,
+    field: Entity<Field>,
+    _blur: Subscription,
+}
+
+pub fn bindings() -> Vec<KeyBinding> {
+    let context = Some(RENAME_CONTEXT);
+    vec![
+        KeyBinding::new("enter", CommitRename, context),
+        KeyBinding::new("escape", CancelRename, context),
+    ]
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Density {
@@ -206,6 +231,77 @@ impl Browser {
         row.into_any_element()
     }
 
+    pub(super) fn start_rename(
+        &mut self,
+        target: RenameTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let initial = match target {
+            RenameTarget::Space(id) => {
+                self.switch_space(id, cx);
+                self.store
+                    .session
+                    .space(id)
+                    .map(|space| space.name.clone())
+                    .unwrap_or_default()
+            }
+            RenameTarget::Folder(id) => self
+                .current()
+                .folder(id)
+                .map(|folder| folder.name.clone())
+                .unwrap_or_default(),
+        };
+        let field = cx.new(|cx| Field::new("Name", &initial, cx).with_all_selected());
+        let focus = field.focus_handle(cx);
+        let blur = cx.on_blur(&focus, window, |browser, _, cx| {
+            browser.sidebar_rename = None;
+            cx.notify();
+        });
+        focus.focus(window);
+        self.sidebar_rename = Some(Rename {
+            target,
+            field,
+            _blur: blur,
+        });
+        cx.notify();
+    }
+
+    fn commit_rename(&mut self, _: &CommitRename, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(rename) = self.sidebar_rename.take() else {
+            return;
+        };
+        let text = rename.field.read(cx).text().to_owned();
+        self.focus.focus(window);
+        match rename.target {
+            RenameTarget::Space(id) => self.rename_space(id, &text, cx),
+            RenameTarget::Folder(id) => self.rename_folder(id, &text, cx),
+        }
+    }
+
+    fn cancel_rename(&mut self, _: &CancelRename, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar_rename = None;
+        self.focus.focus(window);
+        cx.notify();
+    }
+
+    fn rename_input(&self, field: &Entity<Field>, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex_1()
+            .min_w_0()
+            .px_1()
+            .rounded(px(CONTROL_CORNER_PX))
+            .bg(rgba(self.colors().surface))
+            .key_context(RENAME_CONTEXT)
+            .on_action(cx.listener(Self::commit_rename))
+            .on_action(cx.listener(Self::cancel_rename))
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                cx.stop_propagation();
+                window.prevent_default();
+            })
+            .child(field.clone())
+    }
+
     fn folder_row(&self, folder: &Folder, depth: usize, cx: &mut Context<Self>) -> AnyElement {
         let id = folder.id;
         let (chevron, icon) = match folder.collapsed {
@@ -218,6 +314,10 @@ impl Browser {
             upper: Spot::Before(Item::Folder(id)),
             lower: Spot::Into(id),
         };
+        let renaming = self
+            .sidebar_rename
+            .as_ref()
+            .filter(|rename| rename.target == RenameTarget::Folder(id));
         let row = self.draggable(
             div().id(("folder", id.0)),
             Item::Folder(id),
@@ -236,13 +336,14 @@ impl Browser {
             Density::Roomy => roomy_row(row, depth)
                 .child(chevron.tinted(muted).size(px(CHEVRON_PX)))
                 .child(icon.tinted(muted))
-                .child(
-                    div()
+                .child(match renaming {
+                    Some(rename) => self.rename_input(&rename.field, cx),
+                    None => div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
                         .child(folder.name.clone()),
-                ),
+                }),
         };
         row.into_any_element()
     }
@@ -344,6 +445,13 @@ impl Browser {
 
     fn space_name(&self, cx: &mut Context<Self>) -> Div {
         let id = self.current().id;
+        if let Some(rename) = self
+            .sidebar_rename
+            .as_ref()
+            .filter(|rename| rename.target == RenameTarget::Space(id))
+        {
+            return self.rename_input(&rename.field, cx);
+        }
         frame::drag()
             .min_w_0()
             .flex()

@@ -371,6 +371,10 @@ impl Runtime {
         &self.shield
     }
 
+    pub(super) fn search(&self) -> crate::config::Search {
+        self.settings.borrow().general.search.clone()
+    }
+
     fn configure_shield(&self) {
         match self.settings.borrow().privacy.shield {
             Switch::On => self.shield.enable(),

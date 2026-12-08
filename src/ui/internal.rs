@@ -251,6 +251,7 @@ impl Browser {
             PageAction::CancelDownload { path } => {
                 self.control_download(&path, Control::Cancel, cx)
             }
+            PageAction::RetryDownload { path, url } => self.retry_download(&path, &url, cx),
             PageAction::ClearDownloads => self.downloads.update(cx, Downloads::clear),
             PageAction::OpenSettingsSection { section } => self.open_section(&section, cx),
         }
@@ -270,6 +271,21 @@ impl Browser {
         if let Some(id) = downloads.find(path) {
             downloads.control(id, control);
         }
+    }
+
+    fn retry_download(&mut self, path: &Path, url: &str, cx: &mut Context<Self>) {
+        let Some(parsed) = Url::parse(url)
+            .ok()
+            .filter(|url| matches!(url.scheme(), "http" | "https"))
+        else {
+            return;
+        };
+        let id = self.downloads.read(cx).find(path);
+        if let Some(id) = id {
+            self.downloads
+                .update(cx, |downloads, cx| downloads.remove(id, cx));
+        }
+        self.open(parsed, Target::Current, cx);
     }
 
     fn open_section(&mut self, anchor: &str, cx: &mut Context<Self>) {
@@ -307,6 +323,14 @@ impl Browser {
                 self.change_settings(|settings| settings.sponsorblock.resume(&channel), cx)
             }
             settings::Message::UnpauseSite { site } => self.resume_site(&site, cx),
+            settings::Message::AddNeverSleepSite { site } => self.change_settings(
+                |settings| settings.general.hibernation.add_never_sleep(&site),
+                cx,
+            ),
+            settings::Message::RemoveNeverSleepSite { site } => self.change_settings(
+                |settings| settings.general.hibernation.remove_never_sleep(&site),
+                cx,
+            ),
             settings::Message::ResetDarkSite { site } => {
                 self.change_settings(|settings| settings.dark_mode.reset(&site), cx)
             }

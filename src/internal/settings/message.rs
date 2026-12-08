@@ -80,6 +80,12 @@ pub enum Message {
     UnpauseSite {
         site: String,
     },
+    AddNeverSleepSite {
+        site: String,
+    },
+    RemoveNeverSleepSite {
+        site: String,
+    },
     ResetDarkSite {
         site: String,
     },

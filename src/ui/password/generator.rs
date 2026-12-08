@@ -1,4 +1,4 @@
-use gpui::{App, Context, Div, EventEmitter, Global, Window, div, prelude::*, rgba};
+use gpui::{App, Context, Div, EventEmitter, Global, Window, div, prelude::*, px, rgba};
 use zeroize::Zeroizing;
 
 use super::{
@@ -6,7 +6,11 @@ use super::{
     look::{Emphasis, Look, Selection},
     outcome::Event,
 };
-use crate::{internal::settings::Part, locale::Text, ui::icon::Icon};
+use crate::{
+    internal::settings::Part,
+    locale::Text,
+    ui::{icon::Icon, surface::CONTROL_CORNER_PX},
+};
 use magpie_engine::bitwarden::password::{Class, Mode, Recipe};
 
 #[derive(Default)]
@@ -88,7 +92,7 @@ impl Generator {
             .flex()
             .items_center()
             .gap_2()
-            .rounded_md()
+            .rounded(px(CONTROL_CORNER_PX))
             .bg(rgba(look.colors.raised))
             .child(
                 look.mono(self.preview.to_string())

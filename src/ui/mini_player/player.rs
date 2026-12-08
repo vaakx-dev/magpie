@@ -1,4 +1,15 @@
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+    sync::Arc,
+};
+
+use gpui::{Bounds, Image, Pixels};
+
 use crate::storage::session::TabId;
+
+const MAX_ARTWORK_CACHE: usize = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Candidate {
@@ -12,11 +23,14 @@ struct Measured {
     width_px: f32,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Player {
     held: Option<TabId>,
+    selected: Option<TabId>,
     title: Option<Measured>,
     subtitle: Option<Measured>,
+    artwork: Rc<RefCell<HashMap<String, Option<Arc<Image>>>>>,
+    seek_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 fn measure(slot: &mut Option<Measured>, text: &str, width_px: f32) -> bool {
@@ -44,6 +58,13 @@ impl Player {
         let mut background = candidates
             .iter()
             .filter(|candidate| Some(candidate.tab) != active);
+        if let Some(selected) = self.selected
+            && background
+                .clone()
+                .any(|candidate| candidate.tab == selected)
+        {
+            return Some(selected);
+        }
         let held = background
             .clone()
             .find(|candidate| Some(candidate.tab) == self.held);
@@ -55,18 +76,87 @@ impl Player {
         }
     }
 
+    pub fn position(
+        &self,
+        candidates: &[Candidate],
+        active: Option<TabId>,
+    ) -> Option<(usize, usize)> {
+        let shown = self.shown(candidates, active)?;
+        let background: Vec<TabId> = candidates
+            .iter()
+            .filter(|candidate| Some(candidate.tab) != active)
+            .map(|candidate| candidate.tab)
+            .collect();
+        let index = background.iter().position(|tab| *tab == shown)?;
+        Some((index + 1, background.len()))
+    }
+
+    pub fn cycle(
+        &mut self,
+        candidates: &[Candidate],
+        active: Option<TabId>,
+        step: isize,
+    ) -> Option<TabId> {
+        let background: Vec<TabId> = candidates
+            .iter()
+            .filter(|candidate| Some(candidate.tab) != active)
+            .map(|candidate| candidate.tab)
+            .collect();
+        if background.len() <= 1 {
+            return None;
+        }
+        let current = self
+            .shown(candidates, active)
+            .and_then(|tab| background.iter().position(|candidate| *candidate == tab))
+            .unwrap_or(0);
+        let len = background.len() as isize;
+        let next = ((current as isize + step).rem_euclid(len)) as usize;
+        let tab = background[next];
+        self.selected = Some(tab);
+        self.held = Some(tab);
+        Some(tab)
+    }
+
     pub fn hold(&mut self, tab: TabId) {
         self.held = Some(tab);
     }
 
     pub fn release(&mut self) {
         self.held = None;
+        self.selected = None;
     }
 
     pub fn activated(&mut self, tab: TabId) {
         if self.held == Some(tab) {
-            self.release();
+            self.held = None;
         }
+        if self.selected == Some(tab) {
+            self.selected = None;
+        }
+    }
+
+    pub fn artwork_cache(&self) -> Rc<RefCell<HashMap<String, Option<Arc<Image>>>>> {
+        Rc::clone(&self.artwork)
+    }
+
+    pub fn artwork_entry(&self, url: &str) -> Option<Option<Arc<Image>>> {
+        self.artwork.borrow().get(url).cloned()
+    }
+
+    pub fn begin_artwork(&self, url: &str) -> bool {
+        let mut cache = self.artwork.borrow_mut();
+        if cache.contains_key(url) {
+            return false;
+        }
+        if cache.len() >= MAX_ARTWORK_CACHE {
+            cache.clear();
+        }
+        cache.insert(url.to_owned(), None);
+        true
+    }
+
+    pub fn seek_bounds(&self) -> Rc<Cell<Option<Bounds<Pixels>>>> {
+        Rc::clone(&self.seek_bounds)
     }
 
     pub fn title_px(&self, text: &str) -> Option<f32> {

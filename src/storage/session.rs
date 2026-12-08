@@ -209,6 +209,15 @@ impl Tab {
         }
         exists
     }
+
+    pub fn swap_panes(&mut self) -> bool {
+        if self.panes.len() != 2 {
+            return false;
+        }
+        self.panes.swap(0, 1);
+        self.focused = 1 - self.focused;
+        true
+    }
 }
 
 impl Folder {
@@ -515,6 +524,54 @@ impl Session {
             .iter_mut()
             .find_map(|space| space.folder_mut(id))
             .is_some_and(|folder| rename(&mut folder.name, name))
+    }
+
+    pub fn rename_space(&mut self, id: SpaceId, name: &str) -> bool {
+        self.space_mut(id)
+            .is_some_and(|space| rename(&mut space.name, name))
+    }
+
+    pub fn retheme_space(&mut self, id: SpaceId, theme: &str) -> bool {
+        self.space_mut(id)
+            .is_some_and(|space| rename(&mut space.theme, theme))
+    }
+
+    pub fn move_space(&mut self, id: SpaceId, direction: Direction) -> bool {
+        let Some(index) = self.spaces.iter().position(|space| space.id == id) else {
+            return false;
+        };
+        let target = match direction {
+            Direction::Backward => index.checked_sub(1),
+            Direction::Forward => (index + 1 < self.spaces.len()).then_some(index + 1),
+        };
+        let Some(target) = target else {
+            return false;
+        };
+        self.spaces.swap(index, target);
+        true
+    }
+
+    pub fn delete_space(&mut self, id: SpaceId) -> Option<Space> {
+        if self.spaces.len() <= 1 {
+            return None;
+        }
+        let index = self.spaces.iter().position(|space| space.id == id)?;
+        let removed = self.spaces.remove(index);
+        if self.active == Some(id) {
+            let next = index.min(self.spaces.len() - 1);
+            self.active = self.spaces.get(next).map(|space| space.id);
+        }
+        Some(removed)
+    }
+
+    pub fn delete_folder(&mut self, id: FolderId) -> Option<Folder> {
+        self.spaces.iter_mut().find_map(|space| {
+            let (_, entry) = space.take(Item::Folder(id))?;
+            match entry {
+                Pinned::Folder(folder) => Some(folder),
+                Pinned::Tab(_) => None,
+            }
+        })
     }
 
     pub fn shift_tab_ids(&mut self, offset: u64) {

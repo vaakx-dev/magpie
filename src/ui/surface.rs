@@ -4,14 +4,16 @@ use crate::config::Scheme;
 
 const PANEL_WIDTH_PX: f32 = 264.0;
 pub const PANEL_PADDING_PX: f32 = 4.0;
-pub const PANEL_CORNER_PX: f32 = 12.0;
-pub const CONTROL_CORNER_PX: f32 = 8.0;
+pub const PANEL_CORNER_PX: f32 = 8.0;
+pub const CONTROL_CORNER_PX: f32 = 6.0;
+pub const INNER_CORNER_PX: f32 = 4.0;
 pub const PAGE_CORNER_PX: f32 = 8.0;
 pub const ROW_HEIGHT_PX: f32 = 28.0;
 const BUTTON_HEIGHT_PX: f32 = 28.0;
 
 pub struct Colors {
     pub frame: u32,
+    pub canvas: u32,
     pub text: u32,
     pub muted: u32,
     pub faint: u32,
@@ -30,7 +32,8 @@ pub struct Colors {
 }
 
 const LIGHT: Colors = Colors {
-    frame: 0xf3f3f3ff,
+    frame: 0xeeeeeeff,
+    canvas: 0xf7f7f7ff,
     text: 0x141414ff,
     muted: 0x666666ff,
     faint: 0x14141459,
@@ -43,13 +46,14 @@ const LIGHT: Colors = Colors {
     surface_hover: 0xffffff99,
     raised: 0xeaeaeaff,
     raised_hover: 0x1414141f,
-    scrim: 0xf3f3f399,
+    scrim: 0xeeeeee99,
     switch_off: 0x66666680,
     on_text: 0xffffffff,
 };
 
 const DARK: Colors = Colors {
     frame: 0x141414ff,
+    canvas: 0x1a1a1aff,
     text: 0xf2f2f2ff,
     muted: 0x969696ff,
     faint: 0xf2f2f259,

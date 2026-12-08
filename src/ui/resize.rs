@@ -1,8 +1,8 @@
-use std::time::Duration;
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 use gpui::{
-    Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Task, Window, div,
-    prelude::*, px,
+    Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Task,
+    Window, div, prelude::*, px,
 };
 
 use super::{browser::Browser, frame::INSET_PX, surface::tint};
@@ -10,10 +10,29 @@ use crate::config::{Side, SidebarWidth};
 
 const LINE_PX: f32 = 2.0;
 const HIT_PX: f32 = 4.0;
+const SPLIT_HIT_PX: f32 = 6.0;
+const SPLIT_MIN_RATIO: f32 = 0.2;
+const SPLIT_MAX_RATIO: f32 = 0.8;
 const SEAM_MARGIN_PX: f32 = (INSET_PX - HIT_PX) / 2.0;
 const HOVER_ALPHA: u8 = 0x99;
 const DRAG_ALPHA: u8 = 0xff;
 const HOVER_DWELL: Duration = Duration::from_millis(180);
+
+pub struct SplitDivider {
+    pub ratio: f32,
+    pub dragging: bool,
+    pub row_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+}
+
+impl Default for SplitDivider {
+    fn default() -> Self {
+        Self {
+            ratio: 0.5,
+            dragging: false,
+            row_bounds: Rc::new(Cell::new(None)),
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Grip {
@@ -150,7 +169,78 @@ impl Browser {
         }
     }
 
+    pub(super) fn split_divider_handle(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let ink = self.colors().text;
+        let dragging = self.split_divider.dragging;
+        div()
+            .id("split-divider")
+            .flex_none()
+            .w(px(SPLIT_HIT_PX))
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_col_resize()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|browser, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if event.click_count >= 2 {
+                        browser.split_divider.ratio = 0.5;
+                        browser.split_divider.dragging = false;
+                    } else {
+                        browser.split_divider.dragging = true;
+                    }
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .w(px(LINE_PX))
+                    .h(px(36.0))
+                    .rounded_full()
+                    .bg(tint(ink, if dragging { DRAG_ALPHA } else { 0x44 }))
+                    .hover(move |line| line.bg(tint(ink, HOVER_ALPHA))),
+            )
+    }
+
+    fn drag_split(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.split_divider.dragging {
+            return;
+        }
+        let Some(bounds) = self.split_divider.row_bounds.get() else {
+            return;
+        };
+        let width = f32::from(bounds.size.width);
+        if width <= 1.0 {
+            return;
+        }
+        let ratio = ((f32::from(event.position.x) - f32::from(bounds.origin.x)) / width)
+            .clamp(SPLIT_MIN_RATIO, SPLIT_MAX_RATIO);
+        self.split_divider.ratio = ratio;
+        cx.notify();
+    }
+
+    fn release_split(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.split_divider.dragging {
+            self.split_divider.dragging = false;
+            cx.notify();
+        }
+    }
+
     pub(super) fn resize_overlay(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        if self.split_divider.dragging {
+            return Some(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .cursor_col_resize()
+                    .on_mouse_move(cx.listener(Self::drag_split))
+                    .on_mouse_up(MouseButton::Left, cx.listener(Self::release_split))
+                    .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_split)),
+            );
+        }
         self.resize.grip.is_some().then(|| {
             div()
                 .absolute()

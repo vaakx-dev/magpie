@@ -96,6 +96,31 @@
             </div>
             <div class="choice" data-setting="auto_archive"></div>
           </div>
+          <label class="row">
+            <span class="label">
+              <span class="title">Sleep idle tabs</span>
+              <span class="description">Suspend background tabs to save memory and battery</span>
+            </span>
+            <input class="switch" type="checkbox" role="switch" data-setting="tab_hibernation">
+          </label>
+          <div class="row">
+            <div class="label">
+              <div class="title">Sleep timeout</div>
+              <div class="description">How long a background tab stays idle before sleeping</div>
+            </div>
+            <div class="choice" data-setting="sleep_after"></div>
+          </div>
+          <div class="list" id="never-sleep-sites"></div>
+          <form class="row" id="never-sleep-add">
+            <div class="label">
+              <div class="title">Never sleep these sites</div>
+              <div class="description">Keep matching sites awake in the background</div>
+            </div>
+            <div class="actions">
+              <input class="field" id="never-sleep-input" type="text" placeholder="example.com">
+              <button class="button" type="submit">Add</button>
+            </div>
+          </form>
         </div>
       </div>
       <div class="group">

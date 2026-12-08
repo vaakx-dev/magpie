@@ -72,6 +72,10 @@ pub enum PageAction {
     CancelDownload {
         path: PathBuf,
     },
+    RetryDownload {
+        path: PathBuf,
+        url: String,
+    },
     ClearDownloads,
     OpenSettingsSection {
         section: String,

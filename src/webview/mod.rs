@@ -38,6 +38,7 @@ mod youtube;
 mod zoom;
 
 use std::{
+    cell::Cell,
     collections::BTreeSet,
     future::Future,
     mem,
@@ -178,6 +179,7 @@ pub struct WebView {
     prompts: Vec<PermissionPrompt>,
     asked: BTreeSet<Kind>,
     login: Login,
+    blocked: Rc<Cell<usize>>,
     pump: Task<()>,
 }
 
@@ -218,7 +220,12 @@ fn replace<T: PartialEq>(slot: &mut T, value: T) -> bool {
     true
 }
 
-fn wire(created: &Created, runtime: &Rc<Runtime>, signals: &Signals) -> Result<()> {
+fn wire(
+    created: &Created,
+    runtime: &Rc<Runtime>,
+    signals: &Signals,
+    blocked: Rc<Cell<usize>>,
+) -> Result<()> {
     let Created {
         native,
         environment,
@@ -231,7 +238,7 @@ fn wire(created: &Created, runtime: &Rc<Runtime>, signals: &Signals) -> Result<(
     audio::wire(&native.webview, signals)?;
     darkmode::wire(&native.webview, signals.clone())?;
     link::wire(native, token.clone(), signals.clone())?;
-    context_menu::wire(native, environment, signals.clone())?;
+    context_menu::wire(native, environment, Rc::clone(runtime), signals.clone())?;
     devtools::wire(&native.webview)?;
     zoom::wire(native, token.clone(), signals)?;
     find::wire(&native.webview, signals)?;
@@ -252,6 +259,7 @@ fn wire(created: &Created, runtime: &Rc<Runtime>, signals: &Signals) -> Result<(
             environment: environment.clone(),
             runtime: Rc::clone(runtime),
             page,
+            blocked,
         },
     )
 }
@@ -351,6 +359,7 @@ impl WebView {
             prompts: Vec::new(),
             asked: BTreeSet::new(),
             login: Login::default(),
+            blocked: Rc::new(Cell::new(0)),
             pump: Task::ready(()),
         };
         view.create(cx);
@@ -385,7 +394,7 @@ impl WebView {
 
     fn connect(&mut self, created: Created) -> Result<Prepared> {
         let (signals, receiver) = signal::channel();
-        wire(&created, &self.runtime, &signals)?;
+        wire(&created, &self.runtime, &signals, Rc::clone(&self.blocked))?;
         let Created {
             native, generation, ..
         } = created;
@@ -416,6 +425,10 @@ impl WebView {
 
     pub fn loading(&self) -> bool {
         self.loading
+    }
+
+    pub fn blocked_count(&self) -> usize {
+        self.blocked.get()
     }
 
     pub fn can_go_back(&self) -> bool {
@@ -503,6 +516,12 @@ impl WebView {
     pub fn control(&self, control: Control) {
         if let Some(native) = &self.native {
             media::control(&native.webview, control);
+        }
+    }
+
+    pub fn seek(&self, position: f64) {
+        if let Some(native) = &self.native {
+            media::seek(&native.webview, position);
         }
     }
 
@@ -849,6 +868,7 @@ impl WebView {
         self.paint(self.backdrop(Some(page)));
         self.revive();
         self.loading = true;
+        self.blocked.set(0);
         self.track = None;
         self.login = Login::default();
         self.forget_page_state(cx);

@@ -12,7 +12,8 @@ use super::{
     icon::Icon,
     menu::{divider, heading, line},
     session::Partner,
-    space::theme,
+    sidebar::RenameTarget,
+    space::{THEMES, theme},
     surface::{Colors, PANEL_CORNER_PX, panel},
 };
 use crate::{
@@ -21,7 +22,7 @@ use crate::{
     storage::{
         arrange::Item,
         profile::ProfileId,
-        session::{self, FolderId, Section, Space, SpaceId, TabId},
+        session::{self, Direction, FolderId, Section, Space, SpaceId, TabId},
     },
     webview::media::{Control, Playback},
 };
@@ -62,6 +63,12 @@ enum Action {
     ToggleSound(TabId),
     MoveItemToSpace(Item, SpaceId),
     ToggleFolder(FolderId),
+    RenameFolder(FolderId),
+    DeleteFolder(FolderId),
+    RenameSpace(SpaceId),
+    RethemeSpace(SpaceId, &'static str),
+    MoveSpace(SpaceId, Direction),
+    DeleteSpace(SpaceId),
     AssignProfile(SpaceId, ProfileId),
     ManageProfiles,
     NewTabInSpace(SpaceId),
@@ -118,48 +125,6 @@ fn group(entries: Vec<Entry>) -> Group {
     }
 }
 
-fn pin_entry(id: TabId, section: Section) -> Entry {
-    let (label, target) = match section {
-        Section::Pinned => ("Unpin tab", Section::Today),
-        Section::Today => ("Pin tab", Section::Pinned),
-    };
-    entry(Icon::Pin, label, Action::Move(id, target))
-}
-
-fn favorite_entry(id: TabId, favorited: bool) -> Entry {
-    let label = match favorited {
-        true => "Remove from Favorites",
-        false => "Add to Favorites",
-    };
-    entry(Icon::Star, label, Action::ToggleFavorite(id))
-}
-
-fn sound_entry(id: TabId, muted: bool) -> Entry {
-    let (icon, label) = match muted {
-        true => (Icon::Volume, "Unmute tab"),
-        false => (Icon::VolumeMuted, "Mute tab"),
-    };
-    entry(icon, label, Action::ToggleSound(id))
-}
-
-fn split_entry(action: Action) -> Entry {
-    entry(Icon::Columns2, "Open in Split View", action)
-}
-
-fn copy_entry(url: &str) -> Entry {
-    entry(Icon::Link, "Copy URL", Action::Copy(url.to_owned()))
-}
-
-fn clean_copy_entry(url: &str) -> Option<Entry> {
-    let parsed = Url::parse(url).ok()?;
-    let clean = tracking::stripped(&parsed)?;
-    Some(entry(
-        Icon::Shield,
-        "Copy clean URL",
-        Action::Copy(clean.to_string()),
-    ))
-}
-
 fn clipboard_text(cx: &App) -> Option<String> {
     cx.read_from_clipboard()
         .and_then(|item| item.text())
@@ -176,6 +141,51 @@ fn card(colors: &Colors) -> Stateful<Div> {
 }
 
 impl Browser {
+    fn pin_entry(&self, id: TabId, section: Section) -> Entry {
+        let (label, target) = match section {
+            Section::Pinned => (self.text(Text::UnpinTab), Section::Today),
+            Section::Today => (self.text(Text::PinTab), Section::Pinned),
+        };
+        entry(Icon::Pin, label, Action::Move(id, target))
+    }
+
+    fn favorite_entry(&self, id: TabId, favorited: bool) -> Entry {
+        let label = match favorited {
+            true => self.text(Text::RemoveFromFavorites),
+            false => self.text(Text::AddToFavorites),
+        };
+        entry(Icon::Star, label, Action::ToggleFavorite(id))
+    }
+
+    fn sound_entry(&self, id: TabId, muted: bool) -> Entry {
+        let (icon, label) = match muted {
+            true => (Icon::Volume, self.text(Text::UnmuteTab)),
+            false => (Icon::VolumeMuted, self.text(Text::MuteTab)),
+        };
+        entry(icon, label, Action::ToggleSound(id))
+    }
+
+    fn split_entry(&self, action: Action) -> Entry {
+        entry(Icon::Columns2, self.text(Text::OpenInSplitView), action)
+    }
+
+    fn copy_entry(&self, url: &str) -> Entry {
+        entry(
+            Icon::Link,
+            self.text(Text::CopyUrl),
+            Action::Copy(url.to_owned()),
+        )
+    }
+
+    fn clean_copy_entry(&self, url: &str) -> Option<Entry> {
+        let parsed = Url::parse(url).ok()?;
+        let clean = tracking::stripped(&parsed)?;
+        Some(entry(
+            Icon::Shield,
+            self.text(Text::CopyCleanUrl),
+            Action::Copy(clean.to_string()),
+        ))
+    }
     pub(super) fn context_menu_opener(
         &self,
         target: Target,
@@ -212,7 +222,7 @@ impl Browser {
             })
             .collect();
         Group {
-            heading: Some("Move to Space"),
+            heading: Some(self.text(Text::MoveToSpace)),
             entries,
         }
     }
@@ -226,9 +236,21 @@ impl Browser {
                 .position(|tab| tab.id == id)
                 .is_some_and(|index| index + 1 < today.len());
         let entries = [
-            Some(entry(Icon::X, "Close tab", Action::Close(id))),
-            has_others.then(|| entry(Icon::X, "Close other tabs", Action::CloseOthers(id))),
-            has_below.then(|| entry(Icon::X, "Close tabs below", Action::CloseBelow(id))),
+            Some(entry(Icon::X, self.text(Text::CloseTab), Action::Close(id))),
+            has_others.then(|| {
+                entry(
+                    Icon::X,
+                    self.text(Text::CloseOtherTabs),
+                    Action::CloseOthers(id),
+                )
+            }),
+            has_below.then(|| {
+                entry(
+                    Icon::X,
+                    self.text(Text::CloseTabsBelow),
+                    Action::CloseBelow(id),
+                )
+            }),
         ];
         group(entries.into_iter().flatten().collect())
     }
@@ -240,16 +262,27 @@ impl Browser {
         };
         let favorited = space.favorites.iter().any(|link| link.url == tab.url());
         let arrange = [
-            Some(entry(Icon::RotateCw, "Reload tab", Action::ReloadTab(id))),
-            Some(pin_entry(id, section)),
-            Some(favorite_entry(id, favorited)),
-            Some(entry(Icon::Copy, "Duplicate tab", Action::Duplicate(id))),
-            self.split_action(id).map(split_entry),
-            self.muted(id, cx).map(|muted| sound_entry(id, muted)),
+            Some(entry(
+                Icon::RotateCw,
+                self.text(Text::ReloadTab),
+                Action::ReloadTab(id),
+            )),
+            Some(self.pin_entry(id, section)),
+            Some(self.favorite_entry(id, favorited)),
+            Some(entry(
+                Icon::Copy,
+                self.text(Text::DuplicateTab),
+                Action::Duplicate(id),
+            )),
+            self.split_action(id).map(|action| self.split_entry(action)),
+            self.muted(id, cx).map(|muted| self.sound_entry(id, muted)),
             self.can_sleep(id, cx)
-                .then(|| entry(Icon::Moon, "Sleep tab", Action::SleepTab(id))),
+                .then(|| entry(Icon::Moon, self.text(Text::SleepTab), Action::SleepTab(id))),
         ];
-        let urls = [Some(copy_entry(tab.url())), clean_copy_entry(tab.url())];
+        let urls = [
+            Some(self.copy_entry(tab.url())),
+            self.clean_copy_entry(tab.url()),
+        ];
         vec![
             group(arrange.into_iter().flatten().collect()),
             self.space_group(Item::Tab(id)),
@@ -269,20 +302,24 @@ impl Browser {
         let primary = [
             Some(entry(
                 Icon::SquarePlus,
-                "Open in New Tab",
+                self.text(Text::OpenInNewTab),
                 Action::OpenFavorite(index),
             )),
-            Some(split_entry(Action::Split(Partner::Page(page)))),
-            Some(copy_entry(&link.url)),
-            clean_copy_entry(&link.url),
+            Some(self.split_entry(Action::Split(Partner::Page(page)))),
+            Some(self.copy_entry(&link.url)),
+            self.clean_copy_entry(&link.url),
         ];
         vec![
             group(primary.into_iter().flatten().collect()),
             group(vec![
-                entry(Icon::Pencil, "Edit bookmark…", Action::EditFavorite(index)),
+                entry(
+                    Icon::Pencil,
+                    self.text(Text::EditBookmark),
+                    Action::EditFavorite(index),
+                ),
                 entry(
                     Icon::Star,
-                    "Remove from Favorites",
+                    self.text(Text::RemoveFromFavorites),
                     Action::RemoveFavorite(index),
                 ),
             ]),
@@ -294,13 +331,42 @@ impl Browser {
             return Vec::new();
         };
         let (icon, label) = match folder.collapsed {
-            true => (Icon::FolderOpen, "Expand folder"),
-            false => (Icon::Folder, "Collapse folder"),
+            true => (Icon::FolderOpen, self.text(Text::ExpandFolder)),
+            false => (Icon::Folder, self.text(Text::CollapseFolder)),
         };
         vec![
-            group(vec![entry(icon, label, Action::ToggleFolder(id))]),
+            group(vec![
+                entry(icon, label, Action::ToggleFolder(id)),
+                entry(
+                    Icon::Pencil,
+                    self.text(Text::RenameFolder),
+                    Action::RenameFolder(id),
+                ),
+            ]),
             self.space_group(Item::Folder(id)),
+            group(vec![entry(
+                Icon::Trash,
+                self.text(Text::DeleteFolder),
+                Action::DeleteFolder(id),
+            )]),
         ]
+    }
+
+    fn space_theme_group(&self, space: &Space) -> Group {
+        let entries = THEMES
+            .iter()
+            .map(|item| {
+                let icon = match item.name == space.theme {
+                    true => Icon::Check,
+                    false => item.icon,
+                };
+                entry(icon, item.name, Action::RethemeSpace(space.id, item.name))
+            })
+            .collect();
+        Group {
+            heading: Some(self.text(Text::SpaceIcon)),
+            entries,
+        }
     }
 
     fn profile_group(&self, space: &Space) -> Group {
@@ -323,23 +389,70 @@ impl Browser {
     }
 
     fn space_groups(&self, id: SpaceId) -> Vec<Group> {
-        let Some(space) = self.store.session.space(id) else {
+        let Some(index) = self
+            .store
+            .session
+            .spaces
+            .iter()
+            .position(|space| space.id == id)
+        else {
             return Vec::new();
         };
+        let space = &self.store.session.spaces[index];
+        let count = self.store.session.spaces.len();
         let private = self.store.role().private();
         let can_archive = self.current().id == id && !space.today.is_empty();
         let actions = [
-            Some(entry(Icon::Plus, "New tab", Action::NewTabInSpace(id))),
-            (!private).then(|| entry(Icon::Layers, "New space", Action::NewSpace)),
-            can_archive.then(|| entry(Icon::Archive, "Archive today's tabs", Action::ArchiveToday)),
+            Some(entry(
+                Icon::Plus,
+                self.text(Text::NewTab),
+                Action::NewTabInSpace(id),
+            )),
+            Some(entry(
+                Icon::Pencil,
+                self.text(Text::RenameSpace),
+                Action::RenameSpace(id),
+            )),
+            (index > 0).then(|| {
+                entry(
+                    Icon::ChevronLeft,
+                    self.text(Text::MoveSpaceLeft),
+                    Action::MoveSpace(id, Direction::Backward),
+                )
+            }),
+            (index + 1 < count).then(|| {
+                entry(
+                    Icon::ChevronRight,
+                    self.text(Text::MoveSpaceRight),
+                    Action::MoveSpace(id, Direction::Forward),
+                )
+            }),
+            (!private).then(|| entry(Icon::Layers, self.text(Text::NewSpace), Action::NewSpace)),
+            can_archive.then(|| {
+                entry(
+                    Icon::Archive,
+                    self.text(Text::ArchiveTodaysTabs),
+                    Action::ArchiveToday,
+                )
+            }),
         ];
-        let mut groups = vec![group(actions.into_iter().flatten().collect())];
+        let mut groups = vec![
+            group(actions.into_iter().flatten().collect()),
+            self.space_theme_group(space),
+        ];
         if !private {
             groups.push(self.profile_group(space));
             groups.push(group(vec![entry(
                 Icon::Settings,
                 self.text(Text::ManageProfiles),
                 Action::ManageProfiles,
+            )]));
+        }
+        if count > 1 {
+            groups.push(group(vec![entry(
+                Icon::Trash,
+                self.text(Text::DeleteSpace),
+                Action::DeleteSpace(id),
             )]));
         }
         groups
@@ -351,14 +464,30 @@ impl Browser {
             let field = field.read(cx);
             let selected = field.has_selection();
             let edit = [
-                selected.then(|| entry(Icon::Copy, "Cut", Action::AddressCut)),
-                selected.then(|| entry(Icon::Copy, "Copy", Action::AddressCopy)),
-                clip.as_ref()
-                    .map(|_| entry(Icon::Clipboard, "Paste", Action::AddressPaste)),
-                clip.map(|text| entry(Icon::ArrowRight, "Paste and Go", Action::PasteAndGo(text))),
+                selected.then(|| entry(Icon::Copy, self.text(Text::Cut), Action::AddressCut)),
+                selected.then(|| entry(Icon::Copy, self.text(Text::Copy), Action::AddressCopy)),
+                clip.as_ref().map(|_| {
+                    entry(
+                        Icon::Clipboard,
+                        self.text(Text::Paste),
+                        Action::AddressPaste,
+                    )
+                }),
+                clip.map(|text| {
+                    entry(
+                        Icon::ArrowRight,
+                        self.text(Text::PasteAndGo),
+                        Action::PasteAndGo(text),
+                    )
+                }),
             ];
-            let select = (!field.is_empty())
-                .then(|| entry(Icon::Check, "Select All", Action::AddressSelectAll));
+            let select = (!field.is_empty()).then(|| {
+                entry(
+                    Icon::Check,
+                    self.text(Text::SelectAll),
+                    Action::AddressSelectAll,
+                )
+            });
             return vec![
                 group(edit.into_iter().flatten().collect()),
                 group(select.into_iter().collect()),
@@ -368,15 +497,33 @@ impl Browser {
             .active_view()
             .and_then(|view| view.read(cx).url().map(Url::to_string));
         let address = [
-            url.as_deref().map(copy_entry),
-            url.as_deref().and_then(clean_copy_entry),
-            clip.map(|text| entry(Icon::ArrowRight, "Paste and Go", Action::PasteAndGo(text))),
-            Some(entry(Icon::Pencil, "Edit address", Action::AddressEdit)),
+            url.as_deref().map(|url| self.copy_entry(url)),
+            url.as_deref().and_then(|url| self.clean_copy_entry(url)),
+            clip.map(|text| {
+                entry(
+                    Icon::ArrowRight,
+                    self.text(Text::PasteAndGo),
+                    Action::PasteAndGo(text),
+                )
+            }),
+            Some(entry(
+                Icon::Pencil,
+                self.text(Text::EditAddress),
+                Action::AddressEdit,
+            )),
         ];
         let page = match url.is_some() {
             true => vec![
-                entry(Icon::RotateCw, "Reload", Action::ReloadActive),
-                entry(Icon::RotateCw, "Hard reload", Action::HardReloadActive),
+                entry(
+                    Icon::RotateCw,
+                    self.text(Text::Reload),
+                    Action::ReloadActive,
+                ),
+                entry(
+                    Icon::RotateCw,
+                    self.text(Text::HardReload),
+                    Action::HardReloadActive,
+                ),
             ],
             false => Vec::new(),
         };
@@ -389,17 +536,43 @@ impl Browser {
         let forward = view.is_some_and(|view| view.can_go_forward());
         let has_page = view.is_some_and(|view| view.url().is_some());
         let nav = [
-            back.then(|| entry(Icon::ArrowLeft, "Back", Action::GoBack)),
-            forward.then(|| entry(Icon::ArrowRight, "Forward", Action::GoForward)),
-            has_page.then(|| entry(Icon::RotateCw, "Reload", Action::ReloadActive)),
-            has_page.then(|| entry(Icon::RotateCw, "Hard reload", Action::HardReloadActive)),
-            self.current()
-                .active
-                .map(|id| entry(Icon::Copy, "Duplicate tab", Action::Duplicate(id))),
+            back.then(|| entry(Icon::ArrowLeft, self.text(Text::Back), Action::GoBack)),
+            forward.then(|| {
+                entry(
+                    Icon::ArrowRight,
+                    self.text(Text::Forward),
+                    Action::GoForward,
+                )
+            }),
+            has_page.then(|| {
+                entry(
+                    Icon::RotateCw,
+                    self.text(Text::Reload),
+                    Action::ReloadActive,
+                )
+            }),
+            has_page.then(|| {
+                entry(
+                    Icon::RotateCw,
+                    self.text(Text::HardReload),
+                    Action::HardReloadActive,
+                )
+            }),
+            self.current().active.map(|id| {
+                entry(
+                    Icon::Copy,
+                    self.text(Text::DuplicateTab),
+                    Action::Duplicate(id),
+                )
+            }),
         ];
         vec![
             group(nav.into_iter().flatten().collect()),
-            group(vec![entry(Icon::History, "History", Action::ShowHistory)]),
+            group(vec![entry(
+                Icon::History,
+                self.text(Text::History),
+                Action::ShowHistory,
+            )]),
         ]
     }
 
@@ -408,13 +581,13 @@ impl Browser {
             return Vec::new();
         };
         let (play_icon, play_label) = match playback {
-            Playback::Playing => (Icon::Pause, "Pause"),
-            Playback::Paused => (Icon::Play, "Play"),
+            Playback::Playing => (Icon::Pause, self.text(Text::Pause)),
+            Playback::Paused => (Icon::Play, self.text(Text::Play)),
         };
         let controls = [
             Some(entry(
                 Icon::ExternalLink,
-                "Focus playing tab",
+                self.text(Text::FocusPlayingTab),
                 Action::FocusTab(tab),
             )),
             Some(entry(
@@ -424,21 +597,27 @@ impl Browser {
             )),
             Some(entry(
                 Icon::SkipBack,
-                "Previous track",
+                self.text(Text::PreviousTrack),
                 Action::MediaControl(tab, Control::Previous),
             )),
             Some(entry(
                 Icon::SkipForward,
-                "Next track",
+                self.text(Text::NextTrack),
                 Action::MediaControl(tab, Control::Next),
             )),
-            self.muted(tab, cx).map(|muted| sound_entry(tab, muted)),
+            self.muted(tab, cx)
+                .map(|muted| self.sound_entry(tab, muted)),
         ];
         let url = self.media_url(tab, cx);
         let extra = [
-            url.as_deref().map(copy_entry),
-            (playback == Playback::Paused)
-                .then(|| entry(Icon::X, "Dismiss player", Action::DismissMedia)),
+            url.as_deref().map(|url| self.copy_entry(url)),
+            (playback == Playback::Paused).then(|| {
+                entry(
+                    Icon::X,
+                    self.text(Text::DismissPlayer),
+                    Action::DismissMedia,
+                )
+            }),
         ];
         vec![
             group(controls.into_iter().flatten().collect()),
@@ -451,16 +630,27 @@ impl Browser {
         let has_today = !self.current().today.is_empty();
         let tabs = [
             Some(entry(Icon::Plus, self.text(Text::NewTab), Action::NewTab)),
-            (!self.closed.is_empty())
-                .then(|| entry(Icon::History, "Reopen closed tab", Action::ReopenClosed)),
-            (!private).then(|| entry(Icon::Layers, "New space", Action::NewSpace)),
-            has_today.then(|| entry(Icon::Archive, "Archive today's tabs", Action::ArchiveToday)),
+            (!self.closed.is_empty()).then(|| {
+                entry(
+                    Icon::History,
+                    self.text(Text::ReopenClosedTab),
+                    Action::ReopenClosed,
+                )
+            }),
+            (!private).then(|| entry(Icon::Layers, self.text(Text::NewSpace), Action::NewSpace)),
+            has_today.then(|| {
+                entry(
+                    Icon::Archive,
+                    self.text(Text::ArchiveTodaysTabs),
+                    Action::ArchiveToday,
+                )
+            }),
         ];
         vec![
             group(tabs.into_iter().flatten().collect()),
             group(vec![entry(
                 Icon::PanelLeftClose,
-                "Hide sidebar",
+                self.text(Text::HideSidebar),
                 Action::ToggleSidebar,
             )]),
         ]
@@ -471,10 +661,16 @@ impl Browser {
         let entries = [
             Some(entry(
                 Icon::Download,
-                "Show downloads",
+                self.text(Text::ShowDownloads),
                 Action::ShowDownloads,
             )),
-            finished.then(|| entry(Icon::Trash, "Clear finished", Action::ClearDownloads)),
+            finished.then(|| {
+                entry(
+                    Icon::Trash,
+                    self.text(Text::ClearFinished),
+                    Action::ClearDownloads,
+                )
+            }),
         ];
         vec![group(entries.into_iter().flatten().collect())]
     }
@@ -525,6 +721,12 @@ impl Browser {
             Action::ToggleSound(id) => self.toggle_sound(id, cx),
             Action::MoveItemToSpace(item, space) => self.move_to_space(item, space, cx),
             Action::ToggleFolder(id) => self.toggle_folder(id, cx),
+            Action::RenameFolder(id) => self.start_rename(RenameTarget::Folder(id), window, cx),
+            Action::DeleteFolder(id) => self.delete_folder(id, cx),
+            Action::RenameSpace(id) => self.start_rename(RenameTarget::Space(id), window, cx),
+            Action::RethemeSpace(id, theme_name) => self.retheme_space(id, theme_name, cx),
+            Action::MoveSpace(id, direction) => self.move_space(id, direction, cx),
+            Action::DeleteSpace(id) => self.delete_space(id, cx),
             Action::AssignProfile(space, profile) => self.assign_profile(space, &profile, cx),
             Action::ManageProfiles => self.show_settings(SettingsSection::General, cx),
             Action::NewTabInSpace(space) => {

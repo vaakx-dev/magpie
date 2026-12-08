@@ -327,17 +327,75 @@ impl Browser {
         }
     }
 
+    fn shield_row(&self, url: &Url, blocked: usize, cx: &mut Context<Self>) -> Div {
+        let colors = self.colors();
+        let paused = self.runtime.shield().paused_on(url);
+        let subtitle = match paused {
+            true => "Paused on this site".to_owned(),
+            false => match blocked {
+                0 => "Active · 0 blocked on this page".to_owned(),
+                1 => "1 item blocked on this page".to_owned(),
+                count => format!("{count} items blocked on this page"),
+            },
+        };
+        let label = match paused {
+            true => "Resume",
+            false => "Pause",
+        };
+        let target = url.clone();
+        let toggle = text_button("site-shield-toggle", label, colors).on_click(cx.listener(
+            move |browser, _: &ClickEvent, window, cx| {
+                browser.toggle_shield(&target, cx);
+                browser.dismiss_popover(window, cx);
+            },
+        ));
+        div()
+            .px_2()
+            .py_1()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(Icon::Shield.tinted(rgba(colors.muted)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Magpie Shield"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba(colors.muted))
+                            .child(subtitle),
+                    ),
+            )
+            .child(toggle)
+    }
+
     pub(super) fn site_info(
         &self,
         info: &Info,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
         let view = self.active_view()?.clone();
-        let (security, origin, asked) = {
+        let (url, security, origin, asked, blocked) = {
             let page = view.read(cx);
-            (security(page.url()?)?, page.origin()?, page.asked().clone())
+            let url = page.url()?.clone();
+            (
+                url.clone(),
+                security(&url)?,
+                page.origin()?,
+                page.asked().clone(),
+                page.blocked_count(),
+            )
         };
         let colors = self.colors();
+        let shield_on = self.settings().privacy.shield.on();
         let rows: Vec<Div> = self
             .permission_settings(&origin, &asked)
             .iter()
@@ -354,6 +412,10 @@ impl Browser {
                     .child(origin.host().to_owned()),
             )
             .child(self.security_row(security))
+            .when(shield_on, |card| {
+                card.child(divider(colors))
+                    .child(self.shield_row(&url, blocked, cx))
+            })
             .when(!rows.is_empty(), |card| {
                 card.child(divider(colors))
                     .child(heading(self.text(Text::Permissions), colors))

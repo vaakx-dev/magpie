@@ -92,6 +92,8 @@ actions!(
         CloseTab,
         ReopenClosedTab,
         SplitView,
+        SwapPanes,
+        FocusNextPane,
         OpenSettings,
         Dismiss,
         Find,
@@ -100,6 +102,14 @@ actions!(
         ResetZoom,
         ShowDownloads,
         ShowHistory,
+        ShowBookmarks,
+        ViewSource,
+        CopyUrl,
+        NextSpace,
+        PreviousSpace,
+        ToggleMute,
+        TogglePinTab,
+        DuplicateTab,
         ToggleFullscreen,
         NextTab,
         PreviousTab,
@@ -151,6 +161,8 @@ fn page_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-f4", CloseTab, None),
         KeyBinding::new("ctrl-shift-t", ReopenClosedTab, None),
         KeyBinding::new("ctrl-shift-\\", SplitView, None),
+        KeyBinding::new("ctrl-alt-\\", SwapPanes, None),
+        KeyBinding::new("alt-\\", FocusNextPane, None),
         KeyBinding::new("ctrl-f", Find, None),
         KeyBinding::new("ctrl-=", ZoomIn, None),
         KeyBinding::new("ctrl-shift-=", ZoomIn, None),
@@ -158,6 +170,16 @@ fn page_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-0", ResetZoom, None),
         KeyBinding::new("ctrl-j", ShowDownloads, None),
         KeyBinding::new("ctrl-h", ShowHistory, None),
+        KeyBinding::new("ctrl-shift-o", ShowBookmarks, None),
+        KeyBinding::new("ctrl-u", ViewSource, None),
+        KeyBinding::new("ctrl-shift-c", CopyUrl, None),
+        KeyBinding::new("ctrl-alt-right", NextSpace, None),
+        KeyBinding::new("ctrl-shift-]", NextSpace, None),
+        KeyBinding::new("ctrl-alt-left", PreviousSpace, None),
+        KeyBinding::new("ctrl-shift-[", PreviousSpace, None),
+        KeyBinding::new("ctrl-m", ToggleMute, None),
+        KeyBinding::new("ctrl-shift-p", TogglePinTab, None),
+        KeyBinding::new("ctrl-shift-k", DuplicateTab, None),
         KeyBinding::new("f11", ToggleFullscreen, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
@@ -179,6 +201,7 @@ fn bindings() -> Vec<KeyBinding> {
         .chain(command::bindings())
         .chain(find::bindings())
         .chain(favorite::bindings())
+        .chain(sidebar::bindings())
         .chain(toolbar::bindings())
         .chain(password::bindings())
         .collect()

@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use url::Url;
 use webview2_com::{
     ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler,
@@ -12,9 +14,11 @@ use super::{
     Disposition,
     link::web,
     native::{Native, report},
+    runtime::Runtime,
     signal::{Signal, Signals, address, text},
     zoom,
 };
+use crate::config::{Choosable, Engine};
 
 const PICTURE_IN_PICTURE: &str = include_str!("picture_in_picture.js");
 
@@ -139,7 +143,29 @@ struct Menu {
     environment: ICoreWebView2Environment9,
     webview: ICoreWebView2,
     controller: ICoreWebView2Controller,
+    runtime: Rc<Runtime>,
     signals: Signals,
+}
+
+const SELECTION_SNIPPET_CHARS: usize = 28;
+
+fn selection(target: &ICoreWebView2ContextMenuTarget) -> Result<Option<String>> {
+    if !flag(|value| unsafe { target.HasSelection(value) })? {
+        return Ok(None);
+    }
+    let selected = text(|value| unsafe { target.SelectionText(value) })?;
+    let trimmed = selected.trim();
+    Ok((!trimmed.is_empty()).then(|| trimmed.to_owned()))
+}
+
+fn snippet(text: &str) -> String {
+    let single_line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = single_line.chars();
+    let head: String = chars.by_ref().take(SELECTION_SNIPPET_CHARS).collect();
+    match chars.next().is_some() {
+        true => format!("{head}…"),
+        false => head,
+    }
 }
 
 fn flag(read: impl FnOnce(*mut BOOL) -> Result<()>) -> Result<bool> {
@@ -354,12 +380,79 @@ impl Menu {
         started
     }
 
+    fn custom_command(
+        &self,
+        label: &str,
+        on_click: impl Fn() + 'static,
+    ) -> Result<ICoreWebView2ContextMenuItem> {
+        let item = self.create(label, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND)?;
+        let handler = CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+            on_click();
+            Ok(())
+        }));
+        unsafe { item.add_CustomItemSelected(&handler, &mut 0) }?;
+        Ok(item)
+    }
+
+    fn apply_selection_search(
+        &self,
+        items: &ICoreWebView2ContextMenuItemCollection,
+        selected: &str,
+    ) -> Result<()> {
+        for stock in ["webSearch", "searchWeb"] {
+            if let Some(index) = position(items, stock)? {
+                unsafe { items.RemoveValueAtIndex(index) }?;
+            }
+        }
+        let search = self.runtime.search();
+        let engine = match search.engine {
+            Engine::Custom => "Search".to_owned(),
+            other => other.label().into_owned(),
+        };
+        let label = format!("Search with {engine} for \"{}\"", snippet(selected));
+        let url = search.url(selected);
+        let signals = self.signals.clone();
+        let item = self.custom_command(&label, move || {
+            signals.send(Signal::Opened(url.clone(), Disposition::Foreground));
+        })?;
+        let insert_at = position(items, "copy")?.map_or(0, |index| index + 1);
+        unsafe { items.InsertValueAtIndex(insert_at, &item) }
+    }
+
+    fn apply_view_source(
+        &self,
+        items: &ICoreWebView2ContextMenuItemCollection,
+        page: &Url,
+    ) -> Result<()> {
+        let Ok(source_url) = Url::parse(&format!("view-source:{page}")) else {
+            return Ok(());
+        };
+        let signals = self.signals.clone();
+        let item = self.custom_command("View Page Source", move || {
+            signals.send(Signal::Opened(source_url.clone(), Disposition::Foreground));
+        })?;
+        match position(items, "viewSource")? {
+            Some(index) => unsafe {
+                items.RemoveValueAtIndex(index)?;
+                items.InsertValueAtIndex(index, &item)
+            },
+            None => {
+                let mut count = 0;
+                unsafe { items.Count(&mut count) }?;
+                unsafe { items.InsertValueAtIndex(count, &item) }
+            }
+        }
+    }
+
     fn customize(&self, args: &ICoreWebView2ContextMenuRequestedEventArgs) -> Result<()> {
         let target = unsafe { args.ContextMenuTarget() }?;
         let items = unsafe { args.MenuItems() }?;
         let point = self.point(args)?;
         let page = page(&target)?;
         let kind = kind(&target)?;
+        if let Some(selected) = selection(&target)? {
+            self.apply_selection_search(&items, &selected)?;
+        }
         if let Some(section) = media_section(kind) {
             let url = source(&target)?;
             self.apply(
@@ -385,6 +478,9 @@ impl Menu {
         if !on_page || flag(|value| unsafe { target.IsEditable(value) })? {
             return Ok(());
         }
+        if let Some(page_url) = &page {
+            self.apply_view_source(&items, page_url)?;
+        }
         let subject = Subject {
             section: &VIDEO_UNDER_PAGE,
             url: None,
@@ -398,12 +494,14 @@ impl Menu {
 pub fn wire(
     native: &Native,
     environment: &ICoreWebView2Environment,
+    runtime: Rc<Runtime>,
     signals: Signals,
 ) -> Result<()> {
     let menu = Menu {
         environment: environment.cast()?,
         webview: native.webview.clone(),
         controller: native.controller.clone(),
+        runtime,
         signals,
     };
     let handler = ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {

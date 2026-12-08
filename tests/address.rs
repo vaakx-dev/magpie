@@ -145,3 +145,24 @@ fn displays_web_addresses_without_scheme_or_www_and_keeps_the_rest() {
         "file:///C:/Users/someone/notes.html"
     );
 }
+
+#[test]
+fn keyword_shortcuts_route_to_site_search_and_home() {
+    let search = Search::default();
+    assert!(matches!(
+        destination("@yt rust gpui", &search),
+        Destination::Search(url) if url.as_str() == "https://www.youtube.com/results?search_query=rust+gpui"
+    ));
+    assert!(matches!(
+        destination("@GH webview2", &search),
+        Destination::Search(url) if url.as_str() == "https://github.com/search?q=webview2"
+    ));
+    assert!(matches!(
+        destination("@w", &search),
+        Destination::Search(url) if url.as_str() == "https://en.wikipedia.org/"
+    ));
+    assert!(matches!(
+        destination("@unknown query", &search),
+        Destination::Search(url) if url.host_str() == Some("duckduckgo.com")
+    ));
+}

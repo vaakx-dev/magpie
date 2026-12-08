@@ -2,6 +2,7 @@ pub mod archive;
 pub mod arrange;
 pub mod clock;
 pub mod closed;
+pub mod downloads;
 pub mod favicon;
 pub mod history;
 pub mod permissions;
@@ -36,6 +37,7 @@ const APP_FOLDER: &str = "Magpie";
 const SESSION_FILE: &str = "session.json";
 const SESSION_BACKUP_FILE: &str = "session.backup.json";
 const HISTORY_FILE: &str = "history.json";
+const DOWNLOADS_FILE: &str = "downloads.json";
 const ARCHIVE_FILE: &str = "archive.json";
 const PROFILES_FILE: &str = "profiles.json";
 const PAUSED_SITES_FILE: &str = "paused-sites.json";
@@ -108,6 +110,10 @@ impl Store {
 
     pub fn role(&self) -> Role {
         self.role
+    }
+
+    pub fn downloads_file(&self) -> Option<PathBuf> {
+        (!self.role.private()).then(|| self.folder.join(DOWNLOADS_FILE))
     }
 
     pub fn open_default() -> io::Result<Self> {

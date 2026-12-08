@@ -1,7 +1,7 @@
 use std::{
     borrow::Borrow,
     os::windows::process::CommandExt,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
     time::{Duration, Instant},
 };
@@ -25,6 +25,7 @@ use super::{
 use crate::{
     download::{Download, Meter, shelf},
     pages::downloads_payload,
+    storage::downloads as stored_downloads,
     stream_download::{Stream, download_stream},
     webview::Transfer,
 };
@@ -42,6 +43,7 @@ pub enum Control {
 enum Source {
     Page(Transfer),
     Stream(Stream),
+    Recorded,
 }
 
 struct Entry {
@@ -54,6 +56,7 @@ struct Entry {
 pub struct Downloads {
     entries: Vec<Entry>,
     next_id: u64,
+    storage: Option<PathBuf>,
     changes: UnboundedSender<()>,
     _pump: Task<()>,
 }
@@ -84,6 +87,7 @@ impl Source {
                 .inspect_err(|error| eprintln!("magpie: could not read a download: {error}"))
                 .ok(),
             Source::Stream(stream) => Some(stream.download()),
+            Source::Recorded => None,
         }
     }
 
@@ -93,7 +97,7 @@ impl Source {
             (Source::Page(transfer), Control::Resume) => transfer.resume(),
             (Source::Page(transfer), Control::Cancel) => transfer.cancel(),
             (Source::Stream(stream), Control::Cancel) => stream.cancel(),
-            (Source::Stream(_), Control::Pause | Control::Resume) => {}
+            (Source::Stream(_), Control::Pause | Control::Resume) | (Source::Recorded, _) => {}
         }
     }
 }
@@ -105,7 +109,26 @@ impl Borrow<Download> for Entry {
 }
 
 impl Downloads {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(storage: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+        let initial = storage
+            .as_deref()
+            .and_then(|path| {
+                stored_downloads::load(path)
+                    .inspect_err(|error| eprintln!("magpie: could not read downloads: {error}"))
+                    .ok()
+            })
+            .unwrap_or_default();
+        let next_id = initial.len() as u64;
+        let entries = initial
+            .into_iter()
+            .enumerate()
+            .map(|(index, download)| Entry {
+                id: DownloadId(index as u64),
+                source: Source::Recorded,
+                download,
+                meter: Meter::default(),
+            })
+            .collect();
         let (changes, mut received) = unbounded();
         let pump = cx.spawn(async move |downloads, cx| {
             while received.next().await.is_some() {
@@ -117,10 +140,25 @@ impl Downloads {
             }
         });
         Self {
-            entries: Vec::new(),
-            next_id: 0,
+            entries,
+            next_id,
+            storage,
             changes,
             _pump: pump,
+        }
+    }
+
+    fn persist(&self) {
+        let Some(path) = &self.storage else {
+            return;
+        };
+        let list: Vec<Download> = self
+            .entries
+            .iter()
+            .map(|entry| entry.download.clone())
+            .collect();
+        if let Err(error) = stored_downloads::save(path, &list) {
+            eprintln!("magpie: could not save downloads: {error}");
         }
     }
 
@@ -161,20 +199,29 @@ impl Downloads {
                 meter: Meter::default(),
             },
         );
+        self.persist();
         cx.notify();
         Some(id)
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
+        let mut finished_any = false;
         for entry in self
             .entries
             .iter_mut()
             .filter(|entry| entry.download.active())
         {
             if let Some(download) = entry.source.snapshot() {
+                let was_active = entry.download.active();
                 entry.download = entry.meter.measure(download, now);
+                if was_active && !entry.download.active() {
+                    finished_any = true;
+                }
             }
+        }
+        if finished_any {
+            self.persist();
         }
         cx.notify();
     }
@@ -211,8 +258,15 @@ impl Downloads {
         }
     }
 
+    pub fn remove(&mut self, id: DownloadId, cx: &mut Context<Self>) {
+        self.entries.retain(|entry| entry.id != id);
+        self.persist();
+        cx.notify();
+    }
+
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.entries.retain(|entry| entry.download.active());
+        self.persist();
         cx.notify();
     }
 

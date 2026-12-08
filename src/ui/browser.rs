@@ -7,15 +7,17 @@ use std::{
 
 use futures::StreamExt;
 use gpui::{
-    AnyElement, App, Context, Div, Entity, EntityId, FocusHandle, Focusable, Hsla, MouseButton,
-    MouseDownEvent, NavigationDirection, PathPromptOptions, Subscription, Task, Window, div,
-    prelude::*, px, rgba, transparent_black,
+    AnyElement, App, ClipboardItem, Context, Div, Entity, EntityId, FocusHandle, Focusable, Hsla,
+    MouseButton, MouseDownEvent, NavigationDirection, PathPromptOptions, Subscription, Task,
+    Window, canvas, div, prelude::*, px, relative, rgba, transparent_black,
 };
 use url::Url;
 
 use super::{
-    Back, CloseTab, EditAddress, Find, Forward, HardReload, NewTab, OpenDevTools, OpenSettings,
-    Print, Reload, SavePage, ShowDownloads, ShowHistory, SplitView, ToggleReader, ToggleSidebar,
+    Back, CloseTab, CopyUrl, DuplicateTab, EditAddress, Find, FocusNextPane, Forward, HardReload,
+    NewTab, NextSpace, OpenDevTools, OpenSettings, PreviousSpace, Print, Reload, SavePage,
+    ShowBookmarks, ShowDownloads, ShowHistory, SplitView, SwapPanes, ToggleMute, TogglePinTab,
+    ToggleReader, ToggleSidebar, ViewSource,
     command::{Choice, Command, CommandBar, Lookup, Mode, Options, Outcome, Sources, Target},
     context_menu,
     downloads::{Downloads, open_file, show_in_folder},
@@ -33,7 +35,7 @@ use super::{
     },
     peek::Peek,
     recovery::Notice as RecoveryNotice,
-    resize::Handle,
+    resize::{Handle, SplitDivider},
     session::Pane,
     sidebar::Density,
     site,
@@ -118,6 +120,7 @@ pub struct Browser {
     pub(super) thumbnails: Thumbnails,
     pub(super) palette: Option<Palette>,
     pub(super) address_edit: Option<toolbar::Edit>,
+    pub(super) sidebar_rename: Option<super::sidebar::Rename>,
     pub(super) site_anchor: site::Anchor,
     pub(super) find: Option<find::Card>,
     pub(super) toast: Option<Toast>,
@@ -129,6 +132,7 @@ pub struct Browser {
     pub(super) favorite_hint: Option<FavoriteSpot>,
     pub(super) tiles: Tiles,
     pub(super) resize: Handle,
+    pub(super) split_divider: SplitDivider,
     slide: Slide,
     pub(super) player: Player,
     pub(super) fullscreen: Fullscreen,
@@ -184,7 +188,8 @@ impl Browser {
         let slide = Slide::new(config.settings.layout.sidebar);
         let favicons = cx.new(|_| Favicons::new(favicon_cache));
         let favicon_updates = cx.observe(&favicons, |_, _, cx| cx.notify());
-        let downloads = cx.new(Downloads::new);
+        let downloads_file = store.downloads_file();
+        let downloads = cx.new(|cx| Downloads::new(downloads_file, cx));
         let download_updates = cx.observe(&downloads, |browser, _, cx| {
             browser.refresh_pages(&[Page::Downloads], cx);
             browser.settle_toast(cx);
@@ -206,6 +211,7 @@ impl Browser {
             thumbnails,
             palette: None,
             address_edit: None,
+            sidebar_rename: None,
             site_anchor: site::Anchor::default(),
             find: None,
             toast: None,
@@ -217,6 +223,7 @@ impl Browser {
             favorite_hint: None,
             tiles: Tiles::default(),
             resize: Handle::default(),
+            split_divider: SplitDivider::default(),
             slide,
             player: Player::default(),
             fullscreen: Fullscreen::default(),
@@ -301,8 +308,8 @@ impl Browser {
 
     pub(super) fn surfaces(&self) -> Surfaces {
         Surfaces {
-            theme: Backdrop::from_rgba(self.colors().surface),
-            dark: Backdrop::from_rgba(colors(Scheme::Dark).surface),
+            theme: Backdrop::from_rgba(self.colors().canvas),
+            dark: Backdrop::from_rgba(colors(Scheme::Dark).canvas),
         }
     }
 
@@ -815,7 +822,80 @@ impl Browser {
     }
 
     fn split_view(&mut self, _: &SplitView, window: &mut Window, cx: &mut Context<Self>) {
-        self.split(window, cx);
+        self.toggle_split(window, cx);
+    }
+
+    fn swap_panes_action(&mut self, _: &SwapPanes, _: &mut Window, cx: &mut Context<Self>) {
+        self.swap_panes(cx);
+    }
+
+    fn focus_next_pane_action(
+        &mut self,
+        _: &FocusNextPane,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_next_pane(cx);
+    }
+
+    fn show_bookmarks(&mut self, _: &ShowBookmarks, _: &mut Window, cx: &mut Context<Self>) {
+        self.show_page(Page::Bookmarks, cx);
+    }
+
+    fn view_source(&mut self, _: &ViewSource, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(url) = self
+            .active_view()
+            .and_then(|view| view.read(cx).url().cloned())
+        else {
+            return;
+        };
+        if !matches!(url.scheme(), "http" | "https") {
+            return;
+        }
+        if let Ok(source_url) = Url::parse(&format!("view-source:{url}")) {
+            self.open(source_url, Target::NewTab, cx);
+        }
+    }
+
+    fn copy_url(&mut self, _: &CopyUrl, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(url) = self
+            .active_view()
+            .and_then(|view| view.read(cx).url().map(Url::to_string))
+        else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(url));
+    }
+
+    fn next_space_action(&mut self, _: &NextSpace, _: &mut Window, cx: &mut Context<Self>) {
+        self.step_space(crate::storage::session::Direction::Forward, cx);
+    }
+
+    fn previous_space_action(&mut self, _: &PreviousSpace, _: &mut Window, cx: &mut Context<Self>) {
+        self.step_space(crate::storage::session::Direction::Backward, cx);
+    }
+
+    fn toggle_mute_action(&mut self, _: &ToggleMute, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.current().active {
+            self.toggle_sound(id, cx);
+        }
+    }
+
+    fn toggle_pin_tab_action(&mut self, _: &TogglePinTab, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.current().active else {
+            return;
+        };
+        let target = match self.current().section(id) {
+            Some(Section::Pinned) => Section::Today,
+            _ => Section::Pinned,
+        };
+        self.move_tab(id, target, cx);
+    }
+
+    fn duplicate_tab_action(&mut self, _: &DuplicateTab, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.current().active {
+            self.duplicate(id, cx);
+        }
     }
 
     fn panes(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -838,41 +918,51 @@ impl Browser {
             true => 0.0,
             false => PAGE_CORNER_PX,
         };
-        panes
+        let visible: Vec<(usize, &Pane)> = panes
             .iter()
             .enumerate()
             .filter(|(_, pane)| self.fullscreen.shows(pane.view.entity_id()))
-            .map(|(index, pane)| {
-                let ring: Hsla = match index == tab.focused_index() {
-                    true => rgba(ring_color).into(),
-                    false => transparent_black(),
-                };
-                div()
-                    .relative()
-                    .flex_1()
-                    .h_full()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .bg(rgba(colors.surface))
-                    .rounded(px(corner_px))
-                    .when(!fullscreen, |pane| pane.shadow_sm())
-                    .when(split && !fullscreen, |pane| {
-                        pane.border_1().border_color(ring)
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |browser, _, _, cx| browser.focus_pane(index, cx)),
-                    )
-                    .child(webview::surface(
-                        pane.view.clone(),
-                        self.cutouts.clone(),
-                        corner_px,
-                    ))
-                    .child(self.top_overlays(banners.take(), Some(&pane.view), cx))
-                    .children(self.login_dropdown(&pane.view, cx))
-                    .into_any_element()
-            })
-            .collect()
+            .collect();
+        let two_up = visible.len() == 2 && !fullscreen;
+        let ratio = self.split_divider.ratio;
+        let mut elements = Vec::with_capacity(visible.len() + usize::from(two_up));
+        for (slot, (index, pane)) in visible.into_iter().enumerate() {
+            if two_up && slot == 1 {
+                elements.push(self.split_divider_handle(cx).into_any_element());
+            }
+            let ring: Hsla = match index == tab.focused_index() {
+                true => rgba(ring_color).into(),
+                false => transparent_black(),
+            };
+            let box_el = div()
+                .relative()
+                .h_full()
+                .min_w_0()
+                .overflow_hidden()
+                .bg(rgba(colors.surface))
+                .rounded(px(corner_px))
+                .when(!fullscreen, |pane| pane.shadow_sm())
+                .when(split && !fullscreen, |pane| {
+                    pane.border_1().border_color(ring)
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |browser, _, _, cx| browser.focus_pane(index, cx)),
+                )
+                .child(webview::surface(
+                    pane.view.clone(),
+                    self.cutouts.clone(),
+                    corner_px,
+                ))
+                .child(self.top_overlays(banners.take(), Some(&pane.view), cx))
+                .children(self.login_dropdown(&pane.view, cx));
+            let sized = match (two_up, slot) {
+                (true, 0) => box_el.flex_none().w(relative(ratio)),
+                _ => box_el.flex_1(),
+            };
+            elements.push(sized.into_any_element());
+        }
+        elements
     }
 
     fn sliding_row_width_px(&self, window: &Window) -> Option<f32> {
@@ -882,11 +972,24 @@ impl Browser {
     }
 
     fn pane_row(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let row_bounds = Rc::clone(&self.split_divider.row_bounds);
+        let measure = canvas(
+            move |bounds, _, _| row_bounds.set(Some(bounds)),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0();
+        let split_gap = match self.split_active() && !self.fullscreen.active() {
+            true => 0.0,
+            false => INSET_PX,
+        };
         let row = div()
+            .relative()
             .h_full()
             .flex()
             .flex_row()
-            .gap(px(INSET_PX))
+            .gap(px(split_gap))
+            .child(measure)
             .children(self.panes(cx));
         let row = match self.sliding_row_width_px(window) {
             Some(width_px) => row.flex_none().w(px(width_px)),
@@ -1168,6 +1271,8 @@ impl Render for Browser {
             .on_action(cx.listener(Self::close_tab))
             .on_action(cx.listener(Self::reopen_closed_tab))
             .on_action(cx.listener(Self::split_view))
+            .on_action(cx.listener(Self::swap_panes_action))
+            .on_action(cx.listener(Self::focus_next_pane_action))
             .on_action(cx.listener(Self::open_settings))
             .on_action(cx.listener(Self::dismiss_topmost))
             .on_action(cx.listener(Self::open_find))
@@ -1176,6 +1281,14 @@ impl Render for Browser {
             .on_action(cx.listener(Self::reset_zoom))
             .on_action(cx.listener(Self::show_downloads))
             .on_action(cx.listener(Self::show_history))
+            .on_action(cx.listener(Self::show_bookmarks))
+            .on_action(cx.listener(Self::view_source))
+            .on_action(cx.listener(Self::copy_url))
+            .on_action(cx.listener(Self::next_space_action))
+            .on_action(cx.listener(Self::previous_space_action))
+            .on_action(cx.listener(Self::toggle_mute_action))
+            .on_action(cx.listener(Self::toggle_pin_tab_action))
+            .on_action(cx.listener(Self::duplicate_tab_action))
             .on_action(cx.listener(Self::toggle_fullscreen))
             .on_action(cx.listener(Self::next_tab))
             .on_action(cx.listener(Self::previous_tab))
@@ -1198,6 +1311,7 @@ impl Render for Browser {
                 root.children(self.edge_reveal(window, cx))
                     .children(self.pill_reveal(window, cx))
             })
+            .children(self.address_suggestions_overlay(cx))
             .children(self.popover_overlay(cx))
             .children(self.palette_overlay(cx))
             .children(self.resize_overlay(cx))

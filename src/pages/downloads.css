@@ -1,13 +1,14 @@
-.pills { display: inline-flex; align-items: center; gap: 2px; padding: 3px; margin-bottom: 18px; border: 1px solid var(--hairline); border-radius: var(--radius); background: var(--raised); }
-.pill { height: 28px; padding: 0 13px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; cursor: pointer; transition: background-color var(--transition), color var(--transition); }
+.pills { display: inline-flex; align-items: center; gap: 2px; padding: 2px; margin-bottom: 14px; border: 1px solid var(--hairline); border-radius: var(--radius); background: var(--raised); }
+.pill { display: inline-flex; align-items: center; justify-content: center; height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; line-height: 1; cursor: pointer; transition: background-color var(--transition), color var(--transition); }
 .pill:hover { color: var(--text); }
 .pill[aria-pressed="true"] { background: var(--selected); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.14); }
-.download { cursor: default; align-items: center; gap: 14px; padding: 12px 12px; }
+.download { cursor: default; align-items: center; gap: 12px; padding: 10px 12px; }
 .download:hover { background: transparent; }
 .download + .download { border-top: 1px solid var(--hairline); border-radius: 0; }
 .download .actions { gap: 8px; opacity: 1; align-self: center; }
 .download .tile { margin-top: 0; }
-.progress { height: 4px; margin: 7px 0 5px; border-radius: 999px; background: var(--raised); overflow: hidden; }
+.download .detail { font-variant-numeric: tabular-nums; }
+.progress { height: 4px; margin: 6px 0 4px; border-radius: 999px; background: var(--raised); overflow: hidden; }
 .progress span { display: block; height: 100%; border-radius: 999px; background: var(--ink); transition: width 200ms ease; }
 .progress.unknown span { width: 30%; animation: sweep 1.2s ease-in-out infinite; }
 .failed { color: var(--danger); font-weight: 500; }
