@@ -34,6 +34,7 @@ pub mod sleep;
 mod snapshot;
 mod sponsorblock;
 mod token;
+pub mod volume;
 mod youtube;
 mod zoom;
 
@@ -64,6 +65,7 @@ pub use permission::Prompt as PermissionPrompt;
 pub use profile::default_downloads;
 pub use runtime::{Environment, Escape, Runtime, Setup, window_handle};
 pub use snapshot::{HEIGHT_PX as SNAPSHOT_HEIGHT_PX, WIDTH_PX as SNAPSHOT_WIDTH_PX};
+pub use volume::{DEFAULT_PERCENT as DEFAULT_VOLUME_PERCENT, Volume};
 
 use crate::{
     backdrop::{Backdrop, Surfaces},
@@ -96,6 +98,7 @@ use scrollbar::Scrollbars;
 use signal::{CurrentPage, History, Signal, Signals};
 use sleep::Activity;
 use token::Token;
+use volume::VolumeControl;
 
 const PAINT_SETTLE: Duration = Duration::from_millis(1500);
 const NEW_TAB_TITLE: &str = "New Tab";
@@ -118,6 +121,7 @@ pub struct Opening {
     pub profile: ProfileId,
     pub url: Option<Url>,
     pub surfaces: Surfaces,
+    pub volume: Volume,
 }
 
 pub enum Event {
@@ -151,6 +155,7 @@ struct PageScripts {
     focus: Focus,
     preloading: Preloading,
     background_play: BackgroundPlay,
+    volume: VolumeControl,
 }
 
 pub struct WebView {
@@ -168,6 +173,7 @@ pub struct WebView {
     revealed: Visibility,
     shown_or_hidden: Instant,
     audio: Audio,
+    volume: Volume,
     track: Option<Track>,
     asleep: bool,
     settling: Task<()>,
@@ -332,6 +338,7 @@ impl WebView {
             profile,
             url,
             surfaces,
+            volume,
         } = opening;
         let mut view = Self {
             runtime,
@@ -347,7 +354,11 @@ impl WebView {
             visibility: Visibility::Hidden,
             revealed: Visibility::Hidden,
             shown_or_hidden: Instant::now(),
-            audio: Audio::default(),
+            audio: Audio {
+                playing: false,
+                muted: volume.is_muted(),
+            },
+            volume,
             track: None,
             asleep: false,
             settling: Task::ready(()),
@@ -400,6 +411,7 @@ impl WebView {
         } = created;
         self.scripts = PageScripts::default();
         self.scripts.apply(&native, &self.runtime);
+        report(self.scripts.volume.apply(&native, self.volume));
         Ok(Prepared {
             native,
             generation,
@@ -509,6 +521,19 @@ impl WebView {
         self.audio
     }
 
+    pub fn volume(&self) -> Volume {
+        self.volume
+    }
+
+    pub fn set_volume(&mut self, percent: u8, cx: &mut Context<Self>) {
+        self.volume.set(percent);
+        self.audio.muted = self.volume.is_muted();
+        if let Some(native) = &self.native {
+            report(self.scripts.volume.apply(native, self.volume));
+        }
+        cx.notify();
+    }
+
     pub fn track(&self) -> Option<&Track> {
         self.track.as_ref()
     }
@@ -529,12 +554,29 @@ impl WebView {
         self.asleep
     }
 
-    pub fn mute(&mut self, _: &mut Context<Self>) {
-        self.native.iter().for_each(Native::mute);
+    pub fn mute(&mut self, cx: &mut Context<Self>) {
+        self.volume.mute();
+        self.audio.muted = true;
+        if let Some(native) = &self.native {
+            report(self.scripts.volume.apply(native, self.volume));
+        }
+        cx.notify();
     }
 
-    pub fn unmute(&mut self, _: &mut Context<Self>) {
-        self.native.iter().for_each(Native::unmute);
+    pub fn unmute(&mut self, cx: &mut Context<Self>) {
+        self.volume.unmute();
+        self.audio.muted = false;
+        if let Some(native) = &self.native {
+            report(self.scripts.volume.apply(native, self.volume));
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_mute(&mut self, cx: &mut Context<Self>) {
+        match self.volume.is_muted() {
+            true => self.unmute(cx),
+            false => self.mute(cx),
+        }
     }
 
     pub fn stop(&mut self, cx: &mut Context<Self>) {
@@ -904,7 +946,10 @@ impl WebView {
         match signal {
             Signal::Matches(matches) => replace(&mut self.matches, Some(matches)),
             Signal::History(history) => replace(&mut self.history, history),
-            Signal::Audio(audio) => replace(&mut self.audio, audio),
+            Signal::Audio(audio) => {
+                self.volume.sync_native_muted(audio.muted);
+                replace(&mut self.audio, audio)
+            }
             Signal::Track(track) => replace(&mut self.track, Some(track)),
             Signal::Title(title) => self.retitle(title, cx),
             Signal::Started(page) => {

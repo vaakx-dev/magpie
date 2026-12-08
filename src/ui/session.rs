@@ -91,12 +91,19 @@ impl Browser {
         self.store.session.space_mut(space)?.tab_mut(id)
     }
 
-    fn pane(&self, stored: &session::Pane, profile: &ProfileId, cx: &mut Context<Self>) -> Pane {
+    fn pane(
+        &self,
+        stored: &session::Pane,
+        profile: &ProfileId,
+        volume: crate::webview::Volume,
+        cx: &mut Context<Self>,
+    ) -> Pane {
         let runtime = Rc::clone(&self.runtime);
         let opening = Opening {
             profile: profile.clone(),
             url: Url::parse(&stored.url).ok(),
             surfaces: self.surfaces(),
+            volume,
         };
         let view = cx.new(|cx| WebView::new(runtime, opening, cx));
         let redraw = cx.observe(&view, |_, _, cx| cx.notify());
@@ -187,10 +194,11 @@ impl Browser {
             return;
         };
         let profile = space.profile.clone();
+        let volume = crate::webview::Volume::new(tab.volume());
         let stored = tab.panes().to_vec();
         let panes = stored
             .iter()
-            .map(|pane| self.pane(pane, &profile, cx))
+            .map(|pane| self.pane(pane, &profile, volume, cx))
             .collect();
         self.live.insert(id, panes);
     }
@@ -621,15 +629,22 @@ impl Browser {
     ) -> Option<(session::Pane, Vec<Pane>)> {
         match partner {
             Partner::Tab(id) => {
-                let stored = self.current_mut().remove(id)?.focused().clone();
+                let removed = self.current_mut().remove(id)?;
+                let volume = crate::webview::Volume::new(removed.volume());
+                let stored = removed.focused().clone();
                 let live = match self.live.remove(&id) {
                     Some(panes) => panes,
-                    None => vec![self.pane(&stored, &self.current().profile, cx)],
+                    None => vec![self.pane(&stored, &self.current().profile, volume, cx)],
                 };
                 Some((stored, live))
             }
             Partner::Page(stored) => {
-                let live = vec![self.pane(&stored, &self.current().profile, cx)];
+                let live = vec![self.pane(
+                    &stored,
+                    &self.current().profile,
+                    crate::webview::Volume::default(),
+                    cx,
+                )];
                 Some((stored, live))
             }
         }

@@ -1169,6 +1169,15 @@ impl Browser {
                     MouseButton::Right,
                     cx.listener(|browser, _, window, cx| browser.dismiss_popover(window, cx)),
                 )
+                .when(menu.is_dragging_volume(), |overlay| {
+                    overlay
+                        .on_mouse_move(cx.listener(Self::drag_context_volume))
+                        .on_mouse_up(MouseButton::Left, cx.listener(Self::release_context_volume))
+                        .on_mouse_up_out(
+                            MouseButton::Left,
+                            cx.listener(Self::release_context_volume),
+                        )
+                })
                 .children(self.context_menu(menu, cx)),
             Popover::SiteInfo(info) => overlay.children(self.site_info(info, cx)),
         })

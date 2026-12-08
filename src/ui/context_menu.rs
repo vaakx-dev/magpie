@@ -1,6 +1,9 @@
+use std::{cell::Cell, rc::Rc};
+
 use gpui::{
-    App, ClipboardItem, Context, Div, Focusable, MouseDownEvent, Pixels, Point, SharedString,
-    Stateful, Window, anchored, div, prelude::*, px, rgba,
+    AnyElement, App, Bounds, ClipboardItem, Context, Div, Focusable, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Stateful, Window, anchored, canvas,
+    div, prelude::*, px, relative, rgba,
 };
 use magpie_engine::tracking;
 use url::Url;
@@ -14,7 +17,9 @@ use super::{
     session::Partner,
     sidebar::RenameTarget,
     space::{THEMES, theme},
-    surface::{Colors, PANEL_CORNER_PX, panel},
+    surface::{
+        CONTROL_CORNER_PX, Colors, INNER_CORNER_PX, PANEL_CORNER_PX, ROW_HEIGHT_PX, panel, tint,
+    },
 };
 use crate::{
     internal::settings::Section as SettingsSection,
@@ -29,6 +34,17 @@ use crate::{
 
 const WIDTH_PX: f32 = 232.0;
 const WINDOW_MARGIN_PX: f32 = 8.0;
+const VOLUME_ICON_PX: f32 = 14.0;
+const VOLUME_BUTTON_PX: f32 = 22.0;
+const VOLUME_TRACK_HIT_PX: f32 = 16.0;
+const VOLUME_TRACK_HEIGHT_PX: f32 = 4.0;
+const VOLUME_THUMB_PX: f32 = 10.0;
+const VOLUME_PERCENT_WIDTH_PX: f32 = 30.0;
+const VOLUME_ROW_ALPHA: u8 = 0x09;
+const VOLUME_TRACK_ALPHA: u8 = 0x28;
+const SPLIT_TOGGLE_WIDTH_PX: f32 = 28.0;
+const SPLIT_DIVIDER_HEIGHT_PX: f32 = 14.0;
+const CHEVRON_ICON_PX: f32 = 13.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -43,9 +59,61 @@ pub enum Target {
     Downloads,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dropdown {
+    MoveToSpace,
+    CopyUrl,
+    CloseTab,
+}
+
 pub struct Menu {
     target: Target,
     position: Point<Pixels>,
+    expanded: Option<Dropdown>,
+    volume_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    dragging_volume: bool,
+}
+
+impl Menu {
+    pub fn new(target: Target, position: Point<Pixels>) -> Self {
+        Self {
+            target,
+            position,
+            expanded: None,
+            volume_bounds: Rc::new(Cell::new(None)),
+            dragging_volume: false,
+        }
+    }
+
+    pub fn expanded(&self) -> Option<Dropdown> {
+        self.expanded
+    }
+
+    pub fn toggle_dropdown(&mut self, dropdown: Dropdown) {
+        self.expanded = match self.expanded == Some(dropdown) {
+            true => None,
+            false => Some(dropdown),
+        };
+    }
+
+    pub fn is_dragging_volume(&self) -> bool {
+        self.dragging_volume
+    }
+}
+
+pub(crate) fn volume_percent_at(x: f32, left: f32, width: f32) -> u8 {
+    if width <= 0.0 {
+        return 0;
+    }
+    let ratio = ((x - left) / width).clamp(0.0, 1.0);
+    (ratio * 100.0).round() as u8
+}
+
+pub(crate) fn clean_url(url: &str) -> String {
+    Url::parse(url)
+        .ok()
+        .and_then(|parsed| tracking::stripped(&parsed))
+        .map_or_else(|| url.to_owned(), |clean| clean.to_string())
 }
 
 #[derive(Clone)]
@@ -105,9 +173,25 @@ struct Entry {
     action: Action,
 }
 
+enum MenuRow {
+    Entry(Entry),
+    Volume(TabId),
+    Dropdown {
+        kind: Dropdown,
+        icon: Icon,
+        label: SharedString,
+        children: Vec<Entry>,
+    },
+    Split {
+        kind: Dropdown,
+        primary: Entry,
+        children: Vec<Entry>,
+    },
+}
+
 struct Group {
     heading: Option<&'static str>,
-    entries: Vec<Entry>,
+    rows: Vec<MenuRow>,
 }
 
 fn entry(icon: Icon, label: impl Into<SharedString>, action: Action) -> Entry {
@@ -121,7 +205,14 @@ fn entry(icon: Icon, label: impl Into<SharedString>, action: Action) -> Entry {
 fn group(entries: Vec<Entry>) -> Group {
     Group {
         heading: None,
-        entries,
+        rows: entries.into_iter().map(MenuRow::Entry).collect(),
+    }
+}
+
+fn rows_group(rows: Vec<MenuRow>) -> Group {
+    Group {
+        heading: None,
+        rows,
     }
 }
 
@@ -193,10 +284,7 @@ impl Browser {
     ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
         cx.listener(move |browser, event: &MouseDownEvent, _, cx| {
             cx.stop_propagation();
-            browser.popover = Some(Popover::Context(Menu {
-                target,
-                position: event.position,
-            }));
+            browser.popover = Some(Popover::Context(Menu::new(target, event.position)));
             cx.notify();
         })
     }
@@ -208,10 +296,9 @@ impl Browser {
         }
     }
 
-    fn space_group(&self, item: Item) -> Group {
+    fn space_entries(&self, item: Item) -> Vec<Entry> {
         let current = self.current().id;
-        let entries = self
-            .store
+        self.store
             .session
             .spaces
             .iter()
@@ -220,10 +307,17 @@ impl Browser {
                 let action = Action::MoveItemToSpace(item, space.id);
                 entry(theme(space).icon, space.name.clone(), action)
             })
-            .collect();
+            .collect()
+    }
+
+    fn space_group(&self, item: Item) -> Group {
         Group {
             heading: Some(self.text(Text::MoveToSpace)),
-            entries,
+            rows: self
+                .space_entries(item)
+                .into_iter()
+                .map(MenuRow::Entry)
+                .collect(),
         }
     }
 
@@ -235,8 +329,8 @@ impl Browser {
                 .iter()
                 .position(|tab| tab.id == id)
                 .is_some_and(|index| index + 1 < today.len());
-        let entries = [
-            Some(entry(Icon::X, self.text(Text::CloseTab), Action::Close(id))),
+        let primary = entry(Icon::X, self.text(Text::CloseTab), Action::Close(id));
+        let children: Vec<Entry> = [
             has_others.then(|| {
                 entry(
                     Icon::X,
@@ -251,8 +345,19 @@ impl Browser {
                     Action::CloseBelow(id),
                 )
             }),
-        ];
-        group(entries.into_iter().flatten().collect())
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let row = match children.is_empty() {
+            true => MenuRow::Entry(primary),
+            false => MenuRow::Split {
+                kind: Dropdown::CloseTab,
+                primary,
+                children,
+            },
+        };
+        rows_group(vec![row])
     }
 
     fn tab_groups(&self, id: TabId, cx: &App) -> Vec<Group> {
@@ -262,33 +367,54 @@ impl Browser {
         };
         let favorited = space.favorites.iter().any(|link| link.url == tab.url());
         let arrange = [
-            Some(entry(
+            Some(MenuRow::Entry(entry(
                 Icon::RotateCw,
                 self.text(Text::ReloadTab),
                 Action::ReloadTab(id),
-            )),
-            Some(self.pin_entry(id, section)),
-            Some(self.favorite_entry(id, favorited)),
-            Some(entry(
+            ))),
+            Some(MenuRow::Entry(self.pin_entry(id, section))),
+            Some(MenuRow::Entry(self.favorite_entry(id, favorited))),
+            Some(MenuRow::Entry(entry(
                 Icon::Copy,
                 self.text(Text::DuplicateTab),
                 Action::Duplicate(id),
-            )),
-            self.split_action(id).map(|action| self.split_entry(action)),
-            self.muted(id, cx).map(|muted| self.sound_entry(id, muted)),
-            self.can_sleep(id, cx)
-                .then(|| entry(Icon::Moon, self.text(Text::SleepTab), Action::SleepTab(id))),
+            ))),
+            self.split_action(id)
+                .map(|action| MenuRow::Entry(self.split_entry(action))),
+            Some(MenuRow::Volume(id)),
+            self.can_sleep(id, cx).then(|| {
+                MenuRow::Entry(entry(
+                    Icon::Moon,
+                    self.text(Text::SleepTab),
+                    Action::SleepTab(id),
+                ))
+            }),
         ];
-        let urls = [
-            Some(self.copy_entry(tab.url())),
-            self.clean_copy_entry(tab.url()),
-        ];
-        vec![
-            group(arrange.into_iter().flatten().collect()),
-            self.space_group(Item::Tab(id)),
-            group(urls.into_iter().flatten().collect()),
-            self.tab_close_group(id, section),
-        ]
+        let move_to_space = self.space_entries(Item::Tab(id));
+        let space_row = (!move_to_space.is_empty()).then(|| {
+            rows_group(vec![MenuRow::Dropdown {
+                kind: Dropdown::MoveToSpace,
+                icon: Icon::Layers,
+                label: self.text(Text::MoveToSpace).into(),
+                children: move_to_space,
+            }])
+        });
+        let copy_row = rows_group(vec![MenuRow::Split {
+            kind: Dropdown::CopyUrl,
+            primary: self.copy_entry(tab.url()),
+            children: vec![entry(
+                Icon::Shield,
+                self.text(Text::CopyCleanUrl),
+                Action::Copy(clean_url(tab.url())),
+            )],
+        }]);
+        let mut groups = vec![rows_group(arrange.into_iter().flatten().collect())];
+        if let Some(space_row) = space_row {
+            groups.push(space_row);
+        }
+        groups.push(copy_row);
+        groups.push(self.tab_close_group(id, section));
+        groups
     }
 
     fn favorite_groups(&self, index: usize) -> Vec<Group> {
@@ -353,24 +479,28 @@ impl Browser {
     }
 
     fn space_theme_group(&self, space: &Space) -> Group {
-        let entries = THEMES
+        let rows = THEMES
             .iter()
             .map(|item| {
                 let icon = match item.name == space.theme {
                     true => Icon::Check,
                     false => item.icon,
                 };
-                entry(icon, item.name, Action::RethemeSpace(space.id, item.name))
+                MenuRow::Entry(entry(
+                    icon,
+                    item.name,
+                    Action::RethemeSpace(space.id, item.name),
+                ))
             })
             .collect();
         Group {
             heading: Some(self.text(Text::SpaceIcon)),
-            entries,
+            rows,
         }
     }
 
     fn profile_group(&self, space: &Space) -> Group {
-        let entries = self
+        let rows = self
             .named_profiles()
             .into_iter()
             .map(|profile| {
@@ -379,12 +509,16 @@ impl Browser {
                     false => Icon::User,
                 };
                 let label = profile.name().to_owned();
-                entry(icon, label, Action::AssignProfile(space.id, profile.id))
+                MenuRow::Entry(entry(
+                    icon,
+                    label,
+                    Action::AssignProfile(space.id, profile.id),
+                ))
             })
             .collect();
         Group {
             heading: Some(self.text(Text::Profile)),
-            entries,
+            rows,
         }
     }
 
@@ -689,7 +823,7 @@ impl Browser {
         };
         groups
             .into_iter()
-            .filter(|group| !group.entries.is_empty())
+            .filter(|group| !group.rows.is_empty())
             .collect()
     }
 
@@ -781,12 +915,72 @@ impl Browser {
         )
     }
 
-    fn entry(&self, index: usize, entry: Entry, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn toggle_context_dropdown(&mut self, dropdown: Dropdown, cx: &mut Context<Self>) {
+        if let Some(Popover::Context(menu)) = &mut self.popover {
+            menu.toggle_dropdown(dropdown);
+            cx.notify();
+        }
+    }
+
+    fn update_context_volume_at(&mut self, x: Pixels, persist: bool, cx: &mut Context<Self>) {
+        let Some(Popover::Context(menu)) = &self.popover else {
+            return;
+        };
+        let Target::Tab(tab_id) = menu.target else {
+            return;
+        };
+        let Some(bounds) = menu.volume_bounds.get() else {
+            return;
+        };
+        let percent = volume_percent_at(
+            f32::from(x),
+            f32::from(bounds.origin.x),
+            f32::from(bounds.size.width),
+        );
+        self.set_tab_volume(tab_id, percent, persist, cx);
+    }
+
+    pub(super) fn drag_context_volume(
+        &mut self,
+        event: &MouseMoveEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dragging = matches!(
+            &self.popover,
+            Some(Popover::Context(menu)) if menu.dragging_volume
+        );
+        if dragging {
+            self.update_context_volume_at(event.position.x, false, cx);
+        }
+    }
+
+    pub(super) fn release_context_volume(
+        &mut self,
+        _: &MouseUpEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(Popover::Context(menu)) = &mut self.popover
+            && menu.dragging_volume
+        {
+            menu.dragging_volume = false;
+            self.save_session();
+            cx.notify();
+        }
+    }
+
+    fn entry(
+        &self,
+        id: (&'static str, usize),
+        entry: Entry,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let colors = self.colors();
         let hover = colors.overlay;
         let action = entry.action;
         line(entry.icon, entry.label, colors)
-            .id(("context-menu-entry", index))
+            .id(id)
             .cursor_pointer()
             .hover(move |row| row.bg(rgba(hover)))
             .on_click(cx.listener(move |browser, _, window, cx| {
@@ -801,19 +995,317 @@ impl Browser {
             }))
     }
 
-    fn group(&self, position: usize, group: Group, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn dropdown_panel(&self, entries: Vec<Entry>, cx: &mut Context<Self>) -> Div {
         let colors = self.colors();
-        let entries = group
-            .entries
+        let items = entries
             .into_iter()
             .enumerate()
-            .map(|(index, entry)| self.entry(index, entry, cx));
+            .map(|(index, entry)| self.entry(("context-menu-sub", index), entry, cx));
+        div()
+            .mt_1()
+            .p_1()
+            .rounded(px(CONTROL_CORNER_PX))
+            .bg(rgba(colors.canvas))
+            .border_1()
+            .border_color(rgba(colors.line))
+            .flex()
+            .flex_col()
+            .children(items)
+    }
+
+    fn volume_row(&self, id: TabId, menu: &Menu, cx: &mut Context<Self>) -> Div {
+        let colors = self.colors();
+        let volume = self.tab_volume(id, cx);
+        let muted = volume.is_muted();
+        let effective = volume.effective();
+        let fraction = volume.gain();
+        let hover = colors.overlay;
+        let icon = match muted {
+            true => Icon::VolumeMuted,
+            false => Icon::Volume,
+        };
+        let icon_color = match muted {
+            true => colors.muted,
+            false => colors.text,
+        };
+        let speaker = div()
+            .id("context-menu-volume-mute")
+            .w(px(VOLUME_BUTTON_PX))
+            .h(px(VOLUME_BUTTON_PX))
+            .rounded(px(INNER_CORNER_PX))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .when(muted, |button| button.bg(rgba(colors.overlay)))
+            .hover(move |button| button.bg(rgba(hover)))
+            .child(icon.tinted(rgba(icon_color)).size(px(VOLUME_ICON_PX)))
+            .on_click(cx.listener(move |browser, _, _, cx| {
+                cx.stop_propagation();
+                browser.toggle_sound(id, cx);
+            }));
+
+        let bounds_slot = Rc::clone(&menu.volume_bounds);
+        let measure = canvas(
+            move |bounds, _, _| bounds_slot.set(Some(bounds)),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0();
+        let thumb_color = match muted {
+            true => colors.muted,
+            false => colors.text,
+        };
+        let slider = div()
+            .id("context-menu-volume-slider")
+            .relative()
+            .flex_1()
+            .h(px(VOLUME_TRACK_HIT_PX))
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |browser, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(Popover::Context(menu)) = &mut browser.popover {
+                        menu.dragging_volume = true;
+                    }
+                    browser.update_context_volume_at(event.position.x, false, cx);
+                }),
+            )
+            .child(measure)
+            .child(
+                div()
+                    .w_full()
+                    .h(px(VOLUME_TRACK_HEIGHT_PX))
+                    .rounded_full()
+                    .overflow_hidden()
+                    .bg(tint(colors.text, VOLUME_TRACK_ALPHA))
+                    .child(
+                        div()
+                            .h_full()
+                            .w(relative(fraction))
+                            .rounded_full()
+                            .bg(rgba(colors.text)),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px((VOLUME_TRACK_HIT_PX - VOLUME_THUMB_PX) / 2.0))
+                    .left(relative(fraction))
+                    .ml(px(-VOLUME_THUMB_PX / 2.0))
+                    .w(px(VOLUME_THUMB_PX))
+                    .h(px(VOLUME_THUMB_PX))
+                    .rounded_full()
+                    .bg(rgba(thumb_color))
+                    .border_1()
+                    .border_color(rgba(colors.surface)),
+            );
+
+        let percent = div()
+            .min_w(px(VOLUME_PERCENT_WIDTH_PX))
+            .flex()
+            .justify_end()
+            .text_xs()
+            .text_color(rgba(icon_color))
+            .child(format!("{effective}%"));
+
+        div()
+            .h(px(ROW_HEIGHT_PX))
+            .pl_1()
+            .pr_2()
+            .rounded(px(CONTROL_CORNER_PX))
+            .bg(tint(colors.text, VOLUME_ROW_ALPHA))
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .child(speaker)
+            .child(slider)
+            .child(percent)
+    }
+
+    fn dropdown_row(
+        &self,
+        index: usize,
+        kind: Dropdown,
+        icon: Icon,
+        label: SharedString,
+        children: Vec<Entry>,
+        expanded: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = self.colors();
+        let hover = colors.overlay;
+        let chevron = match expanded {
+            true => Icon::ChevronUp,
+            false => Icon::ChevronDown,
+        };
+        let chevron_color = match expanded {
+            true => colors.text,
+            false => colors.muted,
+        };
+        let header = line(icon, label, colors)
+            .id(("context-menu-dropdown", index))
+            .cursor_pointer()
+            .when(expanded, |row| row.bg(rgba(colors.raised)))
+            .hover(move |row| row.bg(rgba(hover)))
+            .child(
+                chevron
+                    .tinted(rgba(chevron_color))
+                    .size(px(CHEVRON_ICON_PX)),
+            )
+            .on_click(cx.listener(move |browser, _, _, cx| {
+                cx.stop_propagation();
+                browser.toggle_context_dropdown(kind, cx);
+            }));
+        div()
+            .flex()
+            .flex_col()
+            .child(header)
+            .when(expanded, |container| {
+                container.child(self.dropdown_panel(children, cx))
+            })
+    }
+
+    fn split_row(
+        &self,
+        index: usize,
+        kind: Dropdown,
+        primary: Entry,
+        children: Vec<Entry>,
+        expanded: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = self.colors();
+        let hover = colors.overlay;
+        let action = primary.action;
+        let main = line(primary.icon, primary.label, colors)
+            .id(("context-menu-split-main", index))
+            .flex_1()
+            .min_w_0()
+            .rounded_r_none()
+            .cursor_pointer()
+            .hover(move |row| row.bg(rgba(hover)))
+            .on_click(cx.listener(move |browser, _, window, cx| {
+                browser.dismiss_popover(window, cx);
+                browser.perform(action.clone(), window, cx);
+            }));
+        let sep = div()
+            .w(px(1.0))
+            .h(px(SPLIT_DIVIDER_HEIGHT_PX))
+            .bg(rgba(colors.line))
+            .flex_none();
+        let chevron = match expanded {
+            true => Icon::ChevronUp,
+            false => Icon::ChevronDown,
+        };
+        let chevron_color = match expanded {
+            true => colors.text,
+            false => colors.muted,
+        };
+        let toggle = div()
+            .id(("context-menu-split-toggle", index))
+            .w(px(SPLIT_TOGGLE_WIDTH_PX))
+            .h(px(ROW_HEIGHT_PX))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_r(px(CONTROL_CORNER_PX))
+            .cursor_pointer()
+            .when(expanded, |btn| btn.bg(rgba(colors.raised)))
+            .hover(move |btn| btn.bg(rgba(hover)))
+            .child(
+                chevron
+                    .tinted(rgba(chevron_color))
+                    .size(px(CHEVRON_ICON_PX)),
+            )
+            .on_click(cx.listener(move |browser, _, _, cx| {
+                cx.stop_propagation();
+                browser.toggle_context_dropdown(kind, cx);
+            }));
+        let header = div()
+            .h(px(ROW_HEIGHT_PX))
+            .rounded(px(CONTROL_CORNER_PX))
+            .flex()
+            .items_center()
+            .child(main)
+            .child(sep)
+            .child(toggle);
+        div()
+            .flex()
+            .flex_col()
+            .child(header)
+            .when(expanded, |container| {
+                container.child(self.dropdown_panel(children, cx))
+            })
+    }
+
+    fn menu_row(
+        &self,
+        index: usize,
+        row: MenuRow,
+        menu: &Menu,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match row {
+            MenuRow::Entry(entry) => self
+                .entry(("context-menu-entry", index), entry, cx)
+                .into_any_element(),
+            MenuRow::Volume(id) => self.volume_row(id, menu, cx).into_any_element(),
+            MenuRow::Dropdown {
+                kind,
+                icon,
+                label,
+                children,
+            } => self
+                .dropdown_row(
+                    index,
+                    kind,
+                    icon,
+                    label,
+                    children,
+                    menu.expanded() == Some(kind),
+                    cx,
+                )
+                .into_any_element(),
+            MenuRow::Split {
+                kind,
+                primary,
+                children,
+            } => self
+                .split_row(
+                    index,
+                    kind,
+                    primary,
+                    children,
+                    menu.expanded() == Some(kind),
+                    cx,
+                )
+                .into_any_element(),
+        }
+    }
+
+    fn group(
+        &self,
+        position: usize,
+        group: Group,
+        menu: &Menu,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = self.colors();
+        let rows = group
+            .rows
+            .into_iter()
+            .enumerate()
+            .map(|(index, row)| self.menu_row(index, row, menu, cx));
         div()
             .id(("context-menu-group", position))
             .flex()
             .flex_col()
             .children(group.heading.map(|label| heading(label, colors).pb_1()))
-            .children(entries)
+            .children(rows)
     }
 
     pub(super) fn context_menu(
@@ -826,20 +1318,65 @@ impl Browser {
             return None;
         }
         let colors = self.colors();
-        let sections = groups
+        let sections: Vec<_> = groups
             .into_iter()
             .enumerate()
             .flat_map(|(position, group)| {
                 let divider = (position > 0).then(|| divider(colors).into_any_element());
-                let group = self.group(position, group, cx).into_any_element();
+                let group = self.group(position, group, menu, cx).into_any_element();
                 divider.into_iter().chain([group])
-            });
-        let card = card(colors).children(sections.collect::<Vec<_>>());
+            })
+            .collect();
+        let card = card(colors)
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::release_context_volume))
+            .children(sections);
         Some(
             anchored()
                 .position(menu.position)
                 .snap_to_window_with_margin(px(WINDOW_MARGIN_PX))
                 .child(self.cutouts.see_through(PANEL_CORNER_PX).child(card)),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropdowns_toggle_and_auto_collapse_previous() {
+        let mut menu = Menu::new(Target::Tab(TabId(1)), Point::default());
+        assert_eq!(menu.expanded(), None);
+
+        menu.toggle_dropdown(Dropdown::MoveToSpace);
+        assert_eq!(menu.expanded(), Some(Dropdown::MoveToSpace));
+
+        menu.toggle_dropdown(Dropdown::CopyUrl);
+        assert_eq!(menu.expanded(), Some(Dropdown::CopyUrl));
+
+        menu.toggle_dropdown(Dropdown::CloseTab);
+        assert_eq!(menu.expanded(), Some(Dropdown::CloseTab));
+
+        menu.toggle_dropdown(Dropdown::CloseTab);
+        assert_eq!(menu.expanded(), None);
+    }
+
+    #[test]
+    fn volume_slider_maps_pointer_coordinates_and_clamps() {
+        assert_eq!(volume_percent_at(10.0, 10.0, 100.0), 0);
+        assert_eq!(volume_percent_at(85.0, 10.0, 100.0), 75);
+        assert_eq!(volume_percent_at(110.0, 10.0, 100.0), 100);
+        assert_eq!(volume_percent_at(-50.0, 10.0, 100.0), 0);
+        assert_eq!(volume_percent_at(250.0, 10.0, 100.0), 100);
+        assert_eq!(volume_percent_at(50.0, 10.0, 0.0), 0);
+    }
+
+    #[test]
+    fn clean_url_strips_tracking_params_and_preserves_clean_urls() {
+        let dirty = "https://example.com/watch?v=abc123&utm_source=twitter&fbclid=xyz";
+        assert_eq!(clean_url(dirty), "https://example.com/watch?v=abc123");
+
+        let already_clean = "https://example.com/articles/rust";
+        assert_eq!(clean_url(already_clean), already_clean);
     }
 }
