@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -40,6 +41,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -57,16 +59,16 @@ import app.magpie.browser.settings.MenuStyle
 
 private val SHAPE = RoundedCornerShape(topStart = CARD_CORNER, topEnd = CARD_CORNER)
 private val HANDLE_SHAPE = RoundedCornerShape(2.dp)
-private val POPUP_GAP = 6.dp
+private val POPUP_GAP = 8.dp
 private val POPUP_EDGE_MARGIN = 12.dp
 val MENU_POPUP_WIDTH = 288.dp
 val PANEL_POPUP_WIDTH = 328.dp
 @OptIn(ExperimentalMaterial3Api::class)
 private val STOPS = setOf(SheetValue.Hidden, SheetValue.Expanded)
 
-private class PopupMargins(val gapPx: Int, val topPx: Int, val bottomPx: Int)
+internal data class PopupBounds(val gapPx: Int, val topPx: Int, val bottomPx: Int, val widthPx: Int)
 
-private class AnchorBeside(private val side: MenuSide, private val edge: Edge, private val margins: PopupMargins) : PopupPositionProvider {
+internal class AnchorBeside(private val side: MenuSide, private val edge: Edge, private val bounds: PopupBounds) : PopupPositionProvider {
     var roomPx by mutableIntStateOf(Int.MAX_VALUE)
         private set
 
@@ -76,28 +78,28 @@ private class AnchorBeside(private val side: MenuSide, private val edge: Edge, p
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize,
     ): IntOffset {
-        val maxX = (windowSize.width - popupContentSize.width - margins.gapPx).coerceAtLeast(margins.gapPx)
+        val maxX = (bounds.widthPx - popupContentSize.width - bounds.gapPx).coerceAtLeast(bounds.gapPx)
         val rawX = when (side) {
             MenuSide.Left -> anchorBounds.left
             MenuSide.Right -> anchorBounds.right - popupContentSize.width
         }
-        val x = rawX.coerceIn(margins.gapPx, maxX)
+        val x = rawX.coerceIn(bounds.gapPx, maxX)
         val y = when (edge) {
-            Edge.Bottom -> above(anchorBounds, windowSize, popupContentSize)
-            Edge.Top -> below(anchorBounds, windowSize)
+            Edge.Bottom -> above(anchorBounds, popupContentSize)
+            Edge.Top -> below(anchorBounds)
         }
         return IntOffset(x, y)
     }
 
-    private fun above(anchor: IntRect, window: IntSize, content: IntSize): Int {
-        val bottom = minOf(anchor.top - margins.gapPx, window.height - margins.bottomPx - margins.gapPx)
-        roomPx = (bottom - margins.topPx).coerceAtLeast(0)
-        return maxOf(margins.topPx, bottom - content.height)
+    private fun above(anchor: IntRect, content: IntSize): Int {
+        val bottom = minOf(anchor.top - bounds.gapPx, bounds.bottomPx)
+        roomPx = (bottom - bounds.topPx).coerceAtLeast(0)
+        return maxOf(bounds.topPx, bottom - content.height)
     }
 
-    private fun below(anchor: IntRect, window: IntSize): Int {
-        val top = anchor.bottom + margins.gapPx
-        roomPx = (window.height - margins.bottomPx - top).coerceAtLeast(0)
+    private fun below(anchor: IntRect): Int {
+        val top = maxOf(anchor.bottom + bounds.gapPx, bounds.topPx)
+        roomPx = (bounds.bottomPx - top).coerceAtLeast(0)
         return top
     }
 }
@@ -142,11 +144,14 @@ fun FloatingPanel(
     val density = LocalDensity.current
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     val clampedWidth = minOf(width, (screenWidth - POPUP_EDGE_MARGIN * 2).coerceAtLeast(220.dp))
-    val topPx = WindowInsets.statusBars.getTop(density)
-    val bottomPx = maxOf(WindowInsets.navigationBars.getBottom(density), WindowInsets.ime.getBottom(density))
-    val position = remember(side, edge, density, topPx, bottomPx) {
-        AnchorBeside(side, edge, PopupMargins(with(density) { POPUP_GAP.roundToPx() }, topPx, bottomPx))
-    }
+    val window = LocalWindowInfo.current.containerSize
+    val gapPx = with(density) { POPUP_GAP.roundToPx() }
+    val topInsetPx = maxOf(WindowInsets.statusBars.getTop(density), WindowInsets.displayCutout.getTop(density))
+    val bottomInsetPx = maxOf(WindowInsets.navigationBars.getBottom(density), WindowInsets.ime.getBottom(density))
+    val topPx = topInsetPx + gapPx
+    val bottomPx = (window.height - bottomInsetPx - gapPx).coerceAtLeast(topPx)
+    val bounds = PopupBounds(gapPx, topPx, bottomPx, window.width)
+    val position = remember(side, edge, bounds) { AnchorBeside(side, edge, bounds) }
     val maxHeight = with(density) { position.roomPx.toDp() }
     val customBack = onBack != null
     Popup(

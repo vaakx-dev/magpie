@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -593,7 +594,7 @@ private fun Toolbar(switcher: Switcher, onSettings: () -> Unit, onDismiss: () ->
                 onDismiss()
             }
         }
-        Box(Modifier.align(menuEdge)) {
+        Box(Modifier.fillMaxHeight().align(menuEdge), contentAlignment = Alignment.Center) {
             IconButton(onClick = { switcher.menu = true }, shape = CONTROL_SHAPE) {
                 Icon(Icons.Outlined.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurface)
             }
