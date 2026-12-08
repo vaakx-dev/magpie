@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.magpie.browser.favicon.Favicon
 import app.magpie.browser.theme.CONTROL_SHAPE
+import app.magpie.browser.theme.LocalUiTokens
 import app.magpie.browser.theme.IconAction
 import app.magpie.browser.theme.bare
 
@@ -50,7 +51,7 @@ private val LIST_MAX_HEIGHT = 336.dp
 fun Divider() {
     HorizontalDivider(
         Modifier.padding(horizontal = DIVIDER_SIDE, vertical = 2.dp),
-        color = MaterialTheme.colorScheme.outlineVariant,
+        color = LocalUiTokens.current.hairline,
     )
 }
 
@@ -61,7 +62,7 @@ fun Heading(text: String) {
         modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 2.dp),
         fontSize = 11.5.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.8.sp,
+        letterSpacing = 0.7.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }

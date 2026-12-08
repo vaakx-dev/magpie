@@ -58,8 +58,7 @@ private class Actions(private val browser: Browser, private val tab: Tab, privat
     }
 
     private fun openInBackground(url: String, space: Space, notice: String) = finish(notice) {
-        browser.open(space).load(browser.clean(url))
-        browser.select(tab)
+        browser.openInBackground(space, url)
     }
 
     private fun notify(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()

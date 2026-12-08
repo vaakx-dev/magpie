@@ -26,8 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,7 +47,9 @@ import app.magpie.browser.theme.HAIRLINE
 import app.magpie.browser.theme.INNER_SHAPE
 import app.magpie.browser.theme.IconAction
 import app.magpie.browser.theme.LocalToast
+import app.magpie.browser.theme.LocalUiTokens
 import app.magpie.browser.theme.SolidButton
+import app.magpie.browser.theme.Toggle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -68,7 +68,6 @@ private fun DiagnosticChips(diagnostics: Diagnostics) {
                 Modifier
                     .clip(INNER_SHAPE)
                     .background(colors.surfaceVariant)
-                    .border(HAIRLINE, colors.outlineVariant, INNER_SHAPE)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
@@ -112,7 +111,7 @@ fun DetailsScreen(
                 color = colors.onSurface,
             )
         }
-        HorizontalDivider(thickness = HAIRLINE, color = colors.outlineVariant)
+        HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
 
         Column(
             Modifier
@@ -176,16 +175,9 @@ fun DetailsScreen(
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    Switch(
+                    Toggle(
                         checked = settings.reportDiagnostics,
-                        onCheckedChange = { settings.reportDiagnostics = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.surface,
-                            checkedTrackColor = colors.onSurface,
-                            uncheckedThumbColor = colors.onSurfaceVariant,
-                            uncheckedTrackColor = colors.surfaceVariant,
-                            uncheckedBorderColor = colors.outlineVariant,
-                        ),
+                        onChange = { settings.reportDiagnostics = it },
                     )
                 }
                 if (settings.reportDiagnostics) {
@@ -194,7 +186,7 @@ fun DetailsScreen(
             }
         }
 
-        HorizontalDivider(thickness = HAIRLINE, color = colors.outlineVariant)
+        HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
         Box(
             Modifier
                 .fillMaxWidth()

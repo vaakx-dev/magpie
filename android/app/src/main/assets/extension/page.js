@@ -26,19 +26,32 @@
   const USERNAME_HINTS = /user|email|login|account|identifier/i;
   const TEXT_TYPES = ["text", "email", "tel", ""];
   const KEPT_ATTRIBUTES = new Set(["href", "src", "srcset", "sizes", "alt", "title", "colspan", "rowspan", "datetime", "controls", "poster"]);
+  const READER_FONTS = {
+    serif: "Charter, Georgia, serif",
+    sans: "system-ui, -apple-system, sans-serif",
+    mono: "ui-monospace, SFMono-Regular, Menlo, monospace",
+  };
+  const READER_FONT_ORDER = ["serif", "sans", "mono"];
+  const READER_FONT_LABELS = { serif: "Serif", sans: "Sans", mono: "Mono" };
+  const READER_SIZE_MIN = 14;
+  const READER_SIZE_MAX = 28;
+  const READER_SIZE_STEP = 2;
+  const PENDING_USER_KEY = "__magpie_pending_user";
+  const PENDING_USER_TTL_MS = 5 * 60 * 1000;
   const READER_STYLE = `
     :host { all: initial; position: fixed !important; inset: 0 !important; z-index: 2147483647 !important; display: block !important; }
     .reader {
       --page: #ffffff; --text: #1f1f1f; --muted: #5c5c5c; --raised: #f2f2f2;
+      --reader-font: Charter, Georgia, serif; --reader-size: 18px;
       position: absolute; inset: 0; overflow-y: auto; background: var(--page); color: var(--text);
-      font: 18px/1.7 Charter, Georgia, serif;
+      font-family: var(--reader-font); font-size: var(--reader-size); line-height: 1.7;
     }
     @media (prefers-color-scheme: dark) {
       .reader { --page: #1c1c1c; --text: #ececec; --muted: #a3a3a3; --raised: #303030; }
     }
-    .bar { position: sticky; top: 0; display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: var(--page); box-shadow: 0 1px 8px rgb(0 0 0 / 0.08); font: 14px/1 system-ui, sans-serif; }
+    .bar { position: sticky; top: 0; display: flex; align-items: center; gap: 6px; padding: 10px 16px; background: var(--page); box-shadow: 0 1px 8px rgb(0 0 0 / 0.08); font: 14px/1 system-ui, sans-serif; }
     .site { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-    button { font: inherit; color: var(--text); background: var(--raised); border: 0; border-radius: 8px; padding: 8px 12px; }
+    button { font: inherit; color: var(--text); background: var(--raised); border: 0; border-radius: 8px; padding: 8px 10px; }
     article { max-width: 680px; margin: 0 auto; padding: 24px 20px 96px; overflow-wrap: break-word; }
     h1 { font-size: 1.6em; line-height: 1.25; margin: 0 0 0.8em; }
     a { color: inherit; }
@@ -60,6 +73,10 @@
   let forceDark = false;
   let pageDark = false;
   let backgroundPlay = false;
+  let readerFont = "serif";
+  let readerSize = 18;
+  let activeReader = null;
+  let activeFontButton = null;
 
   const keepVisible = (property, visible) => {
     Object.defineProperty(window.wrappedJSObject.Document.prototype, property, {
@@ -152,6 +169,21 @@
     return root;
   };
 
+  const applyReaderStyle = () => {
+    if (!activeReader) return;
+    activeReader.style.setProperty("--reader-font", READER_FONTS[readerFont] ?? READER_FONTS.serif);
+    activeReader.style.setProperty("--reader-size", `${readerSize}px`);
+    if (activeFontButton) activeFontButton.textContent = READER_FONT_LABELS[readerFont] ?? "Serif";
+  };
+
+  const setReaderStyle = (font, size) => {
+    if (font && READER_FONTS[font]) readerFont = font;
+    if (typeof size === "number" && Number.isFinite(size)) {
+      readerSize = Math.min(READER_SIZE_MAX, Math.max(READER_SIZE_MIN, Math.round(size)));
+    }
+    applyReaderStyle();
+  };
+
   const openReader = () => {
     const host = document.createElement(READER);
     const shadow = host.attachShadow({ mode: "closed" });
@@ -159,12 +191,28 @@
     const reader = Object.assign(document.createElement("div"), { className: "reader" });
     const bar = Object.assign(document.createElement("div"), { className: "bar" });
     const site = Object.assign(document.createElement("span"), { className: "site", textContent: location.hostname });
+    const smaller = Object.assign(document.createElement("button"), { textContent: "A−" });
+    const larger = Object.assign(document.createElement("button"), { textContent: "A+" });
+    const fontBtn = Object.assign(document.createElement("button"), { textContent: READER_FONT_LABELS[readerFont] ?? "Serif" });
     const exit = Object.assign(document.createElement("button"), { textContent: "Close" });
     const article = document.createElement("article");
     const heading = Object.assign(document.createElement("h1"), { textContent: document.title });
     article.append(heading, tidy(mainContent().cloneNode(true)));
-    exit.addEventListener("click", () => host.remove());
-    bar.append(site, exit);
+    smaller.addEventListener("click", () => setReaderStyle(null, readerSize - READER_SIZE_STEP));
+    larger.addEventListener("click", () => setReaderStyle(null, readerSize + READER_SIZE_STEP));
+    fontBtn.addEventListener("click", () => {
+      const next = READER_FONT_ORDER[(READER_FONT_ORDER.indexOf(readerFont) + 1) % READER_FONT_ORDER.length];
+      setReaderStyle(next, null);
+    });
+    exit.addEventListener("click", () => {
+      activeReader = null;
+      activeFontButton = null;
+      host.remove();
+    });
+    activeReader = reader;
+    activeFontButton = fontBtn;
+    applyReaderStyle();
+    bar.append(site, smaller, larger, fontBtn, exit);
     reader.append(bar, article);
     shadow.append(style, reader);
     document.documentElement.append(host);
@@ -172,13 +220,41 @@
 
   const toggleReader = () => {
     const open = document.querySelector(READER);
-    if (open) open.remove();
-    else openReader();
+    if (open) {
+      activeReader = null;
+      activeFontButton = null;
+      open.remove();
+    } else {
+      openReader();
+    }
   };
 
   const visible = (input) => input.getClientRects().length > 0 && getComputedStyle(input).visibility !== "hidden";
   const editable = (input) => !input.disabled && !input.readOnly && visible(input);
-  const fields = (root) => [...root.querySelectorAll("input")].filter(editable);
+
+  const collectInputs = (root, found = []) => {
+    if (!root || typeof root.querySelectorAll !== "function") return found;
+    for (const element of root.querySelectorAll("*")) {
+      if (element instanceof HTMLInputElement && editable(element)) found.push(element);
+      if (element.shadowRoot) collectInputs(element.shadowRoot, found);
+    }
+    return found;
+  };
+
+  const deepActiveElement = () => {
+    let active = document.activeElement;
+    while (active && active.shadowRoot && active.shadowRoot.activeElement) {
+      active = active.shadowRoot.activeElement;
+    }
+    return active;
+  };
+
+  const eventTarget = (event) => {
+    const path = typeof event.composedPath === "function" ? event.composedPath() : null;
+    return path && path.length > 0 ? path[0] : event.target;
+  };
+
+  const fields = (root) => collectInputs(root);
   const secret = (input) => input.type === "password";
   const passwords = (root) => fields(root).filter(secret);
   const textual = (input) => TEXT_TYPES.includes(input.getAttribute("type")?.toLowerCase() ?? "");
@@ -186,7 +262,7 @@
     input.autocomplete === "username" ||
     input.type === "email" ||
     USERNAME_HINTS.test(`${input.name} ${input.id} ${input.placeholder} ${input.getAttribute("aria-label") ?? ""}`);
-  const formOf = (element) => element.closest("form") ?? document;
+  const formOf = (element) => (element instanceof Element ? element.closest("form") ?? document : document);
 
   const usernameIn = (root) => {
     const inputs = fields(root);
@@ -200,21 +276,61 @@
     if (!(element instanceof HTMLInputElement) || !editable(element)) return false;
     if (secret(element)) return true;
     const root = formOf(element);
-    const signIn = passwords(root).length > 0 || element.autocomplete === "username";
-    return signIn && usernameIn(root) === element;
+    if (passwords(root).length > 0 && usernameIn(root) === element) return true;
+    return textual(element) && hinted(element);
   };
 
   const loginForm = () => {
-    const focused = document.activeElement;
+    const focused = deepActiveElement();
     if (loginField(focused)) return formOf(focused);
-    return passwords(document)[0]?.closest("form") ?? document;
+    const firstPassword = passwords(document)[0];
+    if (firstPassword) return formOf(firstPassword);
+    const firstUsername = usernameIn(document);
+    if (firstUsername) return formOf(firstUsername);
+    return document;
+  };
+
+  const readPendingUsername = () => {
+    try {
+      const raw = sessionStorage.getItem(PENDING_USER_KEY);
+      if (!raw) return "";
+      const parsed = JSON.parse(raw);
+      if (!parsed || parsed.origin !== location.origin) return "";
+      if (Date.now() - parsed.time > PENDING_USER_TTL_MS) {
+        sessionStorage.removeItem(PENDING_USER_KEY);
+        return "";
+      }
+      return typeof parsed.username === "string" ? parsed.username : "";
+    } catch {
+      return "";
+    }
+  };
+
+  const writePendingUsername = (username) => {
+    const clean = (username ?? "").trim();
+    if (!clean) return;
+    try {
+      sessionStorage.setItem(PENDING_USER_KEY, JSON.stringify({ origin: location.origin, username: clean, time: Date.now() }));
+    } catch {
+      return;
+    }
+  };
+
+  const clearPendingUsername = () => {
+    try {
+      sessionStorage.removeItem(PENDING_USER_KEY);
+    } catch {
+      return;
+    }
   };
 
   const type = (input, value) => {
     input.focus();
-    input.value = value;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    if (setter) setter.call(input, value);
+    else input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
   };
 
   const samePage = (page) => new URL(page).origin === location.origin;
@@ -224,7 +340,10 @@
     const root = loginForm();
     const usernameInput = usernameIn(root);
     const passwordInput = passwords(root)[0];
-    if (usernameInput && username) type(usernameInput, username);
+    if (usernameInput && username) {
+      type(usernameInput, username);
+      writePendingUsername(username);
+    }
     if (passwordInput && password) type(passwordInput, password);
   };
 
@@ -238,6 +357,7 @@
       case "page":
         forceDark = message.dark;
         backgroundPlay = message.backgroundPlay;
+        setReaderStyle(message.readerFont, message.readerSize);
         renderDark();
         return;
       case "background":
@@ -249,6 +369,9 @@
         return;
       case "reader":
         toggleReader();
+        return;
+      case "reader_style":
+        setReaderStyle(message.font, message.size);
         return;
       case "fill":
         fillLogin(message);
@@ -285,28 +408,46 @@
   };
 
   const reportLoginField = (focused) => (event) => {
-    if (loginField(event.target)) port.postMessage({ kind: "login_field", focused });
+    if (loginField(eventTarget(event))) port.postMessage({ kind: "login_field", focused });
+  };
+
+  const capturePendingFrom = (root) => {
+    const username = usernameIn(root)?.value?.trim();
+    if (username) writePendingUsername(username);
   };
 
   const submittedFrom = (root) => {
     const password = passwords(root).find((input) => input.value)?.value;
-    if (!password) return;
-    const username = usernameIn(root)?.value ?? "";
+    if (!password) {
+      capturePendingFrom(root);
+      return;
+    }
+    const username = usernameIn(root)?.value?.trim() || readPendingUsername();
+    clearPendingUsername();
     port.postMessage({ kind: "submitted", username, password });
   };
 
-  const submitButton = (element) => element.closest("button, input[type='submit' i]");
+  const submitButton = (element) => (element instanceof Element ? element.closest("button, input[type='submit' i]") : null);
 
-  const reportSubmit = (event) => submittedFrom(event.target);
+  const reportSubmit = (event) => submittedFrom(formOf(eventTarget(event)));
 
   const reportSubmitClick = (event) => {
-    if (submitButton(event.target)) submittedFrom(formOf(event.target));
+    const target = eventTarget(event);
+    if (submitButton(target)) submittedFrom(formOf(target));
+  };
+
+  const reportUsernameChange = (event) => {
+    const target = eventTarget(event);
+    if (target instanceof HTMLInputElement && textual(target) && hinted(target) && target.value.trim()) {
+      writePendingUsername(target.value);
+    }
   };
 
   paintCanvas(BLANK_CANVAS);
   addEventListener("focusin", reportLoginField(true), true);
   addEventListener("click", reportLoginField(true), true);
   addEventListener("focusout", reportLoginField(false), true);
+  addEventListener("change", reportUsernameChange, true);
   addEventListener("submit", reportSubmit, true);
   addEventListener("click", reportSubmitClick, true);
   requestAnimationFrame(measureOnceBodied);

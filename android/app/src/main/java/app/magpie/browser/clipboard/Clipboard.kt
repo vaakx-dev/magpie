@@ -19,3 +19,10 @@ fun copy(context: Context, label: String, text: String, content: Content) {
     if (content == Content.Secret) clip.markSecret()
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }
+
+fun paste(context: Context): String? {
+    val manager = context.getSystemService(ClipboardManager::class.java) ?: return null
+    val clip = manager.primaryClip ?: return null
+    if (clip.itemCount == 0) return null
+    return clip.getItemAt(0).coerceToText(context)?.toString()?.trim()?.ifEmpty { null }
+}

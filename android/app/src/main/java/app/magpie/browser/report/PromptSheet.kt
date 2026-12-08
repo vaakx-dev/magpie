@@ -16,8 +16,8 @@ import app.magpie.browser.theme.GUTTER
 import app.magpie.browser.theme.Note
 import app.magpie.browser.theme.Sheet
 import app.magpie.browser.theme.SolidButton
-import app.magpie.browser.theme.TextAction
 import app.magpie.browser.theme.Title
+import app.magpie.browser.theme.TonalButton
 
 @Composable
 fun PromptSheet(onReport: () -> Unit, onDismiss: () -> Unit) {
@@ -32,11 +32,11 @@ fun PromptSheet(onReport: () -> Unit, onDismiss: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         Row(
             Modifier.fillMaxWidth().padding(horizontal = GUTTER),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextAction("Not now", onClick = onDismiss)
-            SolidButton("Report problem", onClick = onReport)
+            TonalButton("Not now", onClick = onDismiss, modifier = Modifier.weight(1f))
+            SolidButton("Report problem", onClick = onReport, modifier = Modifier.weight(1f))
         }
         Note("You can turn off Shake to report in Settings.")
     }

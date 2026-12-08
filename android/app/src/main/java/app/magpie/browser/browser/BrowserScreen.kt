@@ -74,6 +74,7 @@ import app.magpie.browser.settings.Edge
 import app.magpie.browser.settings.SettingsScreen
 import app.magpie.browser.site.SiteSheet
 import app.magpie.browser.theme.HAIRLINE
+import app.magpie.browser.theme.LocalUiTokens
 import app.magpie.browser.theme.ToastHost
 import app.magpie.browser.update.UpdateBanner
 import org.mozilla.geckoview.GeckoView
@@ -86,6 +87,12 @@ fun pageUncovered(
     tabSwitcherOpen: Boolean,
     panel: Panel?,
 ): Boolean = onboardingDone && !tabBlank && !tabSwitcherOpen && (panel == null || panel == Panel.Find)
+
+fun shouldOpenTyping(
+    tabBlank: Boolean,
+    adopted: Boolean,
+    tabSwitcherOpen: Boolean,
+): Boolean = tabBlank && !adopted && !tabSwitcherOpen
 
 private val COVERS_PAGE = setOf(Panel.Typing, Panel.Settings)
 private const val WELCOME_ALPHA = 0.35f
@@ -147,7 +154,9 @@ fun BrowserScreen(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val hero = remember(browser) { Hero(browser, scope, density) }
-    LaunchedEffect(tab?.id) { if (tab?.blank == true) panel = Panel.Typing }
+    LaunchedEffect(tab?.id) {
+        if (tab != null && shouldOpenTyping(tab.blank, tab.adopted, hero.shown)) panel = Panel.Typing
+    }
     LaunchedEffect(browser.linked) {
         if (browser.linked == null) return@LaunchedEffect
         panel = null
@@ -169,18 +178,19 @@ fun BrowserScreen(
     val keyboard = if (fullScreen || panel in COVERS_PAGE) Modifier else Modifier.aboveKeyboard()
     val bar = @Composable {
         val divider = @Composable {
-            HorizontalDivider(thickness = HAIRLINE, color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
         }
+        val chromeColor = LocalUiTokens.current.page
         Column(Modifier.onSizeChanged { chrome = with(density) { it.height.toDp() } }) {
             if (edge == Edge.Bottom) divider()
             when {
                 panel == Panel.Find && tab != null ->
-                    Box(Modifier.background(MaterialTheme.colorScheme.surface).windowInsetsPadding(findInsets(edge))) {
+                    Box(Modifier.background(chromeColor).windowInsetsPadding(findInsets(edge))) {
                         FindBar(tab, onClose = close)
                     }
                 else -> Box(
                     Modifier.graphicsLayer { alpha = hero.barAlpha; translationY = hero.barShift }
-                        .background(MaterialTheme.colorScheme.surface)
+                        .background(chromeColor)
                         .windowInsetsPadding(barInsets(edge)),
                 ) {
                     val actions = Actions(onType = { panel = Panel.Typing }, onSite = { panel = Panel.Site }, onMenu = { panel = Panel.Menu })
@@ -203,7 +213,7 @@ fun BrowserScreen(
                     it,
                     pullable,
                     onView = { created ->
-                        hero.view = created
+                        browser.attachView(created)
                         onPageView(created)
                     },
                 )
@@ -278,7 +288,7 @@ private fun Page(tab: Tab, pullable: Boolean, onView: (GeckoView?) -> Unit) {
         update = { layout ->
             layout.isEnabled = pullable
             layout.paint(backdrop, circle, spinner)
-            layout.reloadOnPull(tab.session)
+            layout.reloadOnPull(tab::reload)
             if (tab.dormant) layout.hide() else layout.show(tab.session)
         },
         onRelease = {

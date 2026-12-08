@@ -5,13 +5,13 @@ import androidx.compose.runtime.mutableStateListOf
 import app.magpie.browser.storage.JsonFile
 import app.magpie.browser.storage.Retention
 
-private val KEPT = setOf(Progress.Done, Progress.Failed)
+private val KEPT = setOf(Progress.Done, Progress.Failed, Progress.Paused, Progress.Cancelled)
 
 private val Download.kept: Boolean get() = progress in KEPT && retention == Retention.Disk
 
-private fun Download.record(): Record = Record(name, type, total, progress, received, uri?.toString())
+private fun Download.record(): Record = Record(name, type, total, progress, received, uri?.toString(), url)
 
-private fun Record.download(): Download = Download(name, type, total, Retention.Disk).also {
+private fun Record.download(): Download = Download(name, type, total, Retention.Disk, url).also {
     it.progress = progress
     it.received = received
     it.uri = uri?.let(Uri::parse)

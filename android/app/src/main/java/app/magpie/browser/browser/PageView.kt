@@ -78,8 +78,8 @@ class PageLayout(context: Context, private var backdrop: Int) : SwipeRefreshLayo
         cover()
     }
 
-    fun reloadOnPull(session: GeckoSession) = setOnRefreshListener {
-        session.reload()
+    fun reloadOnPull(onReload: () -> Unit) = setOnRefreshListener {
+        onReload()
         isRefreshing = false
     }
 }

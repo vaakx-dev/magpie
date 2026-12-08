@@ -33,4 +33,20 @@ class PrivacyTest {
         assertFalse(off.blocksAdsOn(shop, Retention.Disk))
         assertFalse(off.resume(shop, Retention.Disk).blocksAdsOn(shop, Retention.Disk))
     }
+
+    @Test
+    fun tracksProtectionLevelsAndCustomShieldRules() {
+        assertFalse(Privacy(trackingLevel = TrackingProtection.Off).trackingProtection)
+        assertTrue(Privacy(trackingLevel = TrackingProtection.Standard).trackingProtection)
+        assertTrue(Privacy(trackingLevel = TrackingProtection.Strict).trackingProtection)
+
+        val updated = Privacy()
+            .addCustomRule("  ||ads.example^  ")
+            .addCustomRule("||ads.example^")
+            .addCustomRule("   ")
+            .addCustomRule("example.com##.banner")
+        org.junit.Assert.assertEquals(listOf("||ads.example^", "example.com##.banner"), updated.customRules)
+        assertTrue(updated.customFiltersJson().contains("||ads.example^"))
+        org.junit.Assert.assertEquals(listOf("example.com##.banner"), updated.removeCustomRule("||ads.example^").customRules)
+    }
 }

@@ -14,8 +14,17 @@ object Filter {
     fun cachedSnapshot(dataDir: File): ByteArray? =
         if (MagpieCore.loaded) MagpieCore.cachedFilters(dataDir.absolutePath) else null
 
-    fun refreshedSnapshot(dataDir: File): ByteArray? =
-        if (MagpieCore.loaded) MagpieCore.refreshedFilters(dataDir.absolutePath) else null
+    fun refreshedSnapshot(dataDir: File, privacy: Privacy = Privacy()): ByteArray? {
+        if (!MagpieCore.loaded) return null
+        return if (privacy.customRules.isEmpty()) {
+            MagpieCore.refreshedFilters(dataDir.absolutePath)
+        } else {
+            MagpieCore.filtersRefreshWithCustom(dataDir.absolutePath, privacy.customFiltersJson())
+        }
+    }
+
+    fun rebuiltSnapshot(dataDir: File, privacy: Privacy): ByteArray? =
+        if (MagpieCore.loaded) MagpieCore.filtersRebuildWithCustom(dataDir.absolutePath, privacy.customFiltersJson()) else null
 
     fun blocksPopup(target: String, opener: String, privacy: Privacy, retention: Retention): Boolean {
         val site = Site.of(opener) ?: return false

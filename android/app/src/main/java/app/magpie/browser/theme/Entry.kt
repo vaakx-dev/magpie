@@ -1,8 +1,9 @@
 package app.magpie.browser.theme
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,24 +33,37 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.magpie.browser.favicon.Favicon
 
-private val ICON_SIZE = 22.dp
-private val SITE_ICON_SIZE = 28.dp
-private val TOGGLE_WIDTH = 38.dp
-private val TOGGLE_HEIGHT = 22.dp
+private val ICON_SIZE = 20.dp
+private val SITE_ICON_SIZE = 26.dp
+private val TOGGLE_WIDTH = 36.dp
+private val TOGGLE_HEIGHT = 20.dp
 private val TOGGLE_INSET = 3.dp
-private val TOGGLE_KNOB = 16.dp
+private val TOGGLE_KNOB = 14.dp
 private val TOGGLE_TRAVEL = TOGGLE_WIDTH - TOGGLE_KNOB - TOGGLE_INSET * 2
 
 @Composable
-fun Section(text: String) {
-    Text(
-        text.uppercase(),
-        modifier = Modifier.padding(start = GUTTER, end = GUTTER, top = 20.dp, bottom = 6.dp),
-        fontSize = 11.5.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.8.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+fun Section(text: String, meta: String? = null) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = GUTTER, end = GUTTER, top = 14.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text.uppercase(),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.7.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        meta?.let {
+            Text(
+                it,
+                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable
@@ -63,12 +77,12 @@ private fun Line(
 ) {
     val color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = GUTTER, vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = GUTTER, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         leading?.invoke()
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             detail?.let {
                 Text(
@@ -107,12 +121,26 @@ fun SiteEntry(url: String, title: String, onClick: () -> Unit, trailing: @Compos
 @Composable
 fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val knobOffset by animateDpAsState(if (checked) TOGGLE_TRAVEL else 0.dp, label = "toggle")
+    val tokens = LocalUiTokens.current
+    val knobOffset by animateDpAsState(
+        targetValue = if (checked) TOGGLE_TRAVEL else 0.dp,
+        animationSpec = tween(TRANSITION_MS),
+        label = "toggleOffset",
+    )
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) colors.onSurface else tokens.switchOff,
+        animationSpec = tween(TRANSITION_MS),
+        label = "toggleTrack",
+    )
+    val knobColor by animateColorAsState(
+        targetValue = if (checked) tokens.onInk else Color.White,
+        animationSpec = tween(TRANSITION_MS),
+        label = "toggleKnob",
+    )
     Box(
         Modifier.size(TOGGLE_WIDTH, TOGGLE_HEIGHT)
             .clip(CircleShape)
-            .background(if (checked) colors.onSurface else colors.surfaceVariant)
-            .border(HAIRLINE, if (checked) Color.Transparent else colors.outline.copy(alpha = 0.5f), CircleShape)
+            .background(trackColor)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
             .padding(TOGGLE_INSET),
     ) {
@@ -120,7 +148,7 @@ fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit) {
             Modifier.offset(x = knobOffset)
                 .size(TOGGLE_KNOB)
                 .clip(CircleShape)
-                .background(if (checked) colors.surface else colors.onSurfaceVariant),
+                .background(knobColor),
         )
     }
 }

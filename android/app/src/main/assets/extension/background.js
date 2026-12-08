@@ -27,6 +27,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 let blocker;
 let blocking = true;
+let referrerPolicy = "default";
 let paused = new Set();
 let privatePaused = new Set();
 let focus = {};
@@ -265,6 +266,7 @@ port.onMessage.addListener((message) => {
   switch (message.kind) {
     case "blocking":
       blocking = message.enabled;
+      referrerPolicy = message.referrerPolicy ?? "default";
       paused = new Set(message.paused);
       privatePaused = new Set(message.privatePaused);
       withdrawAllScriptlets();
@@ -332,10 +334,50 @@ const request = (details) => {
   }
 };
 
+const trimReferer = (details) => {
+  if (referrerPolicy === "default" || !details.requestHeaders) return {};
+  let targetOrigin;
+  try {
+    targetOrigin = new URL(details.url).origin;
+  } catch {
+    return {};
+  }
+  let changed = false;
+  const headers = [];
+  for (const header of details.requestHeaders) {
+    if (header.name.toLowerCase() !== "referer" || !header.value) {
+      headers.push(header);
+      continue;
+    }
+    let refererUrl;
+    try {
+      refererUrl = new URL(header.value);
+    } catch {
+      headers.push(header);
+      continue;
+    }
+    if (refererUrl.origin === targetOrigin) {
+      headers.push(header);
+      continue;
+    }
+    changed = true;
+    if (referrerPolicy === "origin") {
+      headers.push({ name: header.name, value: `${refererUrl.origin}/` });
+    }
+  }
+  return changed ? { requestHeaders: headers } : {};
+};
+
 browser.webRequest.onBeforeRequest.addListener(
   request,
   { urls: ["<all_urls>"] },
   ["blocking"],
+);
+
+browser.webRequest.onBeforeSendHeaders.addListener(
+  trimReferer,
+  { urls: ["<all_urls>"] },
+  ["blocking", "requestHeaders"],
 );
 
 browser.runtime.onMessage.addListener(async (message, sender) => {

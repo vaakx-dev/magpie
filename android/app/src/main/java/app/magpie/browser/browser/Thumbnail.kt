@@ -1,8 +1,6 @@
 package app.magpie.browser.browser
 
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -18,11 +16,11 @@ fun thumbnailSize(page: IntSize): IntSize? {
     return IntSize(THUMBNAIL_WIDTH_PX, height.coerceAtLeast(1))
 }
 
-private fun thumbnail(page: Bitmap): ImageBitmap? {
+private fun scaleThumbnail(page: Bitmap): Bitmap? {
     val size = thumbnailSize(IntSize(page.width, page.height))
     val scaled = size?.let { Bitmap.createScaledBitmap(page, it.width, it.height, true) }
     if (scaled !== page) page.recycle()
-    return scaled?.asImageBitmap()
+    return scaled
 }
 
 suspend fun GeckoView.capturePixelsBitmap(): Bitmap? = suspendCancellableCoroutine { continuation ->
@@ -32,7 +30,7 @@ suspend fun GeckoView.capturePixelsBitmap(): Bitmap? = suspendCancellableCorouti
     )
 }
 
-suspend fun snapshot(view: GeckoView): ImageBitmap? {
+suspend fun snapshotBitmap(view: GeckoView): Bitmap? {
     val page = view.capturePixelsBitmap() ?: return null
-    return withContext(Dispatchers.Default) { thumbnail(page) }
+    return withContext(Dispatchers.Default) { scaleThumbnail(page) }
 }

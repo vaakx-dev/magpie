@@ -64,9 +64,10 @@ fun DownloadBanner(downloads: Downloads) {
                 Text(download.detail(context), color = colors.onSurfaceVariant, maxLines = 1, style = MaterialTheme.typography.bodySmall)
             }
             when (download.progress) {
-                Progress.Running -> TextAction("Cancel", download::cancel)
+                Progress.Running -> TextAction("Cancel", onClick = { downloads.cancel(download) })
+                Progress.Paused -> if (download.canResume) TextAction("Resume", onClick = { downloads.resume(download) })
                 Progress.Done -> TextAction("Open", onClick = { download.open(context); downloads.dismiss(download) })
-                Progress.Failed, Progress.Cancelled -> Unit
+                Progress.Failed, Progress.Cancelled -> if (download.canRetry) TextAction("Retry", onClick = { downloads.retry(download) })
             }
             IconAction(Icons.Outlined.Close, "Dismiss", onClick = { downloads.dismiss(download) })
         }

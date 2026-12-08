@@ -1,9 +1,11 @@
 package app.magpie.browser
 
+import android.app.PictureInPictureParams
 import android.app.UiModeManager
 import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -20,7 +22,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import app.magpie.browser.address.link
+import app.magpie.browser.address.incoming
 import app.magpie.browser.browser.BrowserScreen
 import app.magpie.browser.favicon.LocalFavicons
 import app.magpie.browser.privacy.LocalSecrecy
@@ -45,6 +47,8 @@ private val NIGHT_MODES = mapOf(
     ThemeMode.Light to UiModeManager.MODE_NIGHT_NO,
     ThemeMode.Dark to UiModeManager.MODE_NIGHT_YES,
 )
+
+internal fun shouldEnterPictureInPicture(fullScreen: Boolean, playing: Boolean): Boolean = fullScreen && playing
 
 class MainActivity : ComponentActivity() {
     private val browser get() = (application as Magpie).browser
@@ -93,10 +97,22 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         resumed = false
         shakeListener.stop()
+        browser.saveTabs()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val tab = browser.tab
+        if (shouldEnterPictureInPicture(tab?.fullScreen == true, tab?.media?.playing == true) &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) {
+            runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) }
+        }
     }
 
     override fun onStop() {
         super.onStop()
+        browser.captureActive()
         browser.background()
         browser.scope.launch { browser.flush() }
     }
@@ -182,16 +198,32 @@ class MainActivity : ComponentActivity() {
     private fun FullScreen() {
         val tab = browser.tab
         val fullScreen = tab?.fullScreen == true
+        val pipEligible = shouldEnterPictureInPicture(fullScreen, tab?.media?.playing == true)
         val orientation = tab?.orientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         LaunchedEffect(fullScreen) {
             val bars = WindowCompat.getInsetsController(window, window.decorView)
             bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (fullScreen) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
         }
+        LaunchedEffect(pipEligible) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+            ) {
+                runCatching {
+                    setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(pipEligible).build())
+                }
+            }
+        }
         LaunchedEffect(orientation) { requestedOrientation = orientation }
     }
 
     private fun openLink(intent: Intent) {
-        link(intent.action, intent.dataString)?.let(browser::openLink)
+        val received = incoming(
+            action = intent.action,
+            data = intent.dataString,
+            sharedText = intent.getStringExtra(Intent.EXTRA_TEXT),
+            processText = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString(),
+        ) ?: return
+        browser.openIncoming(received)
     }
 }

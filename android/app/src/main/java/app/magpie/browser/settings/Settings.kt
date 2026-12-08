@@ -16,6 +16,8 @@ import app.magpie.browser.password.Recipe
 import app.magpie.browser.password.Service
 import app.magpie.browser.password.WORD_COUNTS
 import app.magpie.browser.privacy.Privacy
+import app.magpie.browser.privacy.ReferrerPolicy
+import app.magpie.browser.privacy.TrackingProtection
 import app.magpie.browser.site.Choices
 import app.magpie.browser.site.Site
 import app.magpie.browser.sponsorblock.SponsorBlock
@@ -36,6 +38,19 @@ enum class MenuSide(val label: String) {
 enum class Edge(val label: String, val towardPage: String) {
     Top("Top", "down"),
     Bottom("Bottom", "up"),
+}
+
+enum class ReaderFont(val label: String, val wire: String) {
+    Serif("Serif", "serif"),
+    Sans("Sans-serif", "sans"),
+    Mono("Monospace", "mono"),
+}
+
+enum class ReaderSize(val label: String, val px: Int) {
+    Small("Small", 16),
+    Medium("Medium", 18),
+    Large("Large", 22),
+    ExtraLarge("XL", 26),
 }
 
 sealed interface Preference {
@@ -67,12 +82,17 @@ private const val CUSTOM_SEARCH = "custom_search"
 private const val AD_BLOCK = "ad_block"
 private const val STRIP_TRACKING = "strip_tracking"
 private const val TRACKING_PROTECTION = "tracking_protection"
+private const val TRACKING_PROTECTION_LEVEL = "tracking_protection_level"
+private const val REFERRER_POLICY = "referrer_policy"
+private const val CUSTOM_SHIELD_RULES = "custom_shield_rules"
 private const val HTTPS_ONLY = "https_only"
 private const val GLOBAL_PRIVACY_CONTROL = "global_privacy_control"
 private const val CLEAR_ON_EXIT = "clear_on_exit"
 private const val PAUSED_SITES = "paused_sites"
 private const val FORCE_DARK = "force_dark"
 private const val FORCE_DARK_SITES = "force_dark_sites"
+private const val READER_FONT = "reader_font"
+private const val READER_SIZE = "reader_size"
 private const val MENU_SIDE = "menu_side"
 private const val ADDRESS_BAR = "address_bar"
 private const val SWIPE_TABS = "swipe_tabs"
@@ -98,12 +118,17 @@ private val KEYS = setOf(
     AD_BLOCK,
     STRIP_TRACKING,
     TRACKING_PROTECTION,
+    TRACKING_PROTECTION_LEVEL,
+    REFERRER_POLICY,
+    CUSTOM_SHIELD_RULES,
     HTTPS_ONLY,
     GLOBAL_PRIVACY_CONTROL,
     CLEAR_ON_EXIT,
     PAUSED_SITES,
     FORCE_DARK,
     FORCE_DARK_SITES,
+    READER_FONT,
+    READER_SIZE,
     MENU_SIDE,
     ADDRESS_BAR,
     SWIPE_TABS,
@@ -156,6 +181,9 @@ class Settings(private val preferences: SharedPreferences) {
         putBoolean(AD_BLOCK, it.adBlock)
         putBoolean(STRIP_TRACKING, it.stripTracking)
         putBoolean(TRACKING_PROTECTION, it.trackingProtection)
+        putString(TRACKING_PROTECTION_LEVEL, it.trackingLevel.name)
+        putString(REFERRER_POLICY, it.referrerPolicy.name)
+        putString(CUSTOM_SHIELD_RULES, it.customRules.joinToString("\n"))
         putBoolean(HTTPS_ONLY, it.httpsOnly)
         putBoolean(GLOBAL_PRIVACY_CONTROL, it.globalPrivacyControl)
         putBoolean(CLEAR_ON_EXIT, it.clearOnExit)
@@ -166,6 +194,10 @@ class Settings(private val preferences: SharedPreferences) {
         putBoolean(FORCE_DARK, it.enabled)
         putString(FORCE_DARK_SITES, it.encodedSites())
     }
+
+    var readerFont: ReaderFont by stored({ enumValue(READER_FONT, ReaderFont.Serif) }) { putString(READER_FONT, it.name) }
+
+    var readerSize: ReaderSize by stored({ enumValue(READER_SIZE, ReaderSize.Medium) }) { putString(READER_SIZE, it.name) }
 
     var swipeTabs: Boolean by stored({ preferences.getBoolean(SWIPE_TABS, true) }) { putBoolean(SWIPE_TABS, it) }
 
@@ -252,16 +284,35 @@ class Settings(private val preferences: SharedPreferences) {
         )
     }
 
+    private fun storedTrackingLevel(): TrackingProtection {
+        val stored = preferences.getString(TRACKING_PROTECTION_LEVEL, null)
+        if (stored != null) {
+            TrackingProtection.entries.find { it.name == stored }?.let { return it }
+        }
+        return if (preferences.getBoolean(TRACKING_PROTECTION, true)) TrackingProtection.Standard else TrackingProtection.Off
+    }
+
+    private fun storedCustomRules(): List<String> =
+        preferences.getString(CUSTOM_SHIELD_RULES, null)
+            .orEmpty()
+            .lineSequence()
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .distinct()
+            .toList()
+
     private fun storedPrivacy(): Privacy {
         val defaults = Privacy()
         return Privacy(
             adBlock = preferences.getBoolean(AD_BLOCK, defaults.adBlock),
             stripTracking = preferences.getBoolean(STRIP_TRACKING, defaults.stripTracking),
-            trackingProtection = preferences.getBoolean(TRACKING_PROTECTION, defaults.trackingProtection),
+            trackingLevel = storedTrackingLevel(),
+            referrerPolicy = enumValue(REFERRER_POLICY, defaults.referrerPolicy),
             httpsOnly = preferences.getBoolean(HTTPS_ONLY, defaults.httpsOnly),
             globalPrivacyControl = preferences.getBoolean(GLOBAL_PRIVACY_CONTROL, defaults.globalPrivacyControl),
             clearOnExit = preferences.getBoolean(CLEAR_ON_EXIT, defaults.clearOnExit),
             pausedSites = Choices(preferences.getStringSet(PAUSED_SITES, null).orEmpty().associate { Site(it) to Unit }),
+            customRules = storedCustomRules(),
         )
     }
 }

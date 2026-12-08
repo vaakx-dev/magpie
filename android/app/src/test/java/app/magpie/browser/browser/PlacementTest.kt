@@ -34,4 +34,11 @@ class PlacementTest {
         assertEquals("d", successor(tabs, "a", setOf("d", "e")))
         assertEquals(null, successor(tabs, "c", emptySet()))
     }
+
+    @Test
+    fun fallsBackToFirstSurvivorWhenLostTabIsAbsentFromSiblings() {
+        val tabs = listOf("a", "b", "c")
+        assertEquals("b", successor(tabs, "missing", setOf("b", "c")))
+        assertEquals(null, successor(tabs, "missing", emptySet()))
+    }
 }

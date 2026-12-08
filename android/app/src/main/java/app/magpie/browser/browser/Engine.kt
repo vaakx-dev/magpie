@@ -6,6 +6,7 @@ import app.magpie.browser.core.MagpieCore
 import app.magpie.browser.focus.Focus
 import app.magpie.browser.privacy.Filter
 import app.magpie.browser.privacy.Privacy
+import app.magpie.browser.privacy.TrackingProtection
 import app.magpie.browser.settings.Settings
 import app.magpie.browser.settings.ThemeMode
 import app.magpie.browser.site.Site
@@ -52,19 +53,27 @@ private const val STANDARD_ANTI_TRACKING =
         ContentBlocking.AntiTracking.CRYPTOMINING or
         ContentBlocking.AntiTracking.FINGERPRINTING
 
-internal fun antiTracking(privacy: Privacy): Int =
-    if (privacy.trackingProtection) STANDARD_ANTI_TRACKING else ContentBlocking.AntiTracking.NONE
+internal fun antiTracking(privacy: Privacy): Int = when (privacy.trackingLevel) {
+    TrackingProtection.Off -> ContentBlocking.AntiTracking.NONE
+    TrackingProtection.Standard -> STANDARD_ANTI_TRACKING
+    TrackingProtection.Strict -> ContentBlocking.AntiTracking.STRICT
+}
 
-internal fun protectionLevel(privacy: Privacy): Int =
-    if (privacy.trackingProtection) ContentBlocking.EtpLevel.DEFAULT else ContentBlocking.EtpLevel.NONE
+internal fun protectionLevel(privacy: Privacy): Int = when (privacy.trackingLevel) {
+    TrackingProtection.Off -> ContentBlocking.EtpLevel.NONE
+    TrackingProtection.Standard -> ContentBlocking.EtpLevel.DEFAULT
+    TrackingProtection.Strict -> ContentBlocking.EtpLevel.STRICT
+}
 
-internal fun allowBaselineExceptions(privacy: Privacy): Boolean = privacy.trackingProtection
+internal fun allowBaselineExceptions(privacy: Privacy): Boolean =
+    privacy.trackingLevel == TrackingProtection.Standard
 
 private fun contentBlocking(privacy: Privacy): ContentBlocking.Settings =
     ContentBlocking.Settings.Builder()
         .antiTracking(antiTracking(privacy))
         .enhancedTrackingProtectionLevel(protectionLevel(privacy))
         .allowListBaselineTrackingProtection(allowBaselineExceptions(privacy))
+        .strictSocialTrackingProtection(privacy.trackingLevel == TrackingProtection.Strict)
         .cookieBehavior(COOKIES)
         .cookieBehaviorPrivateMode(COOKIES)
         .safeBrowsing(ContentBlocking.SafeBrowsing.DEFAULT)
@@ -89,6 +98,7 @@ private fun blockingMessage(privacy: Privacy): JSONObject =
     JSONObject()
         .put("kind", "blocking")
         .put("enabled", privacy.adBlock)
+        .put("referrerPolicy", privacy.referrerPolicy.wire)
         .put("paused", pausedNames(privacy, Retention.Disk))
         .put("privatePaused", pausedNames(privacy, Retention.Memory))
 
@@ -149,10 +159,18 @@ class Engine(context: Context, private val settings: Settings, private val scope
             .setAntiTracking(antiTracking(privacy))
             .setEnhancedTrackingProtectionLevel(protectionLevel(privacy))
             .setAllowListBaselineTrackingProtection(allowBaselineExceptions(privacy))
+            .setStrictSocialTrackingProtection(privacy.trackingLevel == TrackingProtection.Strict)
         runtime.settings
             .setAllowInsecureConnections(insecureConnections(privacy))
             .setGlobalPrivacyControl(privacy.globalPrivacyControl)
         blocker?.postMessage(blockingMessage(privacy))
+    }
+
+    fun rebuildFilters(privacy: Privacy) {
+        scope.launch {
+            val rebuilt = snapshot { Filter.rebuiltSnapshot(it, privacy) } ?: return@launch
+            send(rebuilt)
+        }
     }
 
     fun focus(focus: Focus) {
@@ -185,7 +203,7 @@ class Engine(context: Context, private val settings: Settings, private val scope
     private suspend fun sendFilters() {
         val cached = snapshot(Filter::cachedSnapshot)
         cached?.let { send(it) }
-        val refreshed = snapshot(Filter::refreshedSnapshot) ?: return
+        val refreshed = snapshot { Filter.refreshedSnapshot(it, settings.privacy) } ?: return
         if (!refreshed.contentEquals(cached)) send(refreshed)
     }
 

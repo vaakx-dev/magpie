@@ -2,7 +2,6 @@ package app.magpie.browser.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,8 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.magpie.browser.browser.Browser
 import app.magpie.browser.theme.CARD_MARGIN
-import app.magpie.browser.theme.CONTROL_SHAPE
-import app.magpie.browser.theme.HAIRLINE
+import app.magpie.browser.theme.INNER_SHAPE
 import app.magpie.browser.theme.Note
 import app.magpie.browser.theme.SearchBox
 import app.magpie.browser.theme.Section
@@ -69,22 +67,21 @@ private fun CategoryRow(icon: ImageVector, title: String, detail: String, onOpen
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onOpen)
-            .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(36.dp)
-                .clip(CONTROL_SHAPE)
-                .background(colors.surfaceVariant)
-                .border(HAIRLINE, colors.outlineVariant, CONTROL_SHAPE),
+            Modifier.size(32.dp)
+                .clip(INNER_SHAPE)
+                .background(colors.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, Modifier.size(19.dp), tint = colors.onSurface)
+            Icon(icon, contentDescription = null, Modifier.size(18.dp), tint = colors.onSurface)
         }
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, fontSize = 12.5.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, fontSize = 12.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = colors.onSurfaceVariant)
     }
@@ -93,7 +90,7 @@ private fun CategoryRow(icon: ImageVector, title: String, detail: String, onOpen
 @Composable
 private fun Index(browser: Browser, onOpen: (Category) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
-    SearchBox(query, "Search settings", { query = it }, Modifier.padding(start = CARD_MARGIN, end = CARD_MARGIN, bottom = 4.dp))
+    SearchBox(query, "Search settings", { query = it }, Modifier.padding(start = CARD_MARGIN, end = CARD_MARGIN, top = 10.dp, bottom = 4.dp))
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         val typed = query.trim()
         if (typed.isEmpty()) {

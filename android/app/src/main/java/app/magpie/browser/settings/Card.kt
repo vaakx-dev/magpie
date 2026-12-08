@@ -29,6 +29,7 @@ import app.magpie.browser.theme.CARD_MARGIN
 import app.magpie.browser.theme.CARD_SHAPE
 import app.magpie.browser.theme.HAIRLINE
 import app.magpie.browser.theme.IconAction
+import app.magpie.browser.theme.LocalUiTokens
 import app.magpie.browser.theme.Toggle
 
 typealias Line = @Composable () -> Unit
@@ -37,29 +38,34 @@ private val ICON_SIZE = 22.dp
 
 @Composable
 fun Bar(title: String, onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack, tint = MaterialTheme.colorScheme.onSurface)
-        Text(
-            title,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+    val tokens = LocalUiTokens.current
+    Column(Modifier.fillMaxWidth().background(tokens.page)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack, tint = MaterialTheme.colorScheme.onSurface)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        HorizontalDivider(thickness = HAIRLINE, color = tokens.hairline)
     }
 }
 
 @Composable
 fun Card(rows: List<Line>) {
     val colors = MaterialTheme.colorScheme
+    val tokens = LocalUiTokens.current
     Column(
-        Modifier.padding(horizontal = CARD_MARGIN, vertical = 6.dp)
+        Modifier.padding(horizontal = CARD_MARGIN, vertical = 4.dp)
             .fillMaxWidth()
             .clip(CARD_SHAPE)
             .background(colors.surface)
             .border(HAIRLINE, colors.outlineVariant, CARD_SHAPE),
     ) {
         rows.forEachIndexed { index, row ->
-            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = HAIRLINE, color = colors.outlineVariant)
+            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 14.dp), thickness = HAIRLINE, color = tokens.hairline)
             row()
         }
     }
@@ -74,9 +80,9 @@ fun Item(
     trailing: @Composable (() -> Unit)? = null,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         icon?.let { Icon(it, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(ICON_SIZE)) }
         Column(Modifier.weight(1f)) {

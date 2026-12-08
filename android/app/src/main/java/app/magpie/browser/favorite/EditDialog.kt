@@ -12,7 +12,8 @@ import app.magpie.browser.theme.TextAction
 fun EditDialog(favorite: Favorite, onSave: (Favorite) -> Unit, onDismiss: () -> Unit) {
     val title = rememberTextFieldState(favorite.title)
     val url = rememberTextFieldState(favorite.url)
-    val edited = favorite.edited(title.text.toString(), url.text.toString())
+    val folder = rememberTextFieldState(favorite.folder)
+    val edited = favorite.edited(title.text.toString(), url.text.toString(), folder.text.toString())
     val save = { edited?.let(onSave) }
     Dialog(
         "Edit bookmark",
@@ -22,5 +23,6 @@ fun EditDialog(favorite: Favorite, onSave: (Favorite) -> Unit, onDismiss: () -> 
     ) {
         Field(title, "Title", onDone = { save() })
         Field(url, "URL", keyboard = KeyboardType.Uri, onDone = { save() })
+        Field(folder, "Folder (optional)", onDone = { save() })
     }
 }

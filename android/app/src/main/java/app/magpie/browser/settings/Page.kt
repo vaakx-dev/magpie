@@ -1,7 +1,6 @@
 package app.magpie.browser.settings
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Headphones
@@ -177,7 +176,9 @@ private fun Addons(settings: Settings) {
         },
     )
     Section("Reader mode")
-    Card(listOf { Item(Icons.AutoMirrored.Outlined.ChromeReaderMode, "Reader mode", onClick = {}, detail = "Open it from the menu on any article") })
+    Choices(ReaderFont.entries, settings.readerFont, ReaderFont::label) { settings.readerFont = it }
+    Choices(ReaderSize.entries, settings.readerSize, ReaderSize::label) { settings.readerSize = it }
+    Note("Applies whenever you open Reader mode from the menu on an article")
 }
 
 @Composable

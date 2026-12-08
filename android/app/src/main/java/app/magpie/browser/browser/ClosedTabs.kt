@@ -13,10 +13,11 @@ class ClosedTabs {
     var announced by mutableStateOf<ClosedTab?>(null)
         private set
 
-    fun push(closed: ClosedTab) {
+    fun push(closed: ClosedTab): ClosedTab? {
         stack.addLast(closed)
-        if (stack.size > MAX_CLOSED_TABS) stack.removeFirst()
+        val evicted = if (stack.size > MAX_CLOSED_TABS) stack.removeFirst() else null
         announced = closed
+        return evicted
     }
 
     fun pop(): ClosedTab? {
@@ -24,13 +25,17 @@ class ClosedTabs {
         return stack.removeLastOrNull()
     }
 
+    fun containsKey(key: String): Boolean = key.isNotEmpty() && stack.any { it.tab.key == key }
+
     fun dismiss() {
         announced = null
     }
 
-    fun forget(space: String) {
+    fun forget(space: String): List<ClosedTab> {
+        val removed = stack.filter { it.space == space }
         stack.removeAll { it.space == space }
         if (announced?.space == space) announced = null
+        return removed
     }
 
     fun clear() {

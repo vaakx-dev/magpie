@@ -1,6 +1,8 @@
 package app.magpie.browser.settings
 
 import app.magpie.browser.privacy.Privacy
+import app.magpie.browser.privacy.ReferrerPolicy
+import app.magpie.browser.privacy.TrackingProtection
 import app.magpie.browser.site.Site
 import app.magpie.browser.storage.Retention
 import org.junit.Assert.assertEquals
@@ -15,10 +17,12 @@ class SettingsTest {
         val chosen = Privacy(
             adBlock = false,
             stripTracking = false,
-            trackingProtection = false,
+            trackingLevel = TrackingProtection.Strict,
+            referrerPolicy = ReferrerPolicy.StripCrossOrigin,
             httpsOnly = true,
             globalPrivacyControl = false,
             clearOnExit = true,
+            customRules = listOf("||tracker.example^", "news.example##.promo"),
         ).toggle(Site("news.example"), Retention.Disk).toggle(Site("shop.example"), Retention.Disk)
         Settings(preferences).privacy = chosen
         assertEquals(chosen, Settings(preferences).privacy)
@@ -83,5 +87,24 @@ class SettingsTest {
         val restarted = Settings(preferences)
         assertFalse(restarted.shakeToReport)
         assertTrue(restarted.reportDiagnostics)
+    }
+
+    @Test
+    fun readerModeFontAndSizeSurviveRestartAndBackupRestore() {
+        val preferences = MemoryPreferences()
+        val settings = Settings(preferences)
+        assertEquals(ReaderFont.Serif, settings.readerFont)
+        assertEquals(ReaderSize.Medium, settings.readerSize)
+
+        settings.readerFont = ReaderFont.Mono
+        settings.readerSize = ReaderSize.Large
+
+        val restarted = Settings(preferences)
+        assertEquals(ReaderFont.Mono, restarted.readerFont)
+        assertEquals(ReaderSize.Large, restarted.readerSize)
+
+        val restored = Settings(MemoryPreferences()).apply { restore(restarted.saved()) }
+        assertEquals(ReaderFont.Mono, restored.readerFont)
+        assertEquals(ReaderSize.Large, restored.readerSize)
     }
 }

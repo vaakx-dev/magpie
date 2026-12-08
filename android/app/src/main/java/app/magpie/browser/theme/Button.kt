@@ -1,5 +1,6 @@
 package app.magpie.browser.theme
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,18 +27,44 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
-private val CHIP_HEIGHT = 36.dp
+private val CHIP_HEIGHT = 34.dp
 private val TOGGLE_CHIP_HEIGHT = 32.dp
 
 @Composable
 fun SolidButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val colors = MaterialTheme.colorScheme
+    val tokens = LocalUiTokens.current
     Button(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
         shape = CONTROL_SHAPE,
-        colors = ButtonDefaults.buttonColors(containerColor = colors.onSurface, contentColor = colors.surface),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colors.onSurface,
+            contentColor = tokens.onInk,
+            disabledContainerColor = colors.surfaceVariant,
+            disabledContentColor = colors.outline,
+        ),
+        elevation = null,
+    ) { Text(label) }
+}
+
+@Composable
+fun TonalButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val colors = MaterialTheme.colorScheme
+    val tokens = LocalUiTokens.current
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        shape = CONTROL_SHAPE,
+        border = BorderStroke(HAIRLINE, tokens.hairline),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colors.surfaceVariant,
+            contentColor = colors.onSurface,
+            disabledContainerColor = colors.surface,
+            disabledContentColor = colors.outline,
+        ),
         elevation = null,
     ) { Text(label) }
 }
@@ -61,7 +88,7 @@ fun IconAction(
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    IconButton(onClick = onClick, modifier = modifier, shape = CONTROL_SHAPE) { Icon(icon, description, tint = tint) }
+    IconButton(onClick = onClick, modifier = modifier, shape = INNER_SHAPE) { Icon(icon, description, tint = tint) }
 }
 
 enum class Emphasis { Primary, Plain }
@@ -69,13 +96,14 @@ enum class Emphasis { Primary, Plain }
 @Composable
 fun Chip(label: String, emphasis: Emphasis, onClick: () -> Unit, icon: ImageVector? = null) {
     val colors = MaterialTheme.colorScheme
+    val tokens = LocalUiTokens.current
     val primary = emphasis == Emphasis.Primary
-    val content = if (primary) colors.surface else colors.onSurface
+    val content = if (primary) tokens.onInk else colors.onSurface
     Row(
         Modifier.height(CHIP_HEIGHT)
             .clip(CONTROL_SHAPE)
-            .background(if (primary) colors.onSurface else colors.surface)
-            .border(HAIRLINE, if (primary) Color.Transparent else colors.outlineVariant, CONTROL_SHAPE)
+            .background(if (primary) colors.onSurface else colors.surfaceVariant)
+            .border(HAIRLINE, if (primary) Color.Transparent else tokens.hairline, CONTROL_SHAPE)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -89,15 +117,16 @@ fun Chip(label: String, emphasis: Emphasis, onClick: () -> Unit, icon: ImageVect
 @Composable
 fun ToggleChip(label: String, on: Boolean, onToggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val tokens = LocalUiTokens.current
     Box(
         Modifier.height(TOGGLE_CHIP_HEIGHT)
-            .clip(INNER_SHAPE)
-            .background(if (on) colors.onSurface else colors.surface)
-            .border(HAIRLINE, if (on) Color.Transparent else colors.outlineVariant, INNER_SHAPE)
+            .clip(CONTROL_SHAPE)
+            .background(if (on) colors.onSurface else colors.surfaceVariant)
+            .border(HAIRLINE, if (on) Color.Transparent else tokens.hairline, CONTROL_SHAPE)
             .toggleable(value = on, role = Role.Checkbox, onValueChange = { onToggle() })
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (on) colors.surface else colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+        Text(label, color = if (on) tokens.onInk else colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
     }
 }

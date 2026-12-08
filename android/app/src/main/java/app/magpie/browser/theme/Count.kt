@@ -29,7 +29,7 @@ enum class Outline { Solid, Dashed }
 private const val MAX_SHOWN = 99
 private val SIZE = 20.dp
 private val STROKE = 1.75.dp
-private val CORNER = 5.dp
+private val CORNER = 4.dp
 private val DASH = floatArrayOf(6f, 4f)
 private val TEXT_SIZES = listOf(11.dp, 10.dp, 7.5.dp)
 private const val FONT = "sans-serif-medium"
@@ -64,7 +64,12 @@ private fun DrawScope.label(text: String, color: Color, paint: Paint) {
 @Composable
 fun Count(count: Int, outline: Outline = Outline.Solid) {
     val color = LocalContentColor.current
-    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = Typeface.create(FONT, Typeface.NORMAL) } }
+    val paint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            typeface = Typeface.create(FONT, Typeface.NORMAL)
+            fontFeatureSettings = "tnum"
+        }
+    }
     val text = badge(count)
     Box(
         Modifier.size(SIZE)

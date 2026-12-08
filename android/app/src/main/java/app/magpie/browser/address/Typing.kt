@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPasteGo
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Language
@@ -46,12 +49,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -69,6 +76,7 @@ import app.magpie.browser.browser.Browser
 import app.magpie.browser.browser.Tab
 import app.magpie.browser.clipboard.Content
 import app.magpie.browser.clipboard.copy
+import app.magpie.browser.clipboard.paste
 import app.magpie.browser.favicon.Favicon
 import app.magpie.browser.favorite.Favorite
 import app.magpie.browser.favorite.Grid
@@ -77,6 +85,8 @@ import app.magpie.browser.theme.CARD_SHAPE
 import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.GUTTER
 import app.magpie.browser.theme.HAIRLINE
+import app.magpie.browser.theme.LocalUiTokens
+import app.magpie.browser.theme.TRANSITION_MS
 import app.magpie.browser.theme.bare
 
 private val FIELD_HEIGHT = 46.dp
@@ -122,13 +132,21 @@ private fun Action(icon: ImageVector, description: String, onClick: () -> Unit) 
 @Composable
 private fun Omnibox(state: TextFieldState, focus: FocusRequester, onBack: () -> Unit, onGo: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val tokens = LocalUiTokens.current
+    var focused by remember { mutableStateOf(false) }
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) tokens.indicator else colors.outlineVariant,
+        animationSpec = tween(TRANSITION_MS),
+        label = "omniboxBorder",
+    )
     Row(
         Modifier.padding(start = CARD_MARGIN, end = CARD_MARGIN, top = 10.dp)
             .fillMaxWidth()
             .height(FIELD_HEIGHT)
+            .onFocusChanged { focused = it.hasFocus }
             .clip(CONTROL_SHAPE)
             .background(colors.surface)
-            .border(HAIRLINE, colors.outlineVariant, CONTROL_SHAPE),
+            .border(HAIRLINE, borderColor, CONTROL_SHAPE),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Action(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
@@ -216,10 +234,35 @@ private fun Line(suggestion: Suggestion, query: String, onOpen: () -> Unit, onFi
 }
 
 @Composable
+private fun PasteAndGo(text: String, onGo: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val label = if (looksLikeAddress(text)) "Paste and go" else "Paste and search"
+    Row(
+        Modifier.padding(start = CARD_MARGIN, end = CARD_MARGIN, top = 10.dp)
+            .fillMaxWidth()
+            .clip(CARD_SHAPE)
+            .background(colors.surface)
+            .border(HAIRLINE, colors.outlineVariant, CARD_SHAPE)
+            .clickable(onClick = onGo)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Outlined.ContentPasteGo, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurface)
+        Column(Modifier.weight(1f)) {
+            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.5.sp, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
 fun Typing(browser: Browser, onDismiss: () -> Unit) {
+    val context = LocalContext.current
     val state = rememberTextFieldState()
     val focus = remember { FocusRequester() }
     val page = browser.tab?.takeUnless { it.blank }
+    val clipped = remember(context) { paste(context) }
     val favorites = browser.favorites.list
     val query = state.text.toString()
     val open = { target: String ->
@@ -235,6 +278,9 @@ fun Typing(browser: Browser, onDismiss: () -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding()) {
         Omnibox(state, focus, onBack = onDismiss, onGo = { open(query) })
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
+            if (query.isEmpty() && clipped != null && clipped != page?.url) {
+                item { PasteAndGo(clipped, onGo = { open(clipped) }) }
+            }
             page?.let { tab -> item { Current(tab, onEdit = { state.setTextAndPlaceCursorAtEnd(tab.url) }) } }
             if (favorites.isNotEmpty()) item { Grid(browser.favorites, onOpen = { open(it.url) }, onOpenInNewTab = openInNewTab) }
             val matches = suggestions(query, favorites, browser.history.visits)

@@ -32,6 +32,7 @@ import app.magpie.browser.focus.Distraction
 import app.magpie.browser.focus.Focus
 import app.magpie.browser.password.changeAutofillService
 import app.magpie.browser.privacy.Privacy
+import app.magpie.browser.privacy.TrackingProtection
 import app.magpie.browser.settings.Card
 import app.magpie.browser.settings.Item
 import app.magpie.browser.settings.Link
@@ -104,7 +105,11 @@ private fun Protection(settings: Settings) {
         listOfNotNull(
             {
                 SwitchItem(null, "Ad & tracker blocker", checked = settings.privacy.blocking(), onChange = { on ->
-                    settings.privacy = Privacy(adBlock = on, stripTracking = on, trackingProtection = on)
+                    settings.privacy = Privacy(
+                        adBlock = on,
+                        stripTracking = on,
+                        trackingLevel = if (on) TrackingProtection.Standard else TrackingProtection.Off,
+                    )
                 })
             },
             {

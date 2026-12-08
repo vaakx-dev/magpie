@@ -1,6 +1,7 @@
 package app.magpie.browser.browser
 
 import app.magpie.browser.privacy.Privacy
+import app.magpie.browser.privacy.TrackingProtection
 import app.magpie.browser.settings.MemoryPreferences
 import app.magpie.browser.settings.Settings
 import org.junit.Assert.assertEquals
@@ -12,7 +13,7 @@ import org.mozilla.geckoview.ContentBlocking
 class EngineTest {
     @Test
     fun trackingProtectionUsesStandardEtpWithBaselineExceptionsSoCaptchasWork() {
-        val privacy = Privacy(trackingProtection = true)
+        val privacy = Privacy(trackingLevel = TrackingProtection.Standard)
         val tracking = antiTracking(privacy)
         assertEquals(ContentBlocking.EtpLevel.DEFAULT, protectionLevel(privacy))
         assertTrue(allowBaselineExceptions(privacy))
@@ -23,8 +24,17 @@ class EngineTest {
     }
 
     @Test
+    fun strictTrackingProtectionUsesStrictEtpAndAntiTracking() {
+        val privacy = Privacy(trackingLevel = TrackingProtection.Strict)
+        val tracking = antiTracking(privacy)
+        assertEquals(ContentBlocking.EtpLevel.STRICT, protectionLevel(privacy))
+        assertFalse(allowBaselineExceptions(privacy))
+        assertTrue(tracking and ContentBlocking.AntiTracking.STRICT == ContentBlocking.AntiTracking.STRICT)
+    }
+
+    @Test
     fun disablingTrackingProtectionTurnsOffAntiTrackingAndEtp() {
-        val privacy = Privacy(trackingProtection = false)
+        val privacy = Privacy(trackingLevel = TrackingProtection.Off)
         assertEquals(ContentBlocking.AntiTracking.NONE, antiTracking(privacy))
         assertEquals(ContentBlocking.EtpLevel.NONE, protectionLevel(privacy))
         assertFalse(allowBaselineExceptions(privacy))

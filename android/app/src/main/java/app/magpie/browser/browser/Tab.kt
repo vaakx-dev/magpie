@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import app.magpie.browser.context.image
 import app.magpie.browser.external.Handoff
 import app.magpie.browser.external.Navigation
@@ -22,7 +23,10 @@ import app.magpie.browser.space.Profile
 import app.magpie.browser.space.Space
 import app.magpie.browser.storage.Retention
 import app.magpie.browser.theme.bare
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.util.UUID
 import org.json.JSONObject
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
@@ -39,7 +43,6 @@ import org.mozilla.geckoview.WebResponse
 
 const val PROGRESS_DONE = 100
 
-private const val BLANK = "about:blank"
 private const val TOP_LEVEL = GeckoSession.HistoryDelegate.VISIT_TOP_LEVEL
 private const val PASSING_VISIT =
     GeckoSession.HistoryDelegate.VISIT_REDIRECT_SOURCE or
@@ -60,6 +63,7 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     WebExtension.PortDelegate {
 
     var space by mutableStateOf(space)
+    var pinned by mutableStateOf(false)
     var url by mutableStateOf(""); private set
     var title by mutableStateOf(""); private set
     var secure by mutableStateOf(false); private set
@@ -75,8 +79,11 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     var dormant by mutableStateOf(false); private set
     var appLink by mutableStateOf<String?>(null); private set
     var loginField by mutableStateOf(false); private set
+    var key: String = UUID.randomUUID().toString(); private set
+    var adopted: Boolean = false; private set
     private var portraitVideo by mutableStateOf(false)
     private var port: WebExtension.Port? = null
+    private val location = TabLocation()
     private val revival = Revival()
 
     val retention = if (space.profile == Profile.Private) Retention.Memory else Retention.Disk
@@ -95,37 +102,57 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         if (remembered) session.historyDelegate = this
     }
 
-    val blank: Boolean get() = url.isEmpty() || url == BLANK
+    val blank: Boolean get() = isBlankUrl(url)
 
     val label: String get() = title.ifBlank { bare(url).ifBlank { "New tab" } }
 
     val orientation: Int
         get() = if (fullScreen && !portraitVideo) SCREEN_ORIENTATION_USER_LANDSCAPE else SCREEN_ORIENTATION_UNSPECIFIED
 
-    val saved: SavedTab get() = SavedTab(url, title)
+    val saved: SavedTab get() = SavedTab(url, title, pinned, key)
 
     private val shown: Boolean get() = browser.tab == this && browser.foreground
 
+    private fun syncUrl() {
+        url = location.current
+    }
+
     fun load(address: String) {
-        url = address
+        location.startLoad(address)
+        syncUrl()
         if (dormant) wake() else session.loadUri(address)
     }
 
     fun reload() {
-        if (dormant) wake() else session.reload()
+        if (dormant) return wake()
+        val pending = location.reloadTarget()
+        if (pending != null) session.loadUri(pending) else session.reload()
     }
 
     fun restore(saved: SavedTab) {
-        url = saved.url
+        if (saved.key.isNotBlank()) key = saved.key
+        location.restore(saved.url)
+        syncUrl()
         title = saved.title
+        pinned = saved.pinned
         dormant = true
+    }
+
+    fun prepareAdopt(uri: String) {
+        adopted = true
+        if (!isBlankUrl(uri)) {
+            location.startLoad(uri)
+            syncUrl()
+        }
     }
 
     fun wake() {
         if (!dormant) return
         dormant = false
-        session.open(browser.engine.runtime)
-        session.loadUri(url)
+        val target = location.prepareWake()
+        syncUrl()
+        if (!session.isOpen) session.open(browser.engine.runtime)
+        if (target != null) session.loadUri(target)
     }
 
     fun toggleDesktop() {
@@ -139,7 +166,22 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
 
     suspend fun capture(view: GeckoView) {
         if (blank || view.session != session) return
-        preview = snapshot(view) ?: return
+        val bitmap = snapshotBitmap(view) ?: return
+        if (blank) return
+        preview = bitmap.asImageBitmap()
+        if (remembered && this in browser.tabs) {
+            withContext(Dispatchers.IO) { browser.thumbnails.save(key, bitmap) }
+        }
+    }
+
+    suspend fun loadPreview() {
+        if (!remembered || preview != null || blank) return
+        val loaded = withContext(Dispatchers.IO) { browser.thumbnails.load(key) } ?: return
+        if (preview == null && !blank) preview = loaded
+    }
+
+    fun copyPreviewFrom(other: Tab) {
+        preview = other.preview
     }
 
     fun forgetPreview() {
@@ -149,6 +191,10 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     fun connect(extension: WebExtension) = session.webExtensionController.setMessageDelegate(extension, this, NATIVE_APP)
 
     fun toggleReader() = send(JSONObject().put("kind", "reader"))
+
+    fun setReaderStyle(font: String, size: Int) = send(
+        JSONObject().put("kind", "reader_style").put("font", font).put("size", size),
+    )
 
     fun darken(enabled: Boolean) = send(JSONObject().put("kind", "dark").put("enabled", enabled))
 
@@ -244,7 +290,8 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
         perms: MutableList<ContentPermission>,
         hasUserGesture: Boolean,
     ) {
-        this.url = url.orEmpty()
+        if (!location.onLocationChange(url)) return
+        syncUrl()
         zoom = zooms.of(this.url)
         browser.redirect(this.url)?.let(::replace)
     }
@@ -264,11 +311,15 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     }
 
     override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? =
-        if (browser.blocksPopup(uri, url, retention)) null else GeckoResult.fromValue(browser.adopt(space).session)
+        if (browser.blocksPopup(uri, url, retention)) null else GeckoResult.fromValue(browser.adopt(space, uri).session)
 
     override fun onPageStart(session: GeckoSession, url: String) {
         loginField = false
         prompts.newPage()
+    }
+
+    override fun onPageStop(session: GeckoSession, success: Boolean) {
+        if (success && !blank && shown) browser.scheduleCapture(this)
     }
 
     override fun onProgressChange(session: GeckoSession, progress: Int) {

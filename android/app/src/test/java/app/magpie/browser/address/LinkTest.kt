@@ -24,4 +24,27 @@ class LinkTest {
         assertNull(link(Intent.ACTION_VIEW, "file:///data/data/app.magpie.browser/files/secret"))
         assertNull(link(Intent.ACTION_VIEW, "about:config"))
     }
+
+    @Test
+    fun parsesSharedTextAndProcessTextIntents() {
+        assertEquals(
+            Incoming.Url("https://magpie.example/article"),
+            incoming(Intent.ACTION_SEND, null, "Check this out: https://magpie.example/article.", null),
+        )
+        assertEquals(
+            Incoming.Query("rust borrow checker"),
+            incoming(Intent.ACTION_SEND, null, "  rust borrow checker  ", null),
+        )
+        assertNull(incoming(Intent.ACTION_SEND, null, "   ", null))
+
+        assertEquals(
+            Incoming.Url("https://example.org/docs"),
+            incoming(Intent.ACTION_PROCESS_TEXT, null, null, "  https://example.org/docs "),
+        )
+        assertEquals(
+            Incoming.Query("magpie browser"),
+            incoming(Intent.ACTION_PROCESS_TEXT, null, null, "magpie browser"),
+        )
+        assertNull(incoming(Intent.ACTION_PROCESS_TEXT, null, null, ""))
+    }
 }

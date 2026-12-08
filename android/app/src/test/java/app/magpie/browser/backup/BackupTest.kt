@@ -36,7 +36,7 @@ class BackupTest {
         assertEquals("This file isn't a Magpie backup.", problem("""{"app":"other","format":1}"""))
         assertEquals(
             "This backup is from a newer Magpie (format 9). Update Magpie to restore it.",
-            problem(backup.json().replace("\"format\": 1", "\"format\": 9")),
+            problem(backup.json().replace("\"format\": 2", "\"format\": 9")),
         )
         assertEquals(
             "This backup is from Magpie for desktop. Restore it there; Android can't read desktop settings.",
@@ -46,5 +46,45 @@ class BackupTest {
             "This backup is damaged: setting theme has an unexpected value",
             problem("""{"app":"magpie","format":1,"platform":"android","settings":{"theme":3},"spaces":[],"favorites":[]}"""),
         )
+    }
+
+    @Test
+    fun importsUnifiedV2DesktopBackup() {
+        val desktopV2 = """
+            {
+              "app": "magpie",
+              "format": 2,
+              "platform": "desktop",
+              "settings": {
+                "theme": "Dark",
+                "search_engine": "DuckDuckGo",
+                "shield_enabled": true,
+                "https_only": true,
+                "paused_sites": ["example.org"]
+              },
+              "custom_filters": {
+                "rules": ["||ads.example^"],
+                "subscriptions": []
+              },
+              "spaces": [
+                { "id": "work", "name": "Work", "profile": "work" }
+              ],
+              "bookmarks": [
+                {
+                  "kind": "folder",
+                  "title": "Dev",
+                  "items": [
+                    { "kind": "link", "title": "Rust", "url": "https://www.rust-lang.org" }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = parse(desktopV2) as Parsed.Valid
+        assertEquals(Preference.Text("Dark"), parsed.backup.settings["theme"])
+        assertEquals(Preference.Switch(true), parsed.backup.settings["https_only"])
+        assertEquals(Preference.Text("||ads.example^"), parsed.backup.settings["custom_shield_rules"])
+        assertEquals(listOf("Work"), parsed.backup.spaces.map(Space::name))
+        assertEquals(listOf(Favorite("https://www.rust-lang.org", "Rust", "Dev")), parsed.backup.favorites)
     }
 }

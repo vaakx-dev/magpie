@@ -3,16 +3,34 @@ package app.magpie.browser.privacy
 import app.magpie.browser.site.Choices
 import app.magpie.browser.site.Site
 import app.magpie.browser.storage.Retention
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class TrackingProtection(val label: String, val detail: String) {
+    Off("Off", "Does not block trackers"),
+    Standard("Standard", "Blocks trackers, fingerprinters and cryptominers while keeping sites working"),
+    Strict("Strict", "Stronger blocking including social and cross-site trackers; may break some sites"),
+}
+
+enum class ReferrerPolicy(val label: String, val wire: String, val detail: String) {
+    Default("Default", "default", "Uses the browser's normal referrer behavior"),
+    OriginOnly("Origin only", "origin", "Sends only the site's origin (no path) to other domains"),
+    StripCrossOrigin("Strip cross-origin", "strip", "Drops the Referer header when navigating to another domain"),
+}
 
 data class Privacy(
     val adBlock: Boolean = true,
     val stripTracking: Boolean = true,
-    val trackingProtection: Boolean = true,
+    val trackingLevel: TrackingProtection = TrackingProtection.Standard,
+    val referrerPolicy: ReferrerPolicy = ReferrerPolicy.Default,
     val httpsOnly: Boolean = false,
     val globalPrivacyControl: Boolean = true,
     val clearOnExit: Boolean = false,
     val pausedSites: Choices<Unit> = Choices(),
+    val customRules: List<String> = emptyList(),
 ) {
+    val trackingProtection: Boolean get() = trackingLevel != TrackingProtection.Off
+
     fun paused(site: Site, retention: Retention): Boolean = pausedSites.of(site, retention) != null
 
     fun blocksAdsOn(site: Site, retention: Retention): Boolean = adBlock && !paused(site, retention)
@@ -23,4 +41,18 @@ data class Privacy(
     fun resume(site: Site, retention: Retention): Privacy = copy(pausedSites = pausedSites.with(site, null, retention))
 
     fun forgetPrivate(): Privacy = copy(pausedSites = pausedSites.forgetMemory())
+
+    fun addCustomRule(rule: String): Privacy {
+        val trimmed = rule.trim()
+        if (trimmed.isEmpty() || trimmed in customRules) return this
+        return copy(customRules = customRules + trimmed)
+    }
+
+    fun removeCustomRule(rule: String): Privacy = copy(customRules = customRules.filterNot { it == rule })
+
+    fun customFiltersJson(): String =
+        JSONObject()
+            .put("rules", JSONArray(customRules))
+            .put("subscriptions", JSONArray())
+            .toString()
 }

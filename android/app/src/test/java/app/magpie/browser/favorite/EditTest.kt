@@ -29,4 +29,10 @@ class EditTest {
         assertNull(favorite.edited("Title", "https://"))
         assertNull(favorite.edited("Title", "not a url"))
     }
+
+    @Test
+    fun updatesAndTrimsOptionalFolder() {
+        assertEquals(Favorite("https://example.com", "Docs", "Work"), favorite.edited("Docs", "example.com", "  Work  "))
+        assertEquals("", favorite.edited("Docs", "example.com", "   ")?.folder)
+    }
 }

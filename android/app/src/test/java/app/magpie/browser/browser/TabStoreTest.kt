@@ -46,4 +46,13 @@ class TabStoreTest {
     fun aFreshInstallStartsWithNoTabs() {
         assertNull(store().restore())
     }
+
+    @Test
+    fun closingTheLastTabPersistsEmptyStateAcrossRestart() {
+        val before = store()
+        before.restore()
+        before.save(open)
+        before.flush(empty)
+        assertEquals(empty, store().restore())
+    }
 }

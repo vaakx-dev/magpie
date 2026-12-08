@@ -4,7 +4,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,14 +16,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.magpie.browser.storage.Retention
+import app.magpie.browser.theme.CONTROL_SHAPE
+import app.magpie.browser.theme.INNER_SHAPE
 import app.magpie.browser.theme.host
 
-private const val CORNER_FRACTION = 4
+private val TILE_THRESHOLD = 40.dp
 private const val ICON_FRACTION = 2f / 3f
-private const val MONOGRAM_FRACTION = 0.4f
+private const val MONOGRAM_FRACTION = 0.44f
 private const val NO_LETTER = "·"
 
 val LocalFavicons = staticCompositionLocalOf<Favicons> { error("Favicons are not provided") }
@@ -39,16 +46,30 @@ fun Favicon(url: String, size: Dp, retention: Retention = Retention.Disk) {
         value = origin?.let(favicons::cached)
         value = origin?.let { favicons.icon(it, retention) }
     }
+    val shape = if (size >= TILE_THRESHOLD) CONTROL_SHAPE else INNER_SHAPE
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(size / CORNER_FRACTION)).background(MaterialTheme.colorScheme.surfaceVariant),
+        Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
         when (val loaded = icon) {
-            null -> Text(
-                monogram(url),
-                fontSize = with(LocalDensity.current) { (size * MONOGRAM_FRACTION).toSp() },
-                fontWeight = FontWeight.SemiBold,
-            )
+            null -> {
+                val fontSize = with(LocalDensity.current) { (size * MONOGRAM_FRACTION).toSp() }
+                Text(
+                    monogram(url),
+                    style = TextStyle(
+                        fontSize = fontSize,
+                        lineHeight = fontSize,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.sp,
+                        textAlign = TextAlign.Center,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        lineHeightStyle = LineHeightStyle(
+                            alignment = LineHeightStyle.Alignment.Center,
+                            trim = LineHeightStyle.Trim.Both,
+                        ),
+                    ),
+                )
+            }
             else -> Image(loaded, null, Modifier.size(size * ICON_FRACTION), filterQuality = FilterQuality.Medium)
         }
     }

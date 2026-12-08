@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import app.magpie.browser.address.Incoming
 import app.magpie.browser.address.resolve
 import app.magpie.browser.backup.Backup
 import app.magpie.browser.download.Downloads
@@ -29,14 +30,18 @@ import app.magpie.browser.storage.JsonFile
 import app.magpie.browser.storage.Retention
 import app.magpie.browser.theme.Toast
 import app.magpie.browser.update.Updates
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.WebExtension
 
 private const val PREFERENCES = "magpie"
@@ -44,6 +49,7 @@ private const val TABS_FILE = "tabs.json"
 private const val ZOOMS_FILE = "text-zoom.json"
 private const val PAGE_ZOOMS_FILE = "zoom.json"
 private const val HISTORY_FILE = "history.json"
+private const val CAPTURE_SETTLE_MS = 150L
 
 private val Tab.saveable: Boolean get() = space.profile is Profile.Named && !blank
 
@@ -75,15 +81,18 @@ class Browser(private val context: Context) {
         private set
     private val selected = mutableStateMapOf<String, Tab>()
     val closed = ClosedTabs()
+    val thumbnails = ThumbnailStore(context)
     private val tabStore = TabStore(JsonFile(context, TABS_FILE, scope))
     private var extension: WebExtension? = null
+    private var pageView: GeckoView? = null
+    private var scheduledCapture: Job? = null
     var foreground = false
         private set
     private var nextTabId = 0L
 
     val tab: Tab? get() = selected[space.id]
 
-    val spaceTabs: List<Tab> get() = tabs.filter { it.space == space }
+    val spaceTabs: List<Tab> get() = tabs.filter { it.space == space }.sortedByDescending(Tab::pinned)
 
     val playing: Tab? get() = tabs.find { it.media?.playing == true } ?: tabs.find { it.media != null }
 
@@ -104,39 +113,90 @@ class Browser(private val context: Context) {
 
     fun openInNewTab(input: String) = open().load(address(input))
 
-    fun open(space: Space = this.space): Tab = adopt(space).also { it.session.open(engine.runtime) }
+    fun open(space: Space = this.space): Tab = place(create(space)).also { it.session.open(engine.runtime) }
 
     fun openPrivate(): Tab = open(Space.PRIVATE)
 
-    fun adopt(space: Space): Tab = place(create(space))
+    fun openInBackground(space: Space, url: String): Tab {
+        val tab = create(space)
+        tabs.insertAfter(selected[space.id], tab)
+        if (selected[space.id] == null) selected[space.id] = tab
+        tab.session.open(engine.runtime)
+        tab.load(clean(url))
+        saveTabs()
+        return tab
+    }
+
+    fun adopt(space: Space, uri: String = ""): Tab = place(create(space).also { it.prepareAdopt(uri) })
 
     fun openLink(address: String) {
         val target = space.takeIf { it.profile is Profile.Named } ?: spaces.saved.first()
         val tab = create(target).also { it.restore(SavedTab(clean(address), "")) }
         linked = place(tab).id
+        saveTabs()
+    }
+
+    fun openIncoming(incoming: Incoming) {
+        val targetUrl = when (incoming) {
+            is Incoming.Url -> incoming.url
+            is Incoming.Query -> address(incoming.text)
+        }
+        openLink(targetUrl)
     }
 
     fun select(tab: Tab) {
-        this.tab?.takeIf { it != tab }?.session?.exitFullScreen()
+        val previous = this.tab
+        if (previous != null && previous != tab) {
+            previous.session.exitFullScreen()
+            captureActive()
+        }
         selected[tab.space.id] = tab
         switch(tab.space)
     }
 
     fun close(tab: Tab) = close(listOf(tab))
 
-    fun close(closing: List<Tab>) {
+    fun togglePin(tab: Tab) {
+        tab.pinned = !tab.pinned
+    }
+
+    fun moveToSpace(tab: Tab, target: Space) {
+        if (tab.space == target || tab.space == Space.PRIVATE || target == Space.PRIVATE) return
+        val source = tab.space
         val before = tabs.toList()
-        closing.forEach { tab ->
+        if (source.profile == target.profile) {
+            tab.space = target
+            selected[target.id] = tab
+            reselect(source, before, tabs.filter { it.space == source }.toSet())
+            saveTabs()
+            return
+        }
+        val moved = restore(target, tab.saved, tabs.size).also { it.copyPreviewFrom(tab) }
+        selected[target.id] = moved
+        tabs -= tab
+        settle(listOf(tab), before)
+        saveTabs()
+    }
+
+    fun close(closing: List<Tab>) {
+        val active = closing.distinct().filter { it in tabs }
+        if (active.isEmpty()) return
+        val before = tabs.toList()
+        active.forEach { tab ->
             keepForUndo(tab)
             tabs -= tab
         }
-        settle(closing, before)
+        settle(active, before)
+        saveTabs()
     }
 
     fun undo() {
         val last = closed.pop() ?: return
         val space = spaces.saved.find { it.id == last.space } ?: return
-        select(restore(space, last.tab, last.index.coerceAtMost(tabs.size)))
+        val restored = restore(space, last.tab, last.index.coerceIn(0, tabs.size))
+        scope.launch { restored.loadPreview() }
+        select(restored)
+        saveTabs()
     }
 
     fun neighbour(step: Int): Tab? {
@@ -156,6 +216,8 @@ class Browser(private val context: Context) {
         downloads.clear()
         closed.clear()
         permissions.clear()
+        forgetPreviews()
+        scope.launch(Dispatchers.IO) { thumbnails.clear() }
         spaces.profiles.forEach(engine::clear)
     }
 
@@ -180,9 +242,10 @@ class Browser(private val context: Context) {
 
     fun removeSpace(space: Space) {
         discard(tabs.filter { it.space == space })
-        closed.forget(space.id)
+        closed.forget(space.id).forEach { deleteThumbnail(it.tab.key) }
         spaces.remove(space)
         if (this.space == space) switch(spaces.saved.first())
+        saveTabs()
     }
 
     fun backup(): Backup = Backup(settings.saved(), spaces.saved.toList(), favorites.list.toList())
@@ -210,7 +273,12 @@ class Browser(private val context: Context) {
     fun dark(url: String, retention: Retention): Boolean = settings.forceDark.on(Site.of(url), retention)
 
     fun page(url: String, retention: Retention): JSONObject =
-        JSONObject().put("kind", "page").put("dark", dark(url, retention)).put("backgroundPlay", settings.backgroundPlay)
+        JSONObject()
+            .put("kind", "page")
+            .put("dark", dark(url, retention))
+            .put("backgroundPlay", settings.backgroundPlay)
+            .put("readerFont", settings.readerFont.wire)
+            .put("readerSize", settings.readerSize.px)
 
     fun resume() {
         foreground = true
@@ -221,6 +289,31 @@ class Browser(private val context: Context) {
         foreground = false
         if (!settings.backgroundPlay) tabs.forEach { it.media?.controller?.pause() }
     }
+
+    fun attachView(view: GeckoView?) {
+        pageView = view
+    }
+
+    fun captureActive(): Job? {
+        val current = tab ?: return null
+        val view = pageView ?: return null
+        if (current.blank || view.session != current.session) return null
+        scheduledCapture?.cancel()
+        return scope.launch(start = CoroutineStart.UNDISPATCHED) { current.capture(view) }
+    }
+
+    fun scheduleCapture(target: Tab) {
+        scheduledCapture?.cancel()
+        scheduledCapture = scope.launch {
+            delay(CAPTURE_SETTLE_MS)
+            val view = pageView ?: return@launch
+            if (tab == target && foreground && !target.blank && view.session == target.session) {
+                target.capture(view)
+            }
+        }
+    }
+
+    fun saveTabs() = tabStore.save(savedTabs())
 
     fun forgetPreviews() {
         tabs.forEach(Tab::forgetPreview)
@@ -256,13 +349,16 @@ class Browser(private val context: Context) {
     private fun wakeSelected() = engine.ready.then { tab?.wake() }
 
     private fun keepForUndo(tab: Tab) {
-        if (tab.saveable) closed.push(ClosedTab(tab.space.id, tab.saved, tabs.indexOf(tab)))
+        if (!tab.saveable) return
+        val evicted = closed.push(ClosedTab(tab.space.id, tab.saved, tabs.indexOf(tab)))
+        evicted?.let { deleteThumbnail(it.tab.key) }
     }
 
     private fun discard(discarded: List<Tab>) {
         val before = tabs.toList()
         tabs -= discarded.toSet()
         settle(discarded, before)
+        saveTabs()
     }
 
     private fun settle(removed: List<Tab>, before: List<Tab>) {
@@ -274,8 +370,18 @@ class Browser(private val context: Context) {
     }
 
     private fun end(tab: Tab) {
+        if (pageView?.session == tab.session) pageView?.releaseSession()
         tab.session.close()
         scope.launch { uploads.clear(tab.id) }
+        if (tab.retention == Retention.Disk && !closed.containsKey(tab.key)) {
+            deleteThumbnail(tab.key)
+        }
+    }
+
+    private fun deleteThumbnail(key: String) {
+        if (key.isNotEmpty() && tabs.none { it.key == key }) {
+            scope.launch(Dispatchers.IO) { thumbnails.delete(key) }
+        }
     }
 
     private fun reselect(space: Space, before: List<Tab>, remaining: Set<Tab>) {
@@ -301,6 +407,9 @@ class Browser(private val context: Context) {
     private fun restoreTabs() {
         val saved = tabStore.restore() ?: return
         saved.spaces.forEach(::restoreSpace)
+        val keep = tabs.filter { it.retention == Retention.Disk }.mapTo(mutableSetOf(), Tab::key)
+        scope.launch(Dispatchers.IO) { thumbnails.prune(keep) }
+        tabs.forEach { tab -> scope.launch { tab.loadPreview() } }
         switch(spaces.saved.find { it.id == saved.space } ?: space)
     }
 
@@ -311,13 +420,13 @@ class Browser(private val context: Context) {
 
     private fun restoreSpace(saved: SavedSpace) {
         val space = spaces.saved.find { it.id == saved.id } ?: return
-        val restored = saved.tabs.map { restore(space, it, tabs.size) }
+        val restored = saved.tabs.filterNot { isBlankUrl(it.url) }.map { restore(space, it, tabs.size) }
         val active = saved.selected?.let(restored::getOrNull) ?: restored.lastOrNull() ?: return
         selected[space.id] = active
     }
 
     private fun followTabs() {
-        scope.launch { snapshotFlow { savedTabs() }.drop(1).collect(tabStore::save) }
+        scope.launch { snapshotFlow { savedTabs() }.collect(tabStore::save) }
         scope.launch { snapshotFlow { tab?.zoom ?: Zoom.DEFAULT }.collect(engine::scaleText) }
     }
 
@@ -328,9 +437,19 @@ class Browser(private val context: Context) {
 
     private fun followSettings() {
         scope.launch {
+            var previousRules = settings.privacy.customRules
             snapshotFlow { settings.privacy }.drop(1).collect { privacy ->
                 engine.protect(privacy)
                 tabs.forEach { it.session.settings.useTrackingProtection = privacy.trackingProtection }
+                if (privacy.customRules != previousRules) {
+                    previousRules = privacy.customRules
+                    engine.rebuildFilters(privacy)
+                }
+            }
+        }
+        scope.launch {
+            snapshotFlow { settings.readerFont to settings.readerSize }.drop(1).collect { (font, size) ->
+                tabs.forEach { it.setReaderStyle(font.wire, size.px) }
             }
         }
         scope.launch { snapshotFlow { settings.theme }.drop(1).collect(engine::follow) }

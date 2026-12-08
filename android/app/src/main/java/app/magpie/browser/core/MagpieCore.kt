@@ -67,4 +67,20 @@ object MagpieCore {
     external fun updateDue(dataDir: String): Boolean
 
     external fun updateCheck(dataDir: String, version: String, abis: String, channel: String): String?
+
+    external fun filtersRefreshWithCustom(dataDir: String, customJson: String): ByteArray?
+
+    external fun filtersRebuildWithCustom(dataDir: String, customJson: String): ByteArray?
+
+    external fun bitwardenDeleteLogin(id: String, permanent: Boolean): String?
+
+    external fun importCsvPasswords(csv: String): String?
+
+    external fun importBookmarksHtml(html: String): String?
+
+    external fun exportBookmarksHtml(itemsJson: String): String?
+
+    external fun backupParse(json: String): String?
+
+    external fun backupSerialize(backupJson: String): String?
 }

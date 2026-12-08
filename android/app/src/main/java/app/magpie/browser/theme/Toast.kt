@@ -67,7 +67,11 @@ fun ToastHost() {
     }
     Popup(alignment = Alignment.BottomCenter, offset = IntOffset(0, -liftPx), properties = PopupProperties(focusable = false)) {
         Row(
-            Modifier.padding(horizontal = GUTTER).shadow(ELEVATION, CONTROL_SHAPE).clip(CONTROL_SHAPE).background(colors.inverseSurface).padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.padding(horizontal = GUTTER)
+                .shadow(ELEVATION, CONTROL_SHAPE)
+                .clip(CONTROL_SHAPE)
+                .background(colors.inverseSurface)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

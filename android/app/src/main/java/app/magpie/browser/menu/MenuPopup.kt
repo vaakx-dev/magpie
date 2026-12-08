@@ -1,5 +1,6 @@
 package app.magpie.browser.menu
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -39,6 +41,7 @@ import app.magpie.browser.browser.Panel
 import app.magpie.browser.browser.Step
 import app.magpie.browser.browser.Tab
 import app.magpie.browser.browser.Zoom
+import app.magpie.browser.browser.printPage
 import app.magpie.browser.site.Site
 import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.Toggle
@@ -86,7 +89,7 @@ private fun ZoomLevel(zoom: Zoom, onReset: (() -> Unit)?) {
         zoom.toString(),
         color = if (onReset != null) colors.onSurface else colors.outline,
         textAlign = TextAlign.Center,
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
         modifier = Modifier
             .width(ZOOM_LEVEL_WIDTH)
             .clip(CONTROL_SHAPE)
@@ -123,6 +126,7 @@ private fun ForceDark(browser: Browser, page: Tab?) {
 private fun RootLayer(menu: Menu) {
     val browser = menu.browser
     val page = menu.page
+    val activity = LocalActivity.current
     Item(Icons.Outlined.Add, "New Tab", onClick = { menu.run { browser.open() } })
     Item(Icons.Outlined.VisibilityOff, "New Private Tab", onClick = { menu.run { browser.openPrivate() } })
     Divider()
@@ -135,6 +139,15 @@ private fun RootLayer(menu: Menu) {
     Divider()
     Item(Icons.Outlined.Search, "Find in Page", onClick = page?.let { { menu.show(Panel.Find) } })
     Item(Icons.AutoMirrored.Outlined.ChromeReaderMode, "Reader Mode", onClick = page?.let { { menu.run(it::toggleReader) } })
+    Item(
+        Icons.Outlined.Print,
+        "Print / Save as PDF",
+        onClick = if (page != null && activity != null) {
+            { menu.run { printPage(activity, page, browser.scope, browser.toast::show) } }
+        } else {
+            null
+        },
+    )
     Item(Icons.Outlined.DesktopWindows, "Desktop Site", onClick = page?.let { { menu.run(it::toggleDesktop) } }) {
         page?.let { tab -> Toggle(tab.desktop, onChange = { menu.run(tab::toggleDesktop) }) }
     }
