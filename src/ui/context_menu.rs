@@ -173,20 +173,24 @@ struct Entry {
     action: Action,
 }
 
+struct DropdownRow {
+    kind: Dropdown,
+    icon: Icon,
+    label: SharedString,
+    children: Vec<Entry>,
+}
+
+struct SplitRow {
+    kind: Dropdown,
+    primary: Entry,
+    children: Vec<Entry>,
+}
+
 enum MenuRow {
     Entry(Entry),
     Volume(TabId),
-    Dropdown {
-        kind: Dropdown,
-        icon: Icon,
-        label: SharedString,
-        children: Vec<Entry>,
-    },
-    Split {
-        kind: Dropdown,
-        primary: Entry,
-        children: Vec<Entry>,
-    },
+    Dropdown(DropdownRow),
+    Split(SplitRow),
 }
 
 struct Group {
@@ -351,11 +355,11 @@ impl Browser {
         .collect();
         let row = match children.is_empty() {
             true => MenuRow::Entry(primary),
-            false => MenuRow::Split {
+            false => MenuRow::Split(SplitRow {
                 kind: Dropdown::CloseTab,
                 primary,
                 children,
-            },
+            }),
         };
         rows_group(vec![row])
     }
@@ -392,14 +396,14 @@ impl Browser {
         ];
         let move_to_space = self.space_entries(Item::Tab(id));
         let space_row = (!move_to_space.is_empty()).then(|| {
-            rows_group(vec![MenuRow::Dropdown {
+            rows_group(vec![MenuRow::Dropdown(DropdownRow {
                 kind: Dropdown::MoveToSpace,
                 icon: Icon::Layers,
                 label: self.text(Text::MoveToSpace).into(),
                 children: move_to_space,
-            }])
+            })])
         });
-        let copy_row = rows_group(vec![MenuRow::Split {
+        let copy_row = rows_group(vec![MenuRow::Split(SplitRow {
             kind: Dropdown::CopyUrl,
             primary: self.copy_entry(tab.url()),
             children: vec![entry(
@@ -407,7 +411,7 @@ impl Browser {
                 self.text(Text::CopyCleanUrl),
                 Action::Copy(clean_url(tab.url())),
             )],
-        }]);
+        })]);
         let mut groups = vec![rows_group(arrange.into_iter().flatten().collect())];
         if let Some(space_row) = space_row {
             groups.push(space_row);
@@ -1129,13 +1133,16 @@ impl Browser {
     fn dropdown_row(
         &self,
         index: usize,
-        kind: Dropdown,
-        icon: Icon,
-        label: SharedString,
-        children: Vec<Entry>,
+        row: DropdownRow,
         expanded: bool,
         cx: &mut Context<Self>,
     ) -> Div {
+        let DropdownRow {
+            kind,
+            icon,
+            label,
+            children,
+        } = row;
         let colors = self.colors();
         let hover = colors.overlay;
         let chevron = match expanded {
@@ -1172,12 +1179,15 @@ impl Browser {
     fn split_row(
         &self,
         index: usize,
-        kind: Dropdown,
-        primary: Entry,
-        children: Vec<Entry>,
+        row: SplitRow,
         expanded: bool,
         cx: &mut Context<Self>,
     ) -> Div {
+        let SplitRow {
+            kind,
+            primary,
+            children,
+        } = row;
         let colors = self.colors();
         let hover = colors.overlay;
         let action = primary.action;
@@ -1254,36 +1264,15 @@ impl Browser {
                 .entry(("context-menu-entry", index), entry, cx)
                 .into_any_element(),
             MenuRow::Volume(id) => self.volume_row(id, menu, cx).into_any_element(),
-            MenuRow::Dropdown {
-                kind,
-                icon,
-                label,
-                children,
-            } => self
-                .dropdown_row(
-                    index,
-                    kind,
-                    icon,
-                    label,
-                    children,
-                    menu.expanded() == Some(kind),
-                    cx,
-                )
-                .into_any_element(),
-            MenuRow::Split {
-                kind,
-                primary,
-                children,
-            } => self
-                .split_row(
-                    index,
-                    kind,
-                    primary,
-                    children,
-                    menu.expanded() == Some(kind),
-                    cx,
-                )
-                .into_any_element(),
+            MenuRow::Dropdown(row) => {
+                let expanded = menu.expanded() == Some(row.kind);
+                self.dropdown_row(index, row, expanded, cx)
+                    .into_any_element()
+            }
+            MenuRow::Split(row) => {
+                let expanded = menu.expanded() == Some(row.kind);
+                self.split_row(index, row, expanded, cx).into_any_element()
+            }
         }
     }
 
