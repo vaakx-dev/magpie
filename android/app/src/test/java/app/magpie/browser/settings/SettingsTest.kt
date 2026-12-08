@@ -122,4 +122,19 @@ class SettingsTest {
         val restored = Settings(MemoryPreferences()).apply { restore(restarted.saved()) }
         assertFalse(restored.searchSuggestions)
     }
+
+    @Test
+    fun menuStyleDefaultsToSheetAndSurvivesRestartAndBackupRestore() {
+        val preferences = MemoryPreferences()
+        val settings = Settings(preferences)
+        assertEquals(MenuStyle.Sheet, settings.menuStyle)
+
+        settings.menuStyle = MenuStyle.Popup
+
+        val restarted = Settings(preferences)
+        assertEquals(MenuStyle.Popup, restarted.menuStyle)
+
+        val restored = Settings(MemoryPreferences()).apply { restore(restarted.saved()) }
+        assertEquals(MenuStyle.Popup, restored.menuStyle)
+    }
 }

@@ -61,7 +61,7 @@ private fun summary(category: Category, browser: Browser): String {
     val settings = browser.settings
     return when (category) {
         Category.General -> "${browser.spaces.saved.size} spaces · Swipe tabs ${on(settings.swipeTabs)}"
-        Category.Appearance -> "${settings.theme.label} theme · ${settings.menuSide.placement}"
+        Category.Appearance -> "${settings.theme.label} theme · ${settings.menuStyle.label} menu · ${settings.menuSide.placement}"
         Category.Search -> settings.search.engine.label
         Category.Privacy -> "Magpie Shield ${on(settings.privacy.adBlock)} · Tracking protection ${on(settings.privacy.trackingProtection)}"
         Category.Passwords -> settings.passwordService.label

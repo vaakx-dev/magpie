@@ -38,13 +38,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.magpie.browser.settings.Edge
+import app.magpie.browser.settings.MenuSide
+import app.magpie.browser.settings.MenuStyle
 import app.magpie.browser.theme.CARD_SHAPE
 import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.Confirmation
 import app.magpie.browser.theme.Entry
 import app.magpie.browser.theme.GUTTER
 import app.magpie.browser.theme.IconAction
-import app.magpie.browser.theme.Sheet
+import app.magpie.browser.theme.MenuPanel
 import app.magpie.browser.theme.TextAction
 import app.magpie.browser.theme.Title
 
@@ -164,11 +167,17 @@ private fun DownloadActions(
 }
 
 @Composable
-fun DownloadsSheet(downloads: Downloads, onDismiss: () -> Unit) {
+fun DownloadsSheet(
+    downloads: Downloads,
+    onDismiss: () -> Unit,
+    style: MenuStyle = MenuStyle.Sheet,
+    side: MenuSide = MenuSide.Right,
+    edge: Edge = Edge.Bottom,
+) {
     val context = LocalContext.current
     var deleting by remember { mutableStateOf<Download?>(null) }
     val hasCompleted = downloads.list.any { it.progress == Progress.Done }
-    Sheet(onDismiss) {
+    MenuPanel(style, side, edge, onDismiss) {
         Row(
             Modifier.fillMaxWidth().padding(end = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,

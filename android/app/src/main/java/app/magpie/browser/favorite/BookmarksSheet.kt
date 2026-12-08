@@ -35,9 +35,9 @@ import app.magpie.browser.theme.Entry
 import app.magpie.browser.theme.Field
 import app.magpie.browser.theme.GUTTER
 import app.magpie.browser.theme.IconAction
+import app.magpie.browser.theme.MenuPanel
 import app.magpie.browser.theme.Note
 import app.magpie.browser.theme.SearchBox
-import app.magpie.browser.theme.Sheet
 import app.magpie.browser.theme.SiteEntry
 import app.magpie.browser.theme.SolidButton
 import app.magpie.browser.theme.TextAction
@@ -136,7 +136,8 @@ fun BookmarksSheet(browser: Browser, onDismiss: () -> Unit) {
         currentFolder.isEmpty() -> favorites.list.filter { it.matches(typed) }
         else -> favorites.inFolder(currentFolder).filter { it.matches(typed) }
     }
-    Sheet(onDismiss) {
+    val settings = browser.settings
+    MenuPanel(settings.menuStyle, settings.menuSide, settings.addressBar, onDismiss) {
         if (currentFolder.isEmpty()) {
             Title("Bookmarks")
         } else {

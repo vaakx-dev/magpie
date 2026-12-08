@@ -36,6 +36,8 @@ import org.mozilla.geckoview.BuildConfig as Gecko
 private fun Appearance(settings: Settings) {
     Section("Theme")
     Choices(ThemeMode.entries, settings.theme, ThemeMode::label) { settings.theme = it }
+    Section("Menu style")
+    Choices(MenuStyle.entries, settings.menuStyle, MenuStyle::label) { settings.menuStyle = it }
     Section("Menu side")
     Choices(MenuSide.entries, settings.menuSide, MenuSide::label) { settings.menuSide = it }
     Section("Address bar")

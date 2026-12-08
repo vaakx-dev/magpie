@@ -63,7 +63,8 @@ import app.magpie.browser.browser.printPage
 import app.magpie.browser.site.Site
 import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.INNER_SHAPE
-import app.magpie.browser.theme.Sheet
+import app.magpie.browser.theme.MENU_POPUP_WIDTH
+import app.magpie.browser.theme.MenuPanel
 import app.magpie.browser.theme.Toggle
 
 private val ZOOM_LEVEL_WIDTH = 48.dp
@@ -225,11 +226,12 @@ fun MenuSheet(browser: Browser, onOpen: (Panel) -> Unit, onDismiss: () -> Unit) 
     val tab = browser.tab
     val page = tab?.takeUnless { it.blank }
     val activity = LocalActivity.current
+    val settings = browser.settings
     val run = { action: () -> Unit ->
         action()
         onDismiss()
     }
-    Sheet(onDismiss) {
+    MenuPanel(settings.menuStyle, settings.menuSide, settings.addressBar, onDismiss, popupWidth = MENU_POPUP_WIDTH) {
         QuickBar(browser, tab, page, onRun = run)
         Column(
             Modifier
@@ -245,6 +247,8 @@ fun MenuSheet(browser: Browser, onOpen: (Panel) -> Unit, onDismiss: () -> Unit) 
             Item(Icons.Outlined.Bookmarks, "Bookmarks", onClick = { onOpen(Panel.Bookmarks) })
             Item(Icons.Outlined.Download, "Downloads", onClick = { onOpen(Panel.Downloads) })
             Item(Icons.Outlined.Key, "Passwords", onClick = { onOpen(Panel.Passwords) })
+            Divider()
+            ZoomBand(tab)
             Divider()
             Item(Icons.Outlined.Search, "Find in Page", onClick = page?.let { { onOpen(Panel.Find) } })
             Item(Icons.AutoMirrored.Outlined.ChromeReaderMode, "Reader Mode", onClick = page?.let { { run(it::toggleReader) } }) {
@@ -263,7 +267,6 @@ fun MenuSheet(browser: Browser, onOpen: (Panel) -> Unit, onDismiss: () -> Unit) 
                 page?.let { current -> Toggle(current.desktop, onChange = { run(current::toggleDesktop) }) }
             }
             ForceDark(browser, page)
-            ZoomBand(tab)
             Divider()
             Item(Icons.Outlined.Settings, "Settings", onClick = { onOpen(Panel.Settings) })
         }

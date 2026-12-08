@@ -36,14 +36,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.magpie.browser.browser.Browser
+import app.magpie.browser.settings.MenuStyle
 import app.magpie.browser.theme.CARD_SHAPE
 import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.Confirmation
 import app.magpie.browser.theme.GUTTER
 import app.magpie.browser.theme.IconAction
 import app.magpie.browser.theme.LocalUiTokens
+import app.magpie.browser.theme.MenuPanel
 import app.magpie.browser.theme.Note
-import app.magpie.browser.theme.Sheet
 import kotlinx.coroutines.launch
 
 enum class Opening { Browse, Search, Add }
@@ -139,8 +140,9 @@ internal fun Action(label: String, enabled: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-fun PasswordSheet(browser: Browser, opening: Opening, onDismiss: () -> Unit) {
+fun PasswordSheet(browser: Browser, opening: Opening, onDismiss: () -> Unit, style: MenuStyle = browser.settings.menuStyle) {
     val vault = browser.vault
+    val settings = browser.settings
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<Status?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -159,9 +161,9 @@ fun PasswordSheet(browser: Browser, opening: Opening, onDismiss: () -> Unit) {
     }
     LaunchedEffect(Unit) { status = vault.status() }
 
-    Sheet(onDismiss) {
+    MenuPanel(style, settings.menuSide, settings.addressBar, onDismiss) {
         val current = status
-        if (current == null) return@Sheet Busy(busy = true)
+        if (current == null) return@MenuPanel Busy(busy = true)
         when (current.lock) {
             Lock.Unavailable -> Note(current.error.ifEmpty { "Bitwarden needs Magpie's core library, which isn't in this build." })
             Lock.SignedOut -> SignIn(current, busy) { server, email, password -> run { signedIn(vault.signIn(server, email, password)) } }

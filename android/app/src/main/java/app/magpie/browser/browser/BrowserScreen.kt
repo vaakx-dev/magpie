@@ -78,6 +78,7 @@ import app.magpie.browser.prompt.PromptView
 import app.magpie.browser.reader.ReaderBar
 import app.magpie.browser.reader.ReaderSheet
 import app.magpie.browser.settings.Edge
+import app.magpie.browser.settings.MenuStyle
 import app.magpie.browser.settings.SettingsScreen
 import app.magpie.browser.site.SiteSheet
 import app.magpie.browser.theme.HAIRLINE
@@ -217,7 +218,11 @@ fun BrowserScreen(
                         .windowInsetsPadding(barInsets(edge)),
                 ) {
                     val actions = Actions(onType = { panel = Panel.Typing }, onSite = { panel = Panel.Site }, onMenu = { panel = Panel.Menu })
-                    AddressBar(browser, swipe, hero, actions) {}
+                    AddressBar(browser, swipe, hero, actions) {
+                        if (browser.settings.menuStyle == MenuStyle.Popup) {
+                            MenuPanels(panel, browser, passwords, onOpen = { panel = it }, onDismiss = close)
+                        }
+                    }
                 }
             }
             if (edge == Edge.Top) divider()
@@ -284,27 +289,44 @@ fun BrowserScreen(
         }
     }
     if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().aboveChrome(edge, visibleChrome))
+    if (browser.settings.menuStyle == MenuStyle.Sheet) {
+        MenuPanels(panel, browser, passwords, onOpen = { panel = it }, onDismiss = close)
+    }
     when (panel) {
         Panel.Typing -> Typing(browser, onDismiss = close)
-        Panel.Menu -> MenuSheet(browser, onOpen = { panel = it }, onDismiss = close)
         Panel.Site -> tab?.let { SiteSheet(browser, it, onDismiss = close) }
         Panel.Reader -> tab?.let { ReaderSheet(browser, it, onDismiss = close) }
-        Panel.History -> HistorySheet(browser, onDismiss = close)
-        Panel.Bookmarks -> BookmarksSheet(browser, onDismiss = close)
-        Panel.Downloads -> DownloadsSheet(browser.downloads, onDismiss = close)
-        Panel.Passwords -> PasswordSheet(browser, passwords, onDismiss = close)
         Panel.Settings -> SettingsPanel(browser, onBack = close)
-        Panel.Find, null -> Unit
+        Panel.Menu, Panel.History, Panel.Bookmarks, Panel.Downloads, Panel.Passwords, Panel.Find, null -> Unit
     }
     tab?.let { Asks(browser, it) }
     ToastHost()
 }
 
 @Composable
+private fun MenuPanels(
+    panel: Panel?,
+    browser: Browser,
+    passwords: Opening,
+    onOpen: (Panel) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val settings = browser.settings
+    when (panel) {
+        Panel.Menu -> MenuSheet(browser, onOpen = onOpen, onDismiss = onDismiss)
+        Panel.History -> HistorySheet(browser, onDismiss = onDismiss)
+        Panel.Bookmarks -> BookmarksSheet(browser, onDismiss = onDismiss)
+        Panel.Downloads -> DownloadsSheet(browser.downloads, onDismiss = onDismiss, settings.menuStyle, settings.menuSide, settings.addressBar)
+        Panel.Passwords -> PasswordSheet(browser, passwords, onDismiss = onDismiss, style = settings.menuStyle)
+        else -> Unit
+    }
+}
+
+@Composable
 private fun SettingsPanel(browser: Browser, onBack: () -> Unit) {
     var passwords by remember { mutableStateOf(false) }
     SettingsScreen(browser, onBack = onBack, onPasswords = { passwords = true })
-    if (passwords) PasswordSheet(browser, Opening.Browse, onDismiss = { passwords = false })
+    if (passwords) PasswordSheet(browser, Opening.Browse, onDismiss = { passwords = false }, style = MenuStyle.Sheet)
 }
 
 @Composable
