@@ -9,15 +9,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
@@ -40,6 +37,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
@@ -50,7 +48,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.magpie.browser.R
@@ -109,37 +106,13 @@ private const val PROGRESS_FADE_MS = 220
 private val NOTICE_SPACING = 8.dp
 
 @Composable
-private fun barInsets(edge: Edge): WindowInsets = when (edge) {
-    Edge.Top -> WindowInsets.statusBars
-    Edge.Bottom -> WindowInsets.navigationBars
-}
-
-@Composable
-private fun findInsets(edge: Edge): WindowInsets = when (edge) {
-    Edge.Top -> WindowInsets.statusBars
-    Edge.Bottom -> WindowInsets.ime.union(WindowInsets.navigationBars)
-}
-
-@Composable
 private fun Modifier.aboveNavigationBar(): Modifier = windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
-
-@Composable
-private fun Modifier.aboveChrome(edge: Edge, chrome: Dp): Modifier = when (edge) {
-    Edge.Top -> aboveNavigationBar()
-    Edge.Bottom -> padding(bottom = chrome).consumeWindowInsets(PaddingValues(bottom = chrome))
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Modifier.clearOfChrome(edge: Edge, chrome: Dp): Modifier = when (edge) {
-    Edge.Top -> aboveNavigationBar()
-    Edge.Bottom -> consumeWindowInsets(PaddingValues(bottom = chrome))
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Modifier.aboveKeyboard() = windowInsetsPadding(WindowInsets.imeAnimationTarget)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BrowserScreen(
     browser: Browser,
@@ -183,8 +156,9 @@ fun BrowserScreen(
     val fullScreen = tab?.fullScreen == true
     val edge = browser.settings.addressBar
     val toolbar = remember(scope) { ToolbarScroll(scope) }
-    var chrome by remember { mutableStateOf(0.dp) }
-    val canHideToolbar = !fullScreen && panel == null && !hero.shown && tab?.blank == false && !tab.inReaderMode
+    val imeVisible = WindowInsets.isImeVisible
+    val barCoveredByIme = imeVisible && edge == Edge.Bottom && panel != Panel.Find
+    val canHideToolbar = !fullScreen && !imeVisible && panel == null && !hero.shown && tab?.blank == false && !tab.inReaderMode
     LaunchedEffect(canHideToolbar, tab?.id, edge) {
         if (!canHideToolbar) toolbar.reveal()
     }
@@ -192,30 +166,30 @@ fun BrowserScreen(
         toolbar.reveal()
     }
     val visibleChrome = with(density) { toolbar.visiblePx.toDp() }
-    val insets = if (fullScreen || edge == Edge.Top) Modifier else Modifier.statusBarsPadding()
-    val clear = if (fullScreen) Modifier else Modifier.clearOfChrome(edge, chrome)
+    val bottomChrome = if (edge == Edge.Bottom && !barCoveredByIme) visibleChrome else 0.dp
+    val frame = if (fullScreen) {
+        Modifier.background(MaterialTheme.colorScheme.background)
+    } else {
+        Modifier.background(LocalUiTokens.current.page).statusBarsPadding().aboveNavigationBar().clipToBounds()
+    }
     val keyboard = if (fullScreen || panel in COVERS_PAGE) Modifier else Modifier.aboveKeyboard()
     val bar = @Composable {
         val divider = @Composable {
             HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
         }
         val chromeColor = LocalUiTokens.current.page
-        Column(
-            Modifier.onSizeChanged {
-                toolbar.maxHeightPx = it.height
-                chrome = with(density) { it.height.toDp() }
-            },
-        ) {
+        Column(Modifier.onSizeChanged { toolbar.maxHeightPx = it.height }) {
             if (edge == Edge.Bottom) divider()
             when {
-                panel == Panel.Find && tab != null ->
-                    Box(Modifier.background(chromeColor).windowInsetsPadding(findInsets(edge))) {
+                panel == Panel.Find && tab != null -> {
+                    val findModifier = if (edge == Edge.Bottom) Modifier.windowInsetsPadding(WindowInsets.ime) else Modifier
+                    Box(Modifier.background(chromeColor).then(findModifier)) {
                         FindBar(tab, onClose = close)
                     }
+                }
                 else -> Box(
                     Modifier.graphicsLayer { alpha = hero.barAlpha; translationY = hero.barShift }
-                        .background(chromeColor)
-                        .windowInsetsPadding(barInsets(edge)),
+                        .background(chromeColor),
                 ) {
                     val actions = Actions(onType = { panel = Panel.Typing }, onSite = { panel = Panel.Site }, onMenu = { panel = Panel.Menu })
                     AddressBar(browser, swipe, hero, actions) {
@@ -230,8 +204,8 @@ fun BrowserScreen(
     }
     BackHandler(enabled = tab?.canGoBack == true) { tab?.session?.goBack() }
     BackHandler(enabled = fullScreen) { tab?.session?.exitFullScreen() }
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(insets)) {
-        Box(Modifier.fillMaxSize().then(clear).then(keyboard).onGloballyPositioned { hero.page = it.bounds() }) {
+    Box(Modifier.fillMaxSize().then(frame)) {
+        Box(Modifier.fillMaxSize().then(keyboard).onGloballyPositioned { hero.page = it.bounds() }) {
             val pullable = panel == null && !hero.shown && !fullScreen && tab?.blank == false
             tab?.let {
                 Page(
@@ -239,7 +213,7 @@ fun BrowserScreen(
                     pullable,
                     toolbar,
                     edge,
-                    fullScreen,
+                    toolbarOverlaps = !fullScreen && !barCoveredByIme,
                     canHideToolbar,
                     onView = { created ->
                         browser.attachView(created)
@@ -258,15 +232,14 @@ fun BrowserScreen(
             }
             if (!fullScreen && panel == null) {
                 tab?.let { current ->
-                    LoginStrip(browser, current, openPasswords, Modifier.align(Alignment.BottomCenter).aboveChrome(edge, visibleChrome))
+                    LoginStrip(browser, current, openPasswords, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomChrome))
                     if (current.inReaderMode && !current.blank) {
                         ReaderBar(
                             onStyle = { panel = Panel.Reader },
                             onExit = { current.exitReader() },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .aboveChrome(edge, visibleChrome)
-                                .padding(bottom = 12.dp),
+                                .padding(bottom = bottomChrome + 12.dp),
                         )
                     }
                 }
@@ -288,7 +261,7 @@ fun BrowserScreen(
             panel = Panel.Settings
         }
     }
-    if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().aboveChrome(edge, visibleChrome))
+    if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().aboveNavigationBar().padding(bottom = bottomChrome))
     if (browser.settings.menuStyle == MenuStyle.Sheet) {
         MenuPanels(panel, browser, passwords, onOpen = { panel = it }, onDismiss = close)
     }
@@ -358,7 +331,7 @@ private fun Page(
     pullable: Boolean,
     toolbar: ToolbarScroll,
     edge: Edge,
-    fullScreen: Boolean,
+    toolbarOverlaps: Boolean,
     canHideToolbar: Boolean,
     onView: (GeckoView?) -> Unit,
 ) {
@@ -374,9 +347,10 @@ private fun Page(
             layout.paint(backdrop, circle, spinner)
             layout.page.onScrollDelta = { delta -> toolbar.onDelta(delta, canHideState.value) }
             layout.page.onScrollEnd = { toolbar.onEnd(canHideState.value) }
+            layout.translationY = if (toolbarOverlaps && edge == Edge.Top) toolbar.visiblePx else 0f
             layout.applyToolbar(
-                maxHeightPx = if (fullScreen) 0 else toolbar.maxHeightPx,
-                clippingPx = if (fullScreen) 0 else toolbar.clippingPx(edge),
+                maxHeightPx = if (toolbarOverlaps) toolbar.maxHeightPx else 0,
+                clippingPx = if (toolbarOverlaps) toolbar.clippingPx() else 0,
             )
             layout.reloadOnPull {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
