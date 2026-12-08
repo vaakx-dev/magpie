@@ -117,7 +117,15 @@
       video.muted = true;
       silenced.add(video);
     }
-    if (Number.isFinite(video.duration)) video.currentTime = video.duration;
+    if (
+      Number.isFinite(video.duration) &&
+      video.duration > 0 &&
+      !video.ended &&
+      !video.seeking &&
+      video.currentTime < video.duration
+    ) {
+      video.currentTime = video.duration;
+    }
     document.querySelector(SKIP_BUTTONS)?.click();
   };
   const restoreSound = (video) => {

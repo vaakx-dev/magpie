@@ -1,9 +1,16 @@
-use std::time::{Duration, Instant};
+use std::{
+    fs,
+    io::Write,
+    path::Path,
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
 
 use magpie_engine::sponsorblock::{
     Action, Cache, Categories, Category, Channel, Config, Reply, Request, Segment, Skip, VideoId,
     View, api, skips, switch,
 };
+use serde_json::{Value, json};
 use url::Url;
 
 fn video(id: &str) -> VideoId {
@@ -282,4 +289,121 @@ fn view_lists_every_category_with_the_default_switches() {
     );
     assert_eq!(on, ["sponsor", "selfpromo", "interaction"]);
     assert_eq!(view["channels"], serde_json::json!([]));
+}
+
+fn run_youtube_script(probe: &str) -> Value {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let script = fs::read_to_string(manifest.join("src/sponsorblock/youtube.js")).unwrap();
+    let harness = manifest.join("tests/sponsorblock/youtube.cjs");
+    let mut node = Command::new("node")
+        .arg(harness)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("node runs the sponsorblock youtube script");
+    let input = json!({ "script": script, "probe": probe }).to_string();
+    node.stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let output = node.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn end_of_video_segments_skip_once_without_looping_when_clamped_or_ended() {
+    let result = run_youtube_script(
+        r##"
+        video.duration = 100;
+        deliver([{ start: 90, end: 101.5, label: "Outro", color: "#0202ed" }]);
+        tick(90.2);
+        tick(100);
+        tick(99.95);
+        video.ended = true;
+        tick(99.95);
+        video.ended = false;
+        video.seeking = true;
+        tick(92);
+        return { seeks, toasts: getToasts(), time: video.currentTime, markers: getMarkers() };
+        "##,
+    );
+    assert_eq!(
+        result,
+        json!({
+            "seeks": [100],
+            "toasts": 1,
+            "time": 92,
+            "markers": [{ "left": "90%", "width": "10%" }],
+        })
+    );
+
+    let exact_end = run_youtube_script(
+        r##"
+        video.duration = 100;
+        deliver([{ start: 95, end: 100, label: "Sponsor", color: "#00d400" }]);
+        tick(95);
+        tick(100);
+        tick(99.9);
+        return { seeks, toasts: getToasts(), time: video.currentTime };
+        "##,
+    );
+    assert_eq!(
+        exact_end,
+        json!({
+            "seeks": [100],
+            "toasts": 1,
+            "time": 99.9,
+        })
+    );
+}
+
+#[test]
+fn mid_video_skip_unskip_and_seek_back_rearm_behave_cleanly() {
+    let result = run_youtube_script(
+        r##"
+        video.duration = 120;
+        deliver([
+          { start: 10, end: 25, label: "Sponsor", color: "#00d400" },
+          { start: 40, end: 55, label: "Self Promo", color: "#ffff00" },
+        ]);
+        tick(12);
+        const afterFirstSkip = video.currentTime;
+        clickUnskip();
+        const afterUnskip = video.currentTime;
+        tick(10);
+        tick(15);
+        tick(42);
+        const afterSecondSkip = video.currentTime;
+        tick(50);
+        tick(35);
+        tick(41);
+        const afterRearmedSkip = video.currentTime;
+        return {
+          seeks,
+          toasts: getToasts(),
+          afterFirstSkip,
+          afterUnskip,
+          afterSecondSkip,
+          afterRearmedSkip,
+        };
+        "##,
+    );
+    assert_eq!(
+        result,
+        json!({
+            "seeks": [25, 10, 55, 55],
+            "toasts": 3,
+            "afterFirstSkip": 25,
+            "afterUnskip": 10,
+            "afterSecondSkip": 55,
+            "afterRearmedSkip": 55,
+        })
+    );
 }
