@@ -33,9 +33,9 @@ private val DIVIDER_INSET = 6.dp
 private val DIVIDER_SIDE = DIVIDER_INSET - PANEL_PADDING
 
 @Composable
-fun Divider() {
+fun Divider(modifier: Modifier = Modifier) {
     HorizontalDivider(
-        Modifier.padding(horizontal = DIVIDER_SIDE, vertical = 2.dp),
+        modifier.padding(horizontal = DIVIDER_SIDE, vertical = 2.dp),
         color = LocalUiTokens.current.hairline,
     )
 }

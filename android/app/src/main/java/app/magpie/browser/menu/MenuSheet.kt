@@ -60,6 +60,7 @@ import app.magpie.browser.browser.Step
 import app.magpie.browser.browser.Tab
 import app.magpie.browser.browser.Zoom
 import app.magpie.browser.browser.printPage
+import app.magpie.browser.settings.Edge
 import app.magpie.browser.site.Site
 import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.INNER_SHAPE
@@ -69,8 +70,8 @@ import app.magpie.browser.theme.Toggle
 
 private val ZOOM_LEVEL_WIDTH = 48.dp
 private val ZOOM_BUTTON_SIZE = 36.dp
-private val QUICK_BUTTON_HEIGHT = 44.dp
-private val QUICK_ICON_SIZE = 20.dp
+private val QUICK_BUTTON_HEIGHT = 40.dp
+private val QUICK_ICON_SIZE = 18.dp
 private val SHEET_INSET = 10.dp
 
 private fun shareUrl(context: Context, url: String) {
@@ -115,10 +116,10 @@ private fun QuickBar(browser: Browser, tab: Tab?, page: Tab?, onRun: (() -> Unit
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = SHEET_INSET, vertical = 4.dp)
+            .padding(horizontal = SHEET_INSET, vertical = 2.dp)
             .clip(CONTROL_SHAPE)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-            .padding(4.dp),
+            .padding(2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -231,15 +232,19 @@ fun MenuSheet(browser: Browser, onOpen: (Panel) -> Unit, onDismiss: () -> Unit) 
         action()
         onDismiss()
     }
+    val quickBarAtTop = settings.addressBar == Edge.Top
     MenuPanel(settings.menuStyle, settings.menuSide, settings.addressBar, onDismiss, popupWidth = MENU_POPUP_WIDTH) {
-        QuickBar(browser, tab, page, onRun = run)
+        if (quickBarAtTop) {
+            QuickBar(browser, tab, page, onRun = run)
+            Divider(Modifier.padding(horizontal = SHEET_INSET))
+        }
         Column(
             Modifier
                 .fillMaxWidth()
+                .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = SHEET_INSET),
         ) {
-            Divider()
             Item(Icons.Outlined.Add, "New Tab", onClick = { run { browser.open() } })
             Item(Icons.Outlined.VisibilityOff, "New Private Tab", onClick = { run { browser.openPrivate() } })
             Divider()
@@ -269,6 +274,10 @@ fun MenuSheet(browser: Browser, onOpen: (Panel) -> Unit, onDismiss: () -> Unit) 
             ForceDark(browser, page)
             Divider()
             Item(Icons.Outlined.Settings, "Settings", onClick = { onOpen(Panel.Settings) })
+        }
+        if (!quickBarAtTop) {
+            Divider(Modifier.padding(horizontal = SHEET_INSET))
+            QuickBar(browser, tab, page, onRun = run)
         }
     }
 }
