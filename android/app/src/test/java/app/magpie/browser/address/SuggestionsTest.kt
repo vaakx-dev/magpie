@@ -3,6 +3,7 @@ package app.magpie.browser.address
 import app.magpie.browser.favorite.Favorite
 import app.magpie.browser.history.Visit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SuggestionsTest {
@@ -37,5 +38,54 @@ class SuggestionsTest {
 
         assertEquals(listOf(Source.Site, Source.History), matches.map { it.source })
         assertEquals("All about magpies", matches.last().label)
+    }
+
+    @Test
+    fun exactAndPrefixHostMatchesRankAboveSubstringMatches() {
+        val history = listOf(
+            Visit("https://blog.example.org/about-git", "About git", 0),
+            Visit("https://docs.example.org/git-guide", "Git guide", 0),
+            Visit("https://github.com/vaakx-dev/magpie", "Magpie", 0),
+            Visit("https://git.org/", "Git", 0),
+        )
+
+        val matches = suggestions("git", emptyList(), history).drop(1).map { it.target }
+
+        assertEquals(
+            listOf(
+                "https://github.com/vaakx-dev/magpie",
+                "https://git.org/",
+                "https://docs.example.org/git-guide",
+                "https://blog.example.org/about-git",
+            ),
+            matches,
+        )
+    }
+
+    @Test
+    fun returnsUpToEightSuggestionsIncludingTypedAndRemote() {
+        val history = (1..10).map { Visit("https://site$it.example.org/", "Kotlin $it", 0) }
+        val remote = listOf("kotlin", "kotlin coroutines", "kotlin compose", "kotlin multiplatform")
+
+        val localOnly = suggestions("kotlin", emptyList(), history)
+        val combined = suggestions("kotlin", emptyList(), history, remote)
+
+        assertEquals(8, localOnly.size)
+        assertEquals(8, combined.size)
+        assertEquals(listOf("kotlin coroutines", "kotlin compose"), combined.takeLast(2).map { it.target })
+    }
+
+    @Test
+    fun domainCompletionSuggestsTopVisitedMatchingDomain() {
+        val favs = listOf(Favorite("https://www.youtube.com", "YouTube"))
+        val history = listOf(
+            Visit("https://youtrack.example.com/issues", "Issues", 0),
+            Visit("https://www.youtube.com/watch?v=1", "Video", 0),
+        )
+
+        assertEquals("youtube.com", domainCompletion("you", favs, history))
+        assertNull(domainCompletion("youtube.com", favs, history))
+        assertNull(domainCompletion("y", favs, history))
+        assertNull(domainCompletion("you tube", favs, history))
     }
 }

@@ -30,6 +30,7 @@ import app.magpie.browser.password.Lock
 import app.magpie.browser.password.Service
 import app.magpie.browser.password.Status
 import app.magpie.browser.password.changeAutofillService
+import app.magpie.browser.theme.LocalToast
 import app.magpie.browser.password.summary
 import app.magpie.browser.theme.Note
 import kotlinx.coroutines.launch
@@ -54,7 +55,8 @@ private fun ServiceOption(service: Service, picked: Boolean, onPick: () -> Unit)
 @Composable
 private fun SystemAutofill() {
     val context = LocalContext.current
-    Card(listOf { Link(Icons.Outlined.Password, "Change autofill service", onClick = { changeAutofillService(context) }) })
+    val toast = LocalToast.current
+    Card(listOf { Link(Icons.Outlined.Password, "Change autofill service", onClick = { changeAutofillService(context, toast::show) }) })
 }
 
 @Composable

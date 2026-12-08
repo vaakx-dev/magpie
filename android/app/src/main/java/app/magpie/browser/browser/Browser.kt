@@ -70,7 +70,7 @@ class Browser(private val context: Context) {
     var privateZooms = zooms.inMemory()
         private set
     val permissions = Permissions(preferences)
-    val apps = Apps(context)
+    val apps = Apps(context, toast)
     val engine = Engine(context, settings, scope)
     val updates = Updates(context, scope, settings, beforeInstall = ::flush)
 
@@ -182,12 +182,18 @@ class Browser(private val context: Context) {
         val active = closing.distinct().filter { it in tabs }
         if (active.isEmpty()) return
         val before = tabs.toList()
+        var savedCount = 0
         active.forEach { tab ->
+            if (tab.saveable) savedCount++
             keepForUndo(tab)
             tabs -= tab
         }
         settle(active, before)
         saveTabs()
+        if (savedCount > 0) {
+            val label = if (savedCount == 1) "Tab closed" else "$savedCount tabs closed"
+            toast.show(label, actionLabel = "Undo", onAction = ::undo)
+        }
     }
 
     fun undo() {

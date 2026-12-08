@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 
-private val HEIGHT = 38.dp
+private val HEIGHT = 44.dp
+private val CLEAR_TARGET = 44.dp
 
 @Composable
 fun SearchBox(
@@ -63,7 +66,7 @@ fun SearchBox(
             .border(HAIRLINE, borderColor, CONTROL_SHAPE),
         decorationBox = { field ->
             Row(
-                Modifier.padding(horizontal = 10.dp),
+                Modifier.padding(start = 12.dp, end = if (query.isEmpty()) 12.dp else 0.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -71,6 +74,11 @@ fun SearchBox(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     field()
+                }
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onChange("") }, modifier = Modifier.size(CLEAR_TARGET), shape = INNER_SHAPE) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Clear search", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
         },

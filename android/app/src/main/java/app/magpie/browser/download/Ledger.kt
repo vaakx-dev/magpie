@@ -29,6 +29,14 @@ class Ledger(private val file: JsonFile) {
         persist()
     }
 
+    fun remove(download: Download) {
+        if (list.remove(download)) persist()
+    }
+
+    fun clearCompleted() {
+        if (list.removeAll { it.progress == Progress.Done }) persist()
+    }
+
     fun clear() {
         list.removeAll { it.progress != Progress.Running }
         persist()

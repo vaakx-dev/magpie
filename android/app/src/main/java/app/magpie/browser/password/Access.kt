@@ -10,8 +10,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,17 +28,8 @@ import app.magpie.browser.theme.GUTTER
 import app.magpie.browser.theme.Chip
 import app.magpie.browser.theme.Note
 import app.magpie.browser.theme.SecretField
+import app.magpie.browser.theme.Section
 import app.magpie.browser.theme.TextAction
-
-@Composable
-private fun Label(text: String) {
-    Text(
-        text,
-        modifier = Modifier.padding(start = GUTTER, end = GUTTER, top = 8.dp),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
 
 @Composable
 fun SignIn(status: Status, busy: Boolean, onSignIn: (String, String, String) -> Unit) {
@@ -53,7 +42,7 @@ fun SignIn(status: Status, busy: Boolean, onSignIn: (String, String, String) -> 
     val submit = { if (ready) onSignIn(address, email.text.trim().toString(), password.text.toString()) }
     Header("Connect Bitwarden", "Fill logins and codes on any site", leading = { IconAvatar(Icons.Outlined.Shield) })
     Busy(busy)
-    Label("Server")
+    Section("Server")
     Choices(Server.entries, server, Server::label) { server = it }
     if (server == Server.SelfHosted) Field(selfHosted, "Vault URL", keyboard = KeyboardType.Uri)
     Field(email, "Email", keyboard = KeyboardType.Email)

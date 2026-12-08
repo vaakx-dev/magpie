@@ -10,9 +10,12 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import app.magpie.browser.BuildConfig
 import app.magpie.browser.browser.Browser
+import app.magpie.browser.clipboard.Content
+import app.magpie.browser.clipboard.copy
 import app.magpie.browser.core.MagpieCore
 import app.magpie.browser.focus.Distraction
 import app.magpie.browser.sponsorblock.ENABLED
@@ -65,6 +68,18 @@ private fun Search(settings: Settings) {
         },
     )
     if (settings.search.engine == SearchEngine.Custom) CustomSearch(settings)
+    Section("Suggestions")
+    Card(
+        listOf {
+            SwitchItem(
+                null,
+                "Search suggestions",
+                checked = settings.searchSuggestions,
+                onChange = { settings.searchSuggestions = it },
+                detail = "Show live suggestions as you type (off in Private)",
+            )
+        },
+    )
 }
 
 private const val NEEDS_CORE = "Needs Magpie's core library, which isn't in this build."
@@ -111,7 +126,7 @@ private fun PausedChannels(settings: Settings, channels: List<String>) {
     Card(
         channels.map { channel ->
             {
-                Item(null, channel, onClick = {}, detail = "Nothing is skipped on this channel") {
+                Item(null, channel, onClick = null, detail = "Nothing is skipped on this channel") {
                     TextAction("Remove", onClick = { settings.sponsorBlock = settings.sponsorBlock.resume(channel) })
                 }
             }
@@ -223,11 +238,23 @@ private fun Updates(browser: Browser, onClose: () -> Unit) {
 
 @Composable
 private fun About(browser: Browser, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val version = versionLabel(browser.updates.version, BuildConfig.BUILD_SHA)
     Card(
         listOf(
-            { Item(null, "Version", onClick = {}, detail = versionLabel(browser.updates.version, BuildConfig.BUILD_SHA)) },
-            { Item(null, "GeckoView", onClick = {}, detail = Gecko.MOZILLA_VERSION) },
-            { Item(null, "Magpie core", onClick = {}, detail = if (MagpieCore.loaded) "Loaded" else "Not in this build") },
+            {
+                Item(
+                    null,
+                    "Version",
+                    onClick = {
+                        copy(context, "Magpie version", version, Content.Plain)
+                        browser.toast.show("Version copied")
+                    },
+                    detail = version,
+                )
+            },
+            { Item(null, "GeckoView", onClick = null, detail = Gecko.MOZILLA_VERSION) },
+            { Item(null, "Magpie core", onClick = null, detail = if (MagpieCore.loaded) "Loaded" else "Not in this build") },
         ),
     )
     Updates(browser, onClose)

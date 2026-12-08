@@ -79,6 +79,7 @@ private class Stored<T>(private val read: () -> T, private val save: (T) -> Unit
 private const val THEME = "theme"
 private const val SEARCH_ENGINE = "search_engine"
 private const val CUSTOM_SEARCH = "custom_search"
+private const val SEARCH_SUGGESTIONS = "search_suggestions"
 private const val AD_BLOCK = "ad_block"
 private const val STRIP_TRACKING = "strip_tracking"
 private const val TRACKING_PROTECTION = "tracking_protection"
@@ -115,6 +116,7 @@ private val KEYS = setOf(
     THEME,
     SEARCH_ENGINE,
     CUSTOM_SEARCH,
+    SEARCH_SUGGESTIONS,
     AD_BLOCK,
     STRIP_TRACKING,
     TRACKING_PROTECTION,
@@ -175,6 +177,10 @@ class Settings(private val preferences: SharedPreferences) {
     var search: Search by stored(::storedSearch) {
         putString(SEARCH_ENGINE, it.engine.name)
         putString(CUSTOM_SEARCH, it.custom)
+    }
+
+    var searchSuggestions: Boolean by stored({ preferences.getBoolean(SEARCH_SUGGESTIONS, true) }) {
+        putBoolean(SEARCH_SUGGESTIONS, it)
     }
 
     var privacy: Privacy by stored(::storedPrivacy) {

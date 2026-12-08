@@ -11,16 +11,20 @@ class ClosedTabsTest {
     private fun ClosedTabs.drain(): List<String> = generateSequence { pop() }.map { it.tab.url }.toList()
 
     @Test
-    fun undoesTheMostRecentCloseFirstAndStopsAnnouncingIt() {
+    fun undoesTheMostRecentCloseFirstAndTracksCount() {
         val tabs = ClosedTabs()
         val first = closed("personal", 1)
         val second = closed("personal", 2)
+        assertEquals(false, tabs.hasClosed)
         tabs.push(first)
         tabs.push(second)
-        assertEquals(second, tabs.announced)
+        assertEquals(2, tabs.count)
+        assertEquals(true, tabs.hasClosed)
         assertEquals(second, tabs.pop())
-        assertNull(tabs.announced)
+        assertEquals(1, tabs.count)
         assertEquals(first, tabs.pop())
+        assertEquals(0, tabs.count)
+        assertEquals(false, tabs.hasClosed)
         assertNull(tabs.pop())
     }
 
@@ -42,7 +46,7 @@ class ClosedTabsTest {
         val forgotten = tabs.forget("work")
         assertEquals(listOf("key-2"), forgotten.map { it.tab.key })
         assertEquals(false, tabs.containsKey("key-2"))
-        assertNull(tabs.announced)
+        assertEquals(1, tabs.count)
         assertEquals(listOf("https://example.com/1"), tabs.drain())
     }
 }

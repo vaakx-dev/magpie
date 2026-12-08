@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -39,9 +41,9 @@ import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.Confirmation
 import app.magpie.browser.theme.GUTTER
 import app.magpie.browser.theme.IconAction
+import app.magpie.browser.theme.LocalUiTokens
 import app.magpie.browser.theme.Note
 import app.magpie.browser.theme.Sheet
-import app.magpie.browser.theme.SolidButton
 import kotlinx.coroutines.launch
 
 enum class Opening { Browse, Search, Add }
@@ -119,7 +121,21 @@ internal fun Problem(error: String) {
 
 @Composable
 internal fun Action(label: String, enabled: Boolean, onClick: () -> Unit) {
-    SolidButton(label, onClick, Modifier.fillMaxWidth().padding(horizontal = GUTTER, vertical = 8.dp), enabled)
+    val colors = MaterialTheme.colorScheme
+    val tokens = LocalUiTokens.current
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = GUTTER, vertical = 8.dp),
+        enabled = enabled,
+        shape = CONTROL_SHAPE,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colors.onSurface,
+            contentColor = tokens.onInk,
+            disabledContainerColor = colors.surfaceVariant,
+            disabledContentColor = colors.onSurfaceVariant,
+        ),
+        elevation = null,
+    ) { Text(label) }
 }
 
 @Composable

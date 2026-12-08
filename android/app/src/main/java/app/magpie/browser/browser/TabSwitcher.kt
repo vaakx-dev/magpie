@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -32,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddToPhotos
 import androidx.compose.material.icons.outlined.Check
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -68,11 +71,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -120,8 +125,12 @@ private val PREVIEW_CORNER = 8.dp
 private val CARD_HEIGHT = 238.dp
 private val SPACE_CARD_HEIGHT = 128.dp
 private val CLOSE_DISTANCE = 90.dp
+private val FLING_CLOSE_VELOCITY = 600.dp
 private val FADE_DISTANCE = 300.dp
 private val THROW_DISTANCE = 400.dp
+private val ACTIVE_CARD_BORDER = 1.5.dp
+private val CLOSE_HIT_TARGET = 44.dp
+private const val FLING_DISTANCE_FRACTION = 0.35f
 
 private fun Tab.matches(query: String): Boolean = title.contains(query, ignoreCase = true) || url.contains(query, ignoreCase = true)
 
@@ -189,6 +198,7 @@ private fun TabCard(
     active: Boolean,
     selected: Boolean?,
     canMoveToSpace: Boolean,
+    modifier: Modifier = Modifier,
     onTap: () -> Unit,
     onPin: () -> Unit,
     onMoveToSpace: () -> Unit,
@@ -196,16 +206,27 @@ private fun TabCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
     val closePx = with(density) { CLOSE_DISTANCE.toPx() }
+    val flingClosePx = with(density) { FLING_CLOSE_VELOCITY.toPx() }
     val fadePx = with(density) { FADE_DISTANCE.toPx() }
     val throwPx = with(density) { THROW_DISTANCE.toPx() }
-    val drag = rememberDraggableState { delta -> scope.launch { offset.snapTo(offset.value + delta) } }
-    val (header, ink) = if (active && selected == null) colors.onSurface to colors.surface else colors.surface to colors.onSurface
+    var crossedClose by remember { mutableStateOf(false) }
+    val drag = rememberDraggableState { delta ->
+        val next = offset.value + delta
+        val reached = abs(next) >= closePx
+        if (reached && !crossedClose) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        crossedClose = reached
+        scope.launch { offset.snapTo(next) }
+    }
+    val activeCard = active && selected == null
+    val header = if (activeCard) colors.surfaceVariant else colors.surface
+    val ink = colors.onSurface
     var cardMenu by remember { mutableStateOf(false) }
     DisposableEffect(tab) { onDispose { hero.forget(tab) } }
-    Box {
+    Box(modifier) {
         Column(
             Modifier.height(CARD_HEIGHT)
                 .graphicsLayer {
@@ -217,25 +238,35 @@ private fun TabCard(
                     drag,
                     Orientation.Horizontal,
                     enabled = selected == null && !tab.pinned,
-                    onDragStopped = {
-                        if (abs(offset.value) < closePx) {
+                    onDragStopped = { velocity ->
+                        val flung = abs(velocity) >= flingClosePx &&
+                            sign(velocity) == sign(offset.value) &&
+                            abs(offset.value) >= closePx * FLING_DISTANCE_FRACTION
+                        if (abs(offset.value) < closePx && !flung) {
+                            crossedClose = false
                             offset.animateTo(0f)
                             return@draggable
                         }
-                        offset.animateTo(sign(offset.value) * throwPx)
+                        val direction = if (offset.value != 0f) sign(offset.value) else sign(velocity)
+                        offset.animateTo(direction * throwPx)
                         onClose()
                     },
                 )
                 .clip(CARD_SHAPE)
                 .background(colors.surface)
-                .border(HAIRLINE, if (active && selected == null) colors.onSurface else colors.outlineVariant, CARD_SHAPE)
+                .border(if (activeCard) ACTIVE_CARD_BORDER else HAIRLINE, if (activeCard) colors.onSurface else colors.outlineVariant, CARD_SHAPE)
                 .combinedClickable(
                     onClick = onTap,
-                    onLongClick = { if (selected == null) cardMenu = true },
+                    onLongClick = {
+                        if (selected == null) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            cardMenu = true
+                        }
+                    },
                 ),
         ) {
             Row(
-                Modifier.height(36.dp).fillMaxWidth().background(header).padding(start = 10.dp, end = 2.dp),
+                Modifier.height(CLOSE_HIT_TARGET).fillMaxWidth().background(header).padding(start = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Favicon(tab.url, 20.dp, tab.retention)
@@ -249,15 +280,15 @@ private fun TabCard(
                 }
                 Text(
                     tab.label,
-                    Modifier.weight(1f).padding(horizontal = 8.dp),
+                    Modifier.weight(1f).padding(start = 8.dp, end = 2.dp),
                     color = ink,
                     fontSize = 12.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 when (selected) {
-                    null -> IconButton(onClick = onClose, modifier = Modifier.size(32.dp), shape = CONTROL_SHAPE) {
-                        Icon(Icons.Outlined.Close, "Close tab", Modifier.size(17.dp), tint = ink)
+                    null -> IconButton(onClick = onClose, modifier = Modifier.size(CLOSE_HIT_TARGET), shape = CONTROL_SHAPE) {
+                        Icon(Icons.Outlined.Close, "Close tab", Modifier.size(16.dp), tint = ink)
                     }
                     else -> Check(selected)
                 }
@@ -323,11 +354,11 @@ private fun DrawScope.backdrop(color: Color, hero: Hero) {
 }
 
 @Composable
-private fun SpaceCard(space: Space, tabs: List<Tab>, active: Boolean, onPick: () -> Unit) {
+private fun SpaceCard(space: Space, tabs: List<Tab>, active: Boolean, modifier: Modifier = Modifier, onPick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val (fill, ink) = if (active) colors.onSurface to colors.surface else colors.surface to colors.onSurface
     Column(
-        Modifier.height(SPACE_CARD_HEIGHT)
+        modifier.height(SPACE_CARD_HEIGHT)
             .clip(CARD_SHAPE)
             .background(fill)
             .border(HAIRLINE, if (active) colors.onSurface else colors.outlineVariant, CARD_SHAPE)
@@ -403,6 +434,53 @@ private fun Plus(onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Outlined.Add, "New tab", Modifier.size(22.dp), tint = tokens.onInk)
+    }
+}
+
+@Composable
+private fun SwitcherHeader(switcher: Switcher) {
+    val colors = MaterialTheme.colorScheme
+    val tokens = LocalUiTokens.current
+    val countLabel = when (switcher.mode) {
+        Mode.Spaces -> "${switcher.browser.spaces.saved.size} spaces"
+        Mode.Tabs, Mode.Private -> tabCount(switcher.tabs.size)
+    }
+    Column {
+        Row(
+            Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            when (switcher.mode) {
+                Mode.Private -> Row(
+                    Modifier
+                        .clip(INNER_SHAPE)
+                        .background(colors.surfaceVariant)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.VisibilityOff, contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.onSurface)
+                    Text("Private", color = colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Mode.Spaces -> Text("Spaces", color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Mode.Tabs -> Text(
+                    switcher.space.name,
+                    color = colors.onSurface,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 12.dp),
+                )
+            }
+            Text(
+                countLabel,
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            )
+        }
+        HorizontalDivider(thickness = HAIRLINE, color = tokens.hairline)
     }
 }
 
@@ -485,6 +563,12 @@ private fun SwitcherMenu(switcher: Switcher, onSettings: () -> Unit, onDismiss: 
     Floating(browser.settings.menuSide, Edge.Bottom, onDismiss = { switcher.menu = false }) {
         Item(Icons.Outlined.Add, "New tab", onClick = { openTab { browser.open(switcher.space) } })
         Item(Icons.Outlined.VisibilityOff, "New private tab", onClick = { openTab(browser::openPrivate) })
+        if (browser.closed.hasClosed) {
+            Item(Icons.AutoMirrored.Outlined.Undo, "Reopen closed tab", onClick = {
+                choose(browser::undo)
+                onDismiss()
+            })
+        }
         Item(Icons.Outlined.AddToPhotos, "New space", onClick = { choose { switcher.creating = true } })
         Divider()
         Item(Icons.Outlined.Close, "Close all tabs", onClick = { choose { switcher.closingAll = true } }.takeIf { switcher.tabs.isNotEmpty() })
@@ -533,7 +617,7 @@ private fun Grid(switcher: Switcher, hero: Hero, modifier: Modifier) {
     ) {
         if (switcher.mode == Mode.Spaces) {
             items(browser.spaces.saved.filter { it.name.contains(query, ignoreCase = true) }, key = Space::id) { space ->
-                SpaceCard(space, switcher.tabsIn(space), space == switcher.space) {
+                SpaceCard(space, switcher.tabsIn(space), space == switcher.space, modifier = Modifier.animateItem()) {
                     browser.switch(space)
                     switcher.pick(Mode.Tabs)
                 }
@@ -552,6 +636,7 @@ private fun Grid(switcher: Switcher, hero: Hero, modifier: Modifier) {
                 active = tab == browser.tab,
                 selected = selected,
                 canMoveToSpace = canMove,
+                modifier = Modifier.animateItem(),
                 onTap = {
                     if (selected != null) {
                         switcher.mark(tab)
@@ -596,8 +681,11 @@ fun TabSwitcher(browser: Browser, hero: Hero, notices: @Composable BoxScope.() -
     if (switcher.mode == Mode.Private) Secret()
     BackHandler { if (switcher.selection != null) switcher.selection = null else hero.zoomTo(Side.Page) }
     Box(Modifier.fillMaxSize().drawBehind { backdrop(background, hero) }.pointerInput(Unit) {}) {
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
-            switcher.selection?.let { SelectBar(it.size, onDone = { switcher.selection = null }, onClose = switcher::closeSelected) }
+        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+            when (val chosen = switcher.selection) {
+                null -> SwitcherHeader(switcher)
+                else -> SelectBar(chosen.size, onDone = { switcher.selection = null }, onClose = switcher::closeSelected)
+            }
             Box(Modifier.weight(1f)) {
                 Grid(switcher, hero, Modifier.fillMaxSize())
                 notices()

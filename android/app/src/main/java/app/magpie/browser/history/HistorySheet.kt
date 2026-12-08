@@ -37,7 +37,7 @@ import app.magpie.browser.theme.Title
 
 @Composable
 private fun Remove(onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(32.dp), shape = CONTROL_SHAPE) {
+    IconButton(onClick = onClick, modifier = Modifier.size(44.dp), shape = CONTROL_SHAPE) {
         Icon(Icons.Outlined.Close, "Remove from history", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

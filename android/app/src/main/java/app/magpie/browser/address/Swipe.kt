@@ -37,25 +37,55 @@ class Swipe {
     }
 }
 
-class Gesture(val onTap: () -> Unit, val onMove: (Offset) -> Unit, val onRelease: (Offset, Velocity) -> Unit)
+class Gesture(
+    val onTap: () -> Unit,
+    val onMove: (Offset) -> Unit,
+    val onRelease: (Offset, Velocity) -> Unit,
+    val onLongPress: (() -> Unit)? = null,
+)
 
 fun Modifier.gesture(current: State<Gesture>): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         val gesture by current
         val down = awaitFirstDown()
         val tracker = VelocityTracker().apply { addPointerInputChange(down) }
+        val longPressAt = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+        var lastTime = down.uptimeMillis
         var total = Offset.Zero
         var dragging = false
+        var longPressed = false
         while (true) {
-            val change = awaitPointerEvent().changes.find { it.id == down.id }
+            val event = if (!dragging && !longPressed && gesture.onLongPress != null) {
+                val remaining = (longPressAt - lastTime).coerceAtLeast(1L)
+                withTimeoutOrNull(remaining) { awaitPointerEvent() }
+            } else {
+                awaitPointerEvent()
+            }
+            if (event == null) {
+                longPressed = true
+                gesture.onLongPress?.invoke()
+                continue
+            }
+            val change = event.changes.find { it.id == down.id }
             if (change == null) {
-                gesture.onRelease(Offset.Zero, Velocity.Zero)
+                if (!longPressed) gesture.onRelease(Offset.Zero, Velocity.Zero)
                 break
             }
+            lastTime = change.uptimeMillis
             tracker.addPointerInputChange(change)
             if (!change.pressed) {
-                if (dragging) gesture.onRelease(total, tracker.calculateVelocity()) else gesture.onTap()
+                if (longPressed) {
+                    change.consume()
+                } else if (dragging) {
+                    gesture.onRelease(total, tracker.calculateVelocity())
+                } else {
+                    gesture.onTap()
+                }
                 break
+            }
+            if (longPressed) {
+                change.consume()
+                continue
             }
             total += change.positionChange()
             dragging = dragging || total.getDistance() > viewConfiguration.touchSlop

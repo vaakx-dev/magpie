@@ -107,4 +107,19 @@ class SettingsTest {
         assertEquals(ReaderFont.Mono, restored.readerFont)
         assertEquals(ReaderSize.Large, restored.readerSize)
     }
+
+    @Test
+    fun searchSuggestionsSurviveRestartAndBackupRestore() {
+        val preferences = MemoryPreferences()
+        val settings = Settings(preferences)
+        assertTrue(settings.searchSuggestions)
+
+        settings.searchSuggestions = false
+
+        val restarted = Settings(preferences)
+        assertFalse(restarted.searchSuggestions)
+
+        val restored = Settings(MemoryPreferences()).apply { restore(restarted.saved()) }
+        assertFalse(restored.searchSuggestions)
+    }
 }

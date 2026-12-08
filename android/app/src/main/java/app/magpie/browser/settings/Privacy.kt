@@ -98,6 +98,11 @@ private fun Shield(settings: Settings) {
     if (rulesOpen) CustomRulesSheet(settings, onDismiss = { rulesOpen = false })
 }
 
+private fun referrerLabel(policy: ReferrerPolicy): String = when (policy) {
+    ReferrerPolicy.StripCrossOrigin -> "Cross-origin"
+    else -> policy.label
+}
+
 @Composable
 private fun Tracking(settings: Settings) {
     val privacy = settings.privacy
@@ -107,7 +112,7 @@ private fun Tracking(settings: Settings) {
     }
     Note(privacy.trackingLevel.detail)
     Section("Referrer header")
-    Choices(ReferrerPolicy.entries, privacy.referrerPolicy, ReferrerPolicy::label) {
+    Choices(ReferrerPolicy.entries, privacy.referrerPolicy, ::referrerLabel) {
         settings.privacy = privacy.copy(referrerPolicy = it)
     }
     Note(privacy.referrerPolicy.detail)
@@ -153,7 +158,7 @@ private fun PausedSites(settings: Settings) {
     Card(
         paused.map { site ->
             {
-                Item(null, site.name, onClick = {}) {
+                Item(null, site.name, onClick = null) {
                     TextAction("Resume", onClick = { settings.privacy = settings.privacy.resume(site, Retention.Disk) })
                 }
             }

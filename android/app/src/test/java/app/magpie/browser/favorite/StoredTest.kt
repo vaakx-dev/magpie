@@ -44,4 +44,20 @@ class StoredTest {
         val reloaded = Favorites(prefs)
         assertEquals(favorites.list.toList(), reloaded.list.toList())
     }
+
+    @Test
+    fun persistsEmptyBookmarkFoldersAcrossRestartsAndRenames() {
+        val prefs = app.magpie.browser.settings.MemoryPreferences()
+        val favorites = Favorites(prefs)
+        favorites.createFolder("Research")
+        favorites.createFolder("Later")
+
+        assertEquals(listOf("Later", "Research"), Favorites(prefs).folders)
+
+        favorites.renameFolder("Later", "Reading")
+        assertEquals(listOf("Reading", "Research"), Favorites(prefs).folders)
+
+        favorites.deleteFolder("Research")
+        assertEquals(listOf("Reading"), Favorites(prefs).folders)
+    }
 }

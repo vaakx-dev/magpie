@@ -75,12 +75,13 @@ fun Card(rows: List<Line>) {
 fun Item(
     icon: ImageVector?,
     title: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     detail: String? = null,
     trailing: @Composable (() -> Unit)? = null,
 ) {
+    val clickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().then(clickModifier).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {

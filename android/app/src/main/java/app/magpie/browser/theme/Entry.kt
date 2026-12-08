@@ -70,14 +70,15 @@ fun Section(text: String, meta: String? = null) {
 private fun Line(
     leading: @Composable (() -> Unit)?,
     label: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     detail: String?,
     enabled: Boolean,
     trailing: @Composable (() -> Unit)?,
 ) {
     val color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+    val interaction = if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = GUTTER, vertical = 10.dp),
+        Modifier.fillMaxWidth().then(interaction).padding(horizontal = GUTTER, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -102,7 +103,7 @@ private fun Line(
 fun Entry(
     icon: ImageVector?,
     label: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     detail: String? = null,
     enabled: Boolean = true,
     trailing: @Composable (() -> Unit)? = null,

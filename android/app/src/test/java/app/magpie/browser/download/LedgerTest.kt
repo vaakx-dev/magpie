@@ -32,4 +32,36 @@ class LedgerTest {
         assertEquals(listOf("secret.pdf", "report.pdf"), ledger.list.filter { it.progress == Progress.Done }.map(Download::name))
         assertEquals(listOf("report.pdf"), ledger().list.map(Download::name))
     }
+
+    @Test
+    fun clearCompletedPersistsOnlyRemainingEntries() {
+        val ledger = ledger()
+        val done = Download("done.pdf", "application/pdf", 1024, Retention.Disk)
+        val failed = Download("failed.zip", "application/zip", 2048, Retention.Disk)
+        val running = Download("live.mp4", "video/mp4", null, Retention.Disk)
+        listOf(done, failed, running).forEach(ledger::add)
+        ledger.finish(done, Progress.Done)
+        ledger.finish(failed, Progress.Failed)
+
+        ledger.clearCompleted()
+        ledger.flush()
+        assertEquals(listOf("live.mp4", "failed.zip"), ledger.list.map(Download::name))
+        assertEquals(listOf("failed.zip"), ledger().list.map(Download::name))
+    }
+
+    @Test
+    fun removePersistsRemainingEntries() {
+        val ledger = ledger()
+        val done = Download("done.pdf", "application/pdf", 1024, Retention.Disk)
+        val failed = Download("failed.zip", "application/zip", 2048, Retention.Disk)
+        val running = Download("live.mp4", "video/mp4", null, Retention.Disk)
+        listOf(done, failed, running).forEach(ledger::add)
+        ledger.finish(done, Progress.Done)
+        ledger.finish(failed, Progress.Failed)
+
+        ledger.remove(failed)
+        ledger.flush()
+        assertEquals(listOf("live.mp4", "done.pdf"), ledger.list.map(Download::name))
+        assertEquals(listOf("done.pdf"), ledger().list.map(Download::name))
+    }
 }

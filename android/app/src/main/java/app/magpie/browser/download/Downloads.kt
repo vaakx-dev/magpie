@@ -110,6 +110,15 @@ fun Download.open(context: Context) {
     }
 }
 
+fun Download.share(context: Context) {
+    val target = uri ?: return
+    val intent = Intent(Intent.ACTION_SEND)
+        .setType(type)
+        .putExtra(Intent.EXTRA_STREAM, target)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching { context.startActivity(Intent.createChooser(intent, name)) }
+}
+
 private fun mediaType(response: WebResponse): String =
     response.headers["Content-Type"]?.substringBefore(';')?.trim()?.ifEmpty { null } ?: FALLBACK_TYPE
 
@@ -173,6 +182,27 @@ class Downloads(private val context: Context, private val scope: CoroutineScope)
 
     fun dismiss(download: Download) {
         if (announced == download) announced = null
+    }
+
+    fun remove(download: Download) {
+        download.pausing = false
+        download.job?.cancel()
+        download.staging?.delete()
+        download.staging = null
+        notifications.cancel(download)
+        ledger.remove(download)
+        if (announced == download) announced = null
+    }
+
+    fun delete(download: Download) {
+        download.uri?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
+        remove(download)
+    }
+
+    fun clearCompleted() {
+        list.filter { it.progress == Progress.Done }.forEach(notifications::cancel)
+        ledger.clearCompleted()
+        if (announced !in list) announced = null
     }
 
     fun clear() {

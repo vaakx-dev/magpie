@@ -27,11 +27,11 @@ import kotlin.math.roundToInt
 
 enum class Side(val progress: Float) { Page(0f), Tabs(1f) }
 
-private const val ZOOM_MS = 140
+private const val ZOOM_MS = 220
 private const val CAPTURE_WAIT_MS = 180L
 private const val MIN_ZOOM_FRACTION = 0.45f
 private const val PULL_COMMIT = 0.3f
-private val EXPO_OUT = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+private val EXPO_OUT = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private val PULL_RANGE = 320.dp
 private val FLING_PER_SECOND = 500.dp
 private val CHROME_SHIFT = 8.dp

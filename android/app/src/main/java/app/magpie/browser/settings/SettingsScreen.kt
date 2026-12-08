@@ -1,6 +1,14 @@
 package app.magpie.browser.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -87,11 +95,19 @@ private fun CategoryRow(icon: ImageVector, title: String, detail: String, onOpen
     }
 }
 
+private const val SLIDE_MS = 220
+private const val FADE_MS = 160
+
 @Composable
-private fun Index(browser: Browser, onOpen: (Category) -> Unit) {
-    var query by rememberSaveable { mutableStateOf("") }
-    SearchBox(query, "Search settings", { query = it }, Modifier.padding(start = CARD_MARGIN, end = CARD_MARGIN, top = 10.dp, bottom = 4.dp))
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+private fun Index(
+    browser: Browser,
+    scroll: ScrollState,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onOpen: (Category) -> Unit,
+) {
+    SearchBox(query, "Search settings", onQueryChange, Modifier.padding(start = CARD_MARGIN, end = CARD_MARGIN, top = 10.dp, bottom = 4.dp))
+    Column(Modifier.verticalScroll(scroll).padding(bottom = 24.dp)) {
         val typed = query.trim()
         if (typed.isEmpty()) {
             CATEGORY_GROUPS.forEach { (heading, categories) ->
@@ -120,19 +136,32 @@ private fun Index(browser: Browser, onOpen: (Category) -> Unit) {
 @Composable
 fun SettingsScreen(browser: Browser, onBack: () -> Unit, onPasswords: () -> Unit) {
     var category by rememberSaveable { mutableStateOf<Category?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val indexScroll = rememberScrollState()
     val close = { category = null }
     BackHandler { category?.let { close() } ?: onBack() }
     Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onSurface) {
-        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-            val open = category
-            if (open == null) {
-                Bar("Settings", onBack)
-                Index(browser) { category = it }
-                return@Column
-            }
-            Bar(open.label, close)
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                Page(open, browser, onPasswords, onBack)
+        AnimatedContent(
+            targetState = category,
+            modifier = Modifier.fillMaxSize().systemBarsPadding().imePadding(),
+            transitionSpec = {
+                val forward = initialState == null && targetState != null
+                val direction = if (forward) 1 else -1
+                (slideInHorizontally(tween(SLIDE_MS)) { it / 4 * direction } + fadeIn(tween(FADE_MS)))
+                    .togetherWith(slideOutHorizontally(tween(SLIDE_MS)) { -it / 4 * direction } + fadeOut(tween(FADE_MS)))
+            },
+            label = "settingsPage",
+        ) { open ->
+            Column(Modifier.fillMaxSize()) {
+                if (open == null) {
+                    Bar("Settings", onBack)
+                    Index(browser, indexScroll, query, onQueryChange = { query = it }) { category = it }
+                } else {
+                    Bar(open.label, close)
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                        Page(open, browser, onPasswords, onBack)
+                    }
+                }
             }
         }
     }

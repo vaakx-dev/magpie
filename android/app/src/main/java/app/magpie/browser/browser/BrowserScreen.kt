@@ -2,6 +2,8 @@ package app.magpie.browser.browser
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,9 +44,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -61,7 +66,7 @@ import app.magpie.browser.external.AppLinkPrompt
 import app.magpie.browser.favorite.BookmarksSheet
 import app.magpie.browser.find.FindBar
 import app.magpie.browser.history.HistorySheet
-import app.magpie.browser.menu.MenuPopup
+import app.magpie.browser.menu.MenuSheet
 import app.magpie.browser.onboarding.Onboarding
 import app.magpie.browser.password.LoginStrip
 import app.magpie.browser.password.Opening
@@ -70,6 +75,8 @@ import app.magpie.browser.password.SavePrompt
 import app.magpie.browser.permission.SitePrompt
 import app.magpie.browser.permission.SystemPrompt
 import app.magpie.browser.prompt.PromptView
+import app.magpie.browser.reader.ReaderBar
+import app.magpie.browser.reader.ReaderSheet
 import app.magpie.browser.settings.Edge
 import app.magpie.browser.settings.SettingsScreen
 import app.magpie.browser.site.SiteSheet
@@ -79,7 +86,7 @@ import app.magpie.browser.theme.ToastHost
 import app.magpie.browser.update.UpdateBanner
 import org.mozilla.geckoview.GeckoView
 
-enum class Panel { Typing, Menu, Find, Site, History, Bookmarks, Downloads, Passwords, Settings }
+enum class Panel { Typing, Menu, Find, Site, Reader, History, Bookmarks, Downloads, Passwords, Settings }
 
 fun pageUncovered(
     onboardingDone: Boolean,
@@ -96,6 +103,8 @@ fun shouldOpenTyping(
 
 private val COVERS_PAGE = setOf(Panel.Typing, Panel.Settings)
 private const val WELCOME_ALPHA = 0.35f
+private const val PROGRESS_DURATION_MS = 140
+private const val PROGRESS_FADE_MS = 220
 private val NOTICE_SPACING = 8.dp
 
 @Composable
@@ -172,7 +181,16 @@ fun BrowserScreen(
     LaunchedEffect(pageVisible) { onPageVisible(pageVisible) }
     val fullScreen = tab?.fullScreen == true
     val edge = browser.settings.addressBar
+    val toolbar = remember(scope) { ToolbarScroll(scope) }
     var chrome by remember { mutableStateOf(0.dp) }
+    val canHideToolbar = !fullScreen && panel == null && !hero.shown && tab?.blank == false && !tab.inReaderMode
+    LaunchedEffect(canHideToolbar, tab?.id, edge) {
+        if (!canHideToolbar) toolbar.reveal()
+    }
+    LaunchedEffect(tab?.id) {
+        toolbar.reveal()
+    }
+    val visibleChrome = with(density) { toolbar.visiblePx.toDp() }
     val insets = if (fullScreen || edge == Edge.Top) Modifier else Modifier.statusBarsPadding()
     val clear = if (fullScreen) Modifier else Modifier.clearOfChrome(edge, chrome)
     val keyboard = if (fullScreen || panel in COVERS_PAGE) Modifier else Modifier.aboveKeyboard()
@@ -181,7 +199,12 @@ fun BrowserScreen(
             HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
         }
         val chromeColor = LocalUiTokens.current.page
-        Column(Modifier.onSizeChanged { chrome = with(density) { it.height.toDp() } }) {
+        Column(
+            Modifier.onSizeChanged {
+                toolbar.maxHeightPx = it.height
+                chrome = with(density) { it.height.toDp() }
+            },
+        ) {
             if (edge == Edge.Bottom) divider()
             when {
                 panel == Panel.Find && tab != null ->
@@ -194,9 +217,7 @@ fun BrowserScreen(
                         .windowInsetsPadding(barInsets(edge)),
                 ) {
                     val actions = Actions(onType = { panel = Panel.Typing }, onSite = { panel = Panel.Site }, onMenu = { panel = Panel.Menu })
-                    AddressBar(browser, swipe, hero, actions) {
-                        if (panel == Panel.Menu) MenuPopup(browser, onOpen = { panel = it }, onDismiss = close)
-                    }
+                    AddressBar(browser, swipe, hero, actions) {}
                 }
             }
             if (edge == Edge.Top) divider()
@@ -204,14 +225,17 @@ fun BrowserScreen(
     }
     BackHandler(enabled = tab?.canGoBack == true) { tab?.session?.goBack() }
     BackHandler(enabled = fullScreen) { tab?.session?.exitFullScreen() }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(insets)) {
-        if (!fullScreen && edge == Edge.Top) bar()
-        Box(Modifier.weight(1f).fillMaxWidth().then(clear).then(keyboard).onGloballyPositioned { hero.page = it.bounds() }) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(insets)) {
+        Box(Modifier.fillMaxSize().then(clear).then(keyboard).onGloballyPositioned { hero.page = it.bounds() }) {
             val pullable = panel == null && !hero.shown && !fullScreen && tab?.blank == false
             tab?.let {
                 Page(
                     it,
                     pullable,
+                    toolbar,
+                    edge,
+                    fullScreen,
+                    canHideToolbar,
                     onView = { created ->
                         browser.attachView(created)
                         onPageView(created)
@@ -220,11 +244,38 @@ fun BrowserScreen(
             }
             if (!fullScreen) {
                 if (tab?.blank != false) Welcome()
-                Progress(tab?.progress ?: PROGRESS_DONE)
+                Progress(
+                    tab?.progress ?: PROGRESS_DONE,
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .graphicsLayer { translationY = if (edge == Edge.Top) toolbar.visiblePx else 0f },
+                )
             }
-            if (!fullScreen && panel == null) tab?.let { LoginStrip(browser, it, openPasswords, Modifier.align(Alignment.BottomCenter)) }
+            if (!fullScreen && panel == null) {
+                tab?.let { current ->
+                    LoginStrip(browser, current, openPasswords, Modifier.align(Alignment.BottomCenter).aboveChrome(edge, visibleChrome))
+                    if (current.inReaderMode && !current.blank) {
+                        ReaderBar(
+                            onStyle = { panel = Panel.Reader },
+                            onExit = { current.exitReader() },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .aboveChrome(edge, visibleChrome)
+                                .padding(bottom = 12.dp),
+                        )
+                    }
+                }
+            }
         }
-        if (!fullScreen && edge == Edge.Bottom) bar()
+        if (!fullScreen) {
+            Box(
+                Modifier
+                    .align(if (edge == Edge.Top) Alignment.TopCenter else Alignment.BottomCenter)
+                    .graphicsLayer { translationY = toolbar.barTranslationY(edge) },
+            ) {
+                bar()
+            }
+        }
     }
     if (hero.shown) {
         TabSwitcher(browser, hero, notices = { Notices(browser, swipe, Modifier.matchParentSize()) }) {
@@ -232,16 +283,18 @@ fun BrowserScreen(
             panel = Panel.Settings
         }
     }
-    if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().aboveChrome(edge, chrome))
+    if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().aboveChrome(edge, visibleChrome))
     when (panel) {
         Panel.Typing -> Typing(browser, onDismiss = close)
+        Panel.Menu -> MenuSheet(browser, onOpen = { panel = it }, onDismiss = close)
         Panel.Site -> tab?.let { SiteSheet(browser, it, onDismiss = close) }
+        Panel.Reader -> tab?.let { ReaderSheet(browser, it, onDismiss = close) }
         Panel.History -> HistorySheet(browser, onDismiss = close)
         Panel.Bookmarks -> BookmarksSheet(browser, onDismiss = close)
         Panel.Downloads -> DownloadsSheet(browser.downloads, onDismiss = close)
         Panel.Passwords -> PasswordSheet(browser, passwords, onDismiss = close)
         Panel.Settings -> SettingsPanel(browser, onBack = close)
-        Panel.Menu, Panel.Find, null -> Unit
+        Panel.Find, null -> Unit
     }
     tab?.let { Asks(browser, it) }
     ToastHost()
@@ -264,7 +317,6 @@ private fun Notices(browser: Browser, swipe: Swipe, modifier: Modifier) {
         SavePrompt(browser.autofill)
         UpdateBanner(browser.updates)
         DownloadBanner(browser.downloads)
-        UndoToast(browser)
         SwipeHint(browser, swipe, Modifier)
     }
 }
@@ -279,16 +331,36 @@ private fun Asks(browser: Browser, tab: Tab) {
 }
 
 @Composable
-private fun Page(tab: Tab, pullable: Boolean, onView: (GeckoView?) -> Unit) {
+private fun Page(
+    tab: Tab,
+    pullable: Boolean,
+    toolbar: ToolbarScroll,
+    edge: Edge,
+    fullScreen: Boolean,
+    canHideToolbar: Boolean,
+    onView: (GeckoView?) -> Unit,
+) {
     val backdrop = MaterialTheme.colorScheme.background.toArgb()
     val circle = MaterialTheme.colorScheme.surface.toArgb()
     val spinner = MaterialTheme.colorScheme.onSurface.toArgb()
+    val haptics = LocalHapticFeedback.current
+    val canHideState = rememberUpdatedState(canHideToolbar)
     AndroidView(
         factory = { context -> PageLayout(context, backdrop).also { onView(it.page) } },
         update = { layout ->
             layout.isEnabled = pullable
             layout.paint(backdrop, circle, spinner)
-            layout.reloadOnPull(tab::reload)
+            layout.page.onScrollDelta = { delta -> toolbar.onDelta(delta, canHideState.value) }
+            layout.page.onScrollEnd = { toolbar.onEnd(canHideState.value) }
+            layout.applyToolbar(
+                maxHeightPx = if (fullScreen) 0 else toolbar.maxHeightPx,
+                clippingPx = if (fullScreen) 0 else toolbar.clippingPx(edge),
+            )
+            layout.reloadOnPull {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                tab.reload()
+            }
+            layout.observeLoad(tab.pageLoadId)
             if (tab.dormant) layout.hide() else layout.show(tab.session)
         },
         onRelease = {
@@ -312,14 +384,25 @@ private fun Welcome() {
 }
 
 @Composable
-private fun Progress(progress: Int) {
-    if (progress >= PROGRESS_DONE) return
+private fun Progress(progress: Int, modifier: Modifier = Modifier) {
+    val loading = progress < PROGRESS_DONE
+    val animatedProgress by animateFloatAsState(
+        targetValue = (progress / PROGRESS_DONE.toFloat()).coerceIn(0f, 1f),
+        animationSpec = tween(PROGRESS_DURATION_MS),
+        label = "pageProgress",
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (loading) 1f else 0f,
+        animationSpec = tween(PROGRESS_FADE_MS),
+        label = "pageProgressAlpha",
+    )
+    if (!loading && alpha <= 0.01f) return
     LinearProgressIndicator(
-        progress = { progress / PROGRESS_DONE.toFloat() },
+        progress = { animatedProgress },
         color = MaterialTheme.colorScheme.onSurface,
         trackColor = Color.Transparent,
         drawStopIndicator = {},
         gapSize = 0.dp,
-        modifier = Modifier.fillMaxWidth().height(2.dp),
+        modifier = modifier.fillMaxWidth().height(2.dp).graphicsLayer { this.alpha = alpha },
     )
 }

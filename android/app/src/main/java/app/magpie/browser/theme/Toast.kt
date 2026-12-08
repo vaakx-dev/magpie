@@ -1,6 +1,7 @@
 package app.magpie.browser.theme
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,19 +35,24 @@ import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
 private val LINGER = 2400.milliseconds
+private val ACTION_LINGER = 4000.milliseconds
 private val LIFT = 136.dp
 private val ELEVATION = 6.dp
 
 val LocalToast = staticCompositionLocalOf<Toast> { error("No toast host is provided") }
 
 class Toast {
-    class Message(val text: String)
+    class Message(
+        val text: String,
+        val actionLabel: String? = null,
+        val onAction: (() -> Unit)? = null,
+    )
 
     var message by mutableStateOf<Message?>(null)
         private set
 
-    fun show(text: String) {
-        message = Message(text)
+    fun show(text: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+        message = Message(text, actionLabel, onAction)
     }
 
     fun expire(shown: Message) {
@@ -61,8 +67,9 @@ fun ToastHost() {
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val liftPx = WindowInsets.ime.union(WindowInsets.navigationBars).getBottom(density) + with(density) { LIFT.roundToPx() }
+    val actionable = message.actionLabel != null && message.onAction != null
     LaunchedEffect(message) {
-        delay(LINGER)
+        delay(if (actionable) ACTION_LINGER else LINGER)
         toast.expire(message)
     }
     Popup(alignment = Alignment.BottomCenter, offset = IntOffset(0, -liftPx), properties = PopupProperties(focusable = false)) {
@@ -71,12 +78,30 @@ fun ToastHost() {
                 .shadow(ELEVATION, CONTROL_SHAPE)
                 .clip(CONTROL_SHAPE)
                 .background(colors.inverseSurface)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(start = 14.dp, end = if (actionable) 8.dp else 14.dp, top = 8.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.inverseOnSurface, modifier = Modifier.size(16.dp))
+            if (!actionable) {
+                Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.inverseOnSurface, modifier = Modifier.size(16.dp))
+            }
             Text(message.text, color = colors.inverseOnSurface, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
+            if (actionable) {
+                Text(
+                    message.actionLabel,
+                    color = colors.inverseOnSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .clip(INNER_SHAPE)
+                        .background(colors.inverseOnSurface.copy(alpha = 0.14f))
+                        .clickable {
+                            toast.expire(message)
+                            message.onAction.invoke()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
         }
     }
 }
