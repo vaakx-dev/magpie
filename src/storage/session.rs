@@ -43,6 +43,14 @@ pub struct Pane {
     pub title: String,
 }
 
+fn default_volume() -> u8 {
+    crate::webview::DEFAULT_VOLUME_PERCENT
+}
+
+fn is_default_volume(volume: &u8) -> bool {
+    *volume == default_volume()
+}
+
 #[derive(Deserialize)]
 struct UncheckedTab {
     id: TabId,
@@ -51,6 +59,8 @@ struct UncheckedTab {
     panes: Vec<Pane>,
     focused: usize,
     last_active: Epoch,
+    #[serde(default = "default_volume")]
+    volume: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -62,6 +72,8 @@ pub struct Tab {
     panes: Vec<Pane>,
     focused: usize,
     pub last_active: Epoch,
+    #[serde(default = "default_volume", skip_serializing_if = "is_default_volume")]
+    volume: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,6 +143,7 @@ impl TryFrom<UncheckedTab> for Tab {
             panes: unchecked.panes,
             focused: unchecked.focused,
             last_active: unchecked.last_active,
+            volume: unchecked.volume.min(100),
         })
     }
 }
@@ -143,7 +156,16 @@ impl Tab {
             panes: vec![pane],
             focused: 0,
             last_active,
+            volume: default_volume(),
         }
+    }
+
+    pub fn volume(&self) -> u8 {
+        self.volume
+    }
+
+    pub fn set_volume(&mut self, percent: u8) {
+        self.volume = percent.min(100);
     }
 
     pub fn panes(&self) -> &[Pane] {
