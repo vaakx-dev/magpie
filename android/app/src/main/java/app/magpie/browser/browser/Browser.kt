@@ -300,6 +300,11 @@ class Browser(private val context: Context) {
         pageView = view
     }
 
+    fun detachSession(tab: Tab) {
+        val view = pageView ?: return
+        if (view.session == tab.session) view.releaseSession()
+    }
+
     fun captureActive(): Job? {
         val current = tab ?: return null
         val view = pageView ?: return null
@@ -376,7 +381,7 @@ class Browser(private val context: Context) {
     }
 
     private fun end(tab: Tab) {
-        if (pageView?.session == tab.session) pageView?.releaseSession()
+        detachSession(tab)
         tab.session.close()
         scope.launch { uploads.clear(tab.id) }
         if (tab.retention == Retention.Disk && !closed.containsKey(tab.key)) {
