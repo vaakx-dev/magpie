@@ -282,6 +282,7 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     }
 
     private fun end() {
+        browser.detachSession(this)
         dormant = true
         forgetPage()
         val presence = if (shown) Presence.Shown else Presence.Hidden
