@@ -84,9 +84,8 @@ private enum class DetectorPhase { Idle, Tracking, Cooldown }
 
 class ShakeDetector {
     private var phase = DetectorPhase.Idle
+    private val peakTimesMs = LongArray(REQUIRED_PEAKS)
     private var peaks = 0
-    private var firstPeakMs = 0L
-    private var lastPeakMs = 0L
     private var lastPeakG = 0f
     private var dirX = 0f
     private var dirY = 0f
@@ -117,14 +116,16 @@ class ShakeDetector {
     }
 
     fun reset() {
-        if (phase == DetectorPhase.Tracking) phase = DetectorPhase.Idle
+        if (phase == DetectorPhase.Tracking) {
+            phase = DetectorPhase.Idle
+            peaks = 0
+        }
     }
 
     private fun beginTracking(nowMs: Long, linearG: Float, nextDirX: Float, nextDirY: Float, nextDirZ: Float) {
         phase = DetectorPhase.Tracking
+        peakTimesMs[0] = nowMs
         peaks = 1
-        firstPeakMs = nowMs
-        lastPeakMs = nowMs
         lastPeakG = linearG
         dirX = nextDirX
         dirY = nextDirY
@@ -138,21 +139,25 @@ class ShakeDetector {
         nextDirY: Float,
         nextDirZ: Float,
     ): Boolean {
+        val lastPeakMs = peakTimesMs[peaks - 1]
         if (nowMs < lastPeakMs) {
             phase = DetectorPhase.Idle
+            peaks = 0
             return false
         }
         val sinceLastPeak = nowMs - lastPeakMs
-        val sinceFirstPeak = nowMs - firstPeakMs
-        if (sinceLastPeak > MAX_REVERSAL_GAP_MS || sinceFirstPeak > WINDOW_MS) {
+        if (sinceLastPeak > MAX_REVERSAL_GAP_MS) {
             beginTracking(nowMs, linearG, nextDirX, nextDirY, nextDirZ)
             return false
         }
         val dot = nextDirX * dirX + nextDirY * dirY + nextDirZ * dirZ
         if (dot >= MIN_SAME_DIRECTION_DOT) {
+            if (sinceLastPeak >= MIN_REVERSAL_GAP_MS) {
+                if (peaks == 1) beginTracking(nowMs, linearG, nextDirX, nextDirY, nextDirZ)
+                return false
+            }
             if (linearG > lastPeakG) {
-                if (peaks == 1) firstPeakMs = nowMs
-                lastPeakMs = nowMs
+                peakTimesMs[peaks - 1] = nowMs
                 lastPeakG = linearG
                 dirX = nextDirX
                 dirY = nextDirY
@@ -161,18 +166,33 @@ class ShakeDetector {
             return false
         }
         if (dot > MAX_REVERSAL_DOT || sinceLastPeak < MIN_REVERSAL_GAP_MS) return false
+        dropExpiredPeaks(nowMs)
+        peakTimesMs[peaks] = nowMs
         peaks++
         if (peaks >= REQUIRED_PEAKS) {
             phase = DetectorPhase.Cooldown
+            peaks = 0
             lastTriggerMs = nowMs
             return true
         }
-        lastPeakMs = nowMs
         lastPeakG = linearG
         dirX = nextDirX
         dirY = nextDirY
         dirZ = nextDirZ
         return false
+    }
+
+    private fun dropExpiredPeaks(nowMs: Long) {
+        var dropped = 0
+        while (dropped < peaks && nowMs - peakTimesMs[dropped] > WINDOW_MS) {
+            dropped++
+        }
+        if (dropped == 0) return
+        val remaining = peaks - dropped
+        for (index in 0 until remaining) {
+            peakTimesMs[index] = peakTimesMs[index + dropped]
+        }
+        peaks = remaining
     }
 }
 

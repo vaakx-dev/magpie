@@ -41,6 +41,37 @@ class ShakeTest {
     }
 
     @Test
+    fun impactAndBriefReboundThroughRawSensorPathDoesNotTrigger() {
+        val filter = GravityFilter()
+        val detector = ShakeDetector()
+        val samples = listOf(
+            0L to G,
+            20L to G,
+            40L to G,
+            60L to G,
+            80L to G,
+            100L to 0.3f * G,
+            120L to 6.5f * G,
+            140L to -1.8f * G,
+            160L to 2.6f * G,
+            180L to 0.2f * G,
+            200L to G,
+            220L to G,
+            240L to G,
+            260L to G,
+            280L to G,
+            300L to 2.4f * G,
+            320L to G,
+            340L to G,
+        )
+
+        for ((nowMs, rawZ) in samples) {
+            filter.update(0f, 0f, rawZ, nowMs)
+            assertFalse(detector.record(filter.linearX, filter.linearY, filter.linearZ, nowMs))
+        }
+    }
+
+    @Test
     fun repeatedStrongSpikesWithoutOpposingReversalsDoNotTrigger() {
         val sameDirectionDetector = ShakeDetector()
         assertFalse(sameDirectionDetector.record(0f, 0f, 3.2f * G, 0L))
@@ -147,17 +178,31 @@ class ShakeTest {
     }
 
     @Test
-    fun sequenceExpiringPastWindowDespiteValidGapsDoesNotTrigger() {
+    fun slowStartStillTriggersOnceFourRecentReversalsFitWindow() {
+        val slowThenFast = ShakeDetector()
+        assertFalse(slowThenFast.record(3.0f * G, 0f, 0f, 0L))
+        assertFalse(slowThenFast.record(-3.0f * G, 0f, 0f, 350L))
+        assertFalse(slowThenFast.record(3.0f * G, 0f, 0f, 700L))
+        assertFalse(slowThenFast.record(-3.0f * G, 0f, 0f, 1050L))
+        assertTrue(slowThenFast.record(3.0f * G, 0f, 0f, 1200L))
+
+        val sustainedTooSlow = ShakeDetector()
+        assertFalse(sustainedTooSlow.record(3.0f * G, 0f, 0f, 0L))
+        assertFalse(sustainedTooSlow.record(-3.0f * G, 0f, 0f, 350L))
+        assertFalse(sustainedTooSlow.record(3.0f * G, 0f, 0f, 700L))
+        assertFalse(sustainedTooSlow.record(-3.0f * G, 0f, 0f, 1050L))
+        assertFalse(sustainedTooSlow.record(3.0f * G, 0f, 0f, 1400L))
+    }
+
+    @Test
+    fun earlierStrongerSameDirectionBumpDoesNotMaskFreshShake() {
         val detector = ShakeDetector()
 
-        assertFalse(detector.record(3.0f * G, 0f, 0f, 0L))
-        assertFalse(detector.record(-3.0f * G, 0f, 0f, 350L))
-        assertFalse(detector.record(3.0f * G, 0f, 0f, 700L))
-        assertFalse(detector.record(-3.0f * G, 0f, 0f, 1050L))
-
-        assertFalse(detector.record(3.0f * G, 0f, 0f, 1200L))
-        assertFalse(detector.record(-3.0f * G, 0f, 0f, 1350L))
-        assertTrue(detector.record(3.0f * G, 0f, 0f, 1500L))
+        assertFalse(detector.record(5.0f * G, 0f, 0f, 0L))
+        assertFalse(detector.record(2.8f * G, 0f, 0f, 280L))
+        assertFalse(detector.record(-2.8f * G, 0f, 0f, 420L))
+        assertFalse(detector.record(2.8f * G, 0f, 0f, 560L))
+        assertTrue(detector.record(-2.8f * G, 0f, 0f, 700L))
     }
 
     @Test
