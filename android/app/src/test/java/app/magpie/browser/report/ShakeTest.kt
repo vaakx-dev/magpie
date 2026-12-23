@@ -12,7 +12,7 @@ private const val G = 9.80665f
 
 class ShakeTest {
     @Test
-    fun gentlePutDownFromOneCentimeterDoesNotTrigger() {
+    fun gentleSetDownDoubleTapAlongGravityDoesNotTrigger() {
         val filter = GravityFilter()
         val detector = ShakeDetector()
         val samples = listOf(
@@ -35,9 +35,24 @@ class ShakeTest {
         )
 
         for ((nowMs, rawZ) in samples) {
-            val linear = filter.filter(0f, 0f, rawZ, nowMs)
-            assertFalse(detector.record(linear.x, linear.y, linear.z, nowMs))
+            filter.update(0f, 0f, rawZ, nowMs)
+            assertFalse(detector.record(filter.linearX, filter.linearY, filter.linearZ, nowMs))
         }
+    }
+
+    @Test
+    fun repeatedStrongSpikesWithoutOpposingReversalsDoNotTrigger() {
+        val sameDirectionDetector = ShakeDetector()
+        assertFalse(sameDirectionDetector.record(0f, 0f, 3.2f * G, 0L))
+        assertFalse(sameDirectionDetector.record(0f, 0f, 3.2f * G, 140L))
+        assertFalse(sameDirectionDetector.record(0f, 0f, 3.2f * G, 280L))
+        assertFalse(sameDirectionDetector.record(0f, 0f, 3.2f * G, 420L))
+
+        val orthogonalAxesDetector = ShakeDetector()
+        assertFalse(orthogonalAxesDetector.record(3.2f * G, 0f, 0f, 0L))
+        assertFalse(orthogonalAxesDetector.record(0f, 3.2f * G, 0f, 140L))
+        assertFalse(orthogonalAxesDetector.record(0f, 0f, 3.2f * G, 280L))
+        assertFalse(orthogonalAxesDetector.record(0f, 3.2f * G, 0f, 420L))
     }
 
     @Test
@@ -67,8 +82,8 @@ class ShakeTest {
         for (step in 0..25) {
             val nowMs = step * 20L
             val angle = (step / 25.0) * (PI / 2.0)
-            val linear = filter.filter((sin(angle) * G).toFloat(), (cos(angle) * G).toFloat(), 0f, nowMs)
-            assertFalse(rotationDetector.record(linear.x, linear.y, linear.z, nowMs))
+            filter.update((sin(angle) * G).toFloat(), (cos(angle) * G).toFloat(), 0f, nowMs)
+            assertFalse(rotationDetector.record(filter.linearX, filter.linearY, filter.linearZ, nowMs))
         }
 
         val walkingDetector = ShakeDetector()
@@ -115,8 +130,8 @@ class ShakeTest {
 
         for (step in 0..4) {
             val nowMs = step * 20L
-            val linear = filter.filter(0f, 0f, G, nowMs)
-            if (detector.record(linear.x, linear.y, linear.z, nowMs)) triggers++
+            filter.update(0f, 0f, G, nowMs)
+            if (detector.record(filter.linearX, filter.linearY, filter.linearZ, nowMs)) triggers++
         }
 
         val axisComponent = 0.70710677f * 3.2f * G
@@ -124,11 +139,25 @@ class ShakeTest {
             val nowMs = step * 20L
             val elapsedSec = (nowMs - 100L) / 1000.0
             val wave = sin(2.0 * PI * 3.5 * elapsedSec).toFloat()
-            val linear = filter.filter(wave * axisComponent, wave * axisComponent, G, nowMs)
-            if (detector.record(linear.x, linear.y, linear.z, nowMs)) triggers++
+            filter.update(wave * axisComponent, wave * axisComponent, G, nowMs)
+            if (detector.record(filter.linearX, filter.linearY, filter.linearZ, nowMs)) triggers++
         }
 
         assertEquals(1, triggers)
+    }
+
+    @Test
+    fun sequenceExpiringPastWindowDespiteValidGapsDoesNotTrigger() {
+        val detector = ShakeDetector()
+
+        assertFalse(detector.record(3.0f * G, 0f, 0f, 0L))
+        assertFalse(detector.record(-3.0f * G, 0f, 0f, 350L))
+        assertFalse(detector.record(3.0f * G, 0f, 0f, 700L))
+        assertFalse(detector.record(-3.0f * G, 0f, 0f, 1050L))
+
+        assertFalse(detector.record(3.0f * G, 0f, 0f, 1200L))
+        assertFalse(detector.record(-3.0f * G, 0f, 0f, 1350L))
+        assertTrue(detector.record(3.0f * G, 0f, 0f, 1500L))
     }
 
     @Test

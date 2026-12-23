@@ -8,157 +8,170 @@ import android.hardware.SensorManager
 import kotlin.math.sqrt
 
 private const val EARTH_GRAVITY = 9.80665f
-private const val DEFAULT_THRESHOLD_G = 2.0f
-private const val DEFAULT_REQUIRED_PEAKS = 4
-private const val DEFAULT_WINDOW_MS = 900L
-private const val DEFAULT_MIN_REVERSAL_GAP_MS = 75L
-private const val DEFAULT_MAX_REVERSAL_GAP_MS = 400L
-private const val DEFAULT_COOLDOWN_MS = 2000L
-private const val DEFAULT_MAX_REVERSAL_DOT = -0.6f
-private const val DEFAULT_MIN_SAME_DIRECTION_DOT = 0.5f
+private const val THRESHOLD_G = 2.0f
+private const val REQUIRED_PEAKS = 4
+private const val WINDOW_MS = 900L
+private const val MIN_REVERSAL_GAP_MS = 75L
+private const val MAX_REVERSAL_GAP_MS = 400L
+private const val COOLDOWN_MS = 2000L
+private const val MAX_REVERSAL_DOT = -0.6f
+private const val MIN_SAME_DIRECTION_DOT = 0.5f
 private const val GRAVITY_TIME_CONSTANT_MS = 200f
 private const val FILTER_RESET_GAP_MS = 500L
 
-data class LinearAcceleration(val x: Float, val y: Float, val z: Float)
-
-private sealed interface FilterState {
-    data object Uninitialized : FilterState
-
-    data class Tracking(
-        val gravityX: Float,
-        val gravityY: Float,
-        val gravityZ: Float,
-        val timestampMs: Long,
-    ) : FilterState
-}
+private enum class FilterPhase { Uninitialized, Tracking }
 
 class GravityFilter {
-    private var state: FilterState = FilterState.Uninitialized
+    private var phase = FilterPhase.Uninitialized
+    private var gravityX = 0f
+    private var gravityY = 0f
+    private var gravityZ = 0f
+    private var lastTimestampMs = 0L
 
-    fun filter(x: Float, y: Float, z: Float, nowMs: Long): LinearAcceleration {
-        if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return LinearAcceleration(0f, 0f, 0f)
-        val current = state
-        if (current !is FilterState.Tracking) {
-            state = FilterState.Tracking(x, y, z, nowMs)
-            return LinearAcceleration(0f, 0f, 0f)
+    var linearX = 0f
+        private set
+    var linearY = 0f
+        private set
+    var linearZ = 0f
+        private set
+
+    fun update(x: Float, y: Float, z: Float, nowMs: Long) {
+        if (!x.isFinite() || !y.isFinite() || !z.isFinite()) {
+            clearLinear()
+            return
         }
-        val dtMs = nowMs - current.timestampMs
+        if (phase == FilterPhase.Uninitialized) {
+            seed(x, y, z, nowMs)
+            return
+        }
+        val dtMs = nowMs - lastTimestampMs
         if (dtMs < 0L || dtMs > FILTER_RESET_GAP_MS) {
-            state = FilterState.Tracking(x, y, z, nowMs)
-            return LinearAcceleration(0f, 0f, 0f)
+            seed(x, y, z, nowMs)
+            return
         }
         val alpha = GRAVITY_TIME_CONSTANT_MS / (GRAVITY_TIME_CONSTANT_MS + dtMs.toFloat())
-        val nextGravityX = alpha * current.gravityX + (1f - alpha) * x
-        val nextGravityY = alpha * current.gravityY + (1f - alpha) * y
-        val nextGravityZ = alpha * current.gravityZ + (1f - alpha) * z
-        state = FilterState.Tracking(nextGravityX, nextGravityY, nextGravityZ, nowMs)
-        return LinearAcceleration(x - nextGravityX, y - nextGravityY, z - nextGravityZ)
+        gravityX = alpha * gravityX + (1f - alpha) * x
+        gravityY = alpha * gravityY + (1f - alpha) * y
+        gravityZ = alpha * gravityZ + (1f - alpha) * z
+        lastTimestampMs = nowMs
+        linearX = x - gravityX
+        linearY = y - gravityY
+        linearZ = z - gravityZ
     }
 
     fun reset() {
-        state = FilterState.Uninitialized
+        phase = FilterPhase.Uninitialized
+        clearLinear()
+    }
+
+    private fun seed(x: Float, y: Float, z: Float, nowMs: Long) {
+        phase = FilterPhase.Tracking
+        gravityX = x
+        gravityY = y
+        gravityZ = z
+        lastTimestampMs = nowMs
+        clearLinear()
+    }
+
+    private fun clearLinear() {
+        linearX = 0f
+        linearY = 0f
+        linearZ = 0f
     }
 }
 
-private sealed interface DetectionState {
-    data object Idle : DetectionState
+private enum class DetectorPhase { Idle, Tracking, Cooldown }
 
-    data class Tracking(
-        val peaks: Int,
-        val firstPeakMs: Long,
-        val lastPeakMs: Long,
-        val lastPeakG: Float,
-        val dirX: Float,
-        val dirY: Float,
-        val dirZ: Float,
-    ) : DetectionState
-}
-
-class ShakeDetector(
-    private val thresholdG: Float = DEFAULT_THRESHOLD_G,
-    private val requiredPeaks: Int = DEFAULT_REQUIRED_PEAKS,
-    private val windowMs: Long = DEFAULT_WINDOW_MS,
-    private val minReversalGapMs: Long = DEFAULT_MIN_REVERSAL_GAP_MS,
-    private val maxReversalGapMs: Long = DEFAULT_MAX_REVERSAL_GAP_MS,
-    private val cooldownMs: Long = DEFAULT_COOLDOWN_MS,
-    private val maxReversalDot: Float = DEFAULT_MAX_REVERSAL_DOT,
-    private val minSameDirectionDot: Float = DEFAULT_MIN_SAME_DIRECTION_DOT,
-) {
-    private var state: DetectionState = DetectionState.Idle
-    private var lastTriggerMs: Long? = null
+class ShakeDetector {
+    private var phase = DetectorPhase.Idle
+    private var peaks = 0
+    private var firstPeakMs = 0L
+    private var lastPeakMs = 0L
+    private var lastPeakG = 0f
+    private var dirX = 0f
+    private var dirY = 0f
+    private var dirZ = 0f
+    private var lastTriggerMs = 0L
 
     fun record(x: Float, y: Float, z: Float, nowMs: Long): Boolean {
         if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return false
-        if (inCooldown(nowMs)) return false
+        if (phase == DetectorPhase.Cooldown) {
+            if (nowMs < lastTriggerMs) {
+                phase = DetectorPhase.Idle
+                return false
+            }
+            if (nowMs - lastTriggerMs < COOLDOWN_MS) return false
+            phase = DetectorPhase.Idle
+        }
         val magnitude = sqrt(x * x + y * y + z * z)
         val linearG = magnitude / EARTH_GRAVITY
-        if (linearG < thresholdG || magnitude == 0f) return false
-        val dirX = x / magnitude
-        val dirY = y / magnitude
-        val dirZ = z / magnitude
-        return advance(nowMs, linearG, dirX, dirY, dirZ)
+        if (linearG < THRESHOLD_G || magnitude == 0f) return false
+        val nextDirX = x / magnitude
+        val nextDirY = y / magnitude
+        val nextDirZ = z / magnitude
+        if (phase == DetectorPhase.Idle) {
+            beginTracking(nowMs, linearG, nextDirX, nextDirY, nextDirZ)
+            return false
+        }
+        return advanceTracking(nowMs, linearG, nextDirX, nextDirY, nextDirZ)
     }
 
     fun reset() {
-        state = DetectionState.Idle
+        if (phase == DetectorPhase.Tracking) phase = DetectorPhase.Idle
     }
 
-    private fun inCooldown(nowMs: Long): Boolean {
-        val previousTrigger = lastTriggerMs ?: return false
-        if (nowMs < previousTrigger) {
-            lastTriggerMs = null
-            state = DetectionState.Idle
-            return true
-        }
-        return nowMs - previousTrigger < cooldownMs
+    private fun beginTracking(nowMs: Long, linearG: Float, nextDirX: Float, nextDirY: Float, nextDirZ: Float) {
+        phase = DetectorPhase.Tracking
+        peaks = 1
+        firstPeakMs = nowMs
+        lastPeakMs = nowMs
+        lastPeakG = linearG
+        dirX = nextDirX
+        dirY = nextDirY
+        dirZ = nextDirZ
     }
 
-    private fun advance(nowMs: Long, linearG: Float, dirX: Float, dirY: Float, dirZ: Float): Boolean {
-        val current = state
-        if (current !is DetectionState.Tracking) {
-            return beginTracking(nowMs, linearG, dirX, dirY, dirZ)
-        }
-        if (nowMs < current.lastPeakMs) {
-            state = DetectionState.Idle
+    private fun advanceTracking(
+        nowMs: Long,
+        linearG: Float,
+        nextDirX: Float,
+        nextDirY: Float,
+        nextDirZ: Float,
+    ): Boolean {
+        if (nowMs < lastPeakMs) {
+            phase = DetectorPhase.Idle
             return false
         }
-        val sinceLastPeak = nowMs - current.lastPeakMs
-        val sinceFirstPeak = nowMs - current.firstPeakMs
-        if (sinceLastPeak > maxReversalGapMs || sinceFirstPeak > windowMs) {
-            return beginTracking(nowMs, linearG, dirX, dirY, dirZ)
+        val sinceLastPeak = nowMs - lastPeakMs
+        val sinceFirstPeak = nowMs - firstPeakMs
+        if (sinceLastPeak > MAX_REVERSAL_GAP_MS || sinceFirstPeak > WINDOW_MS) {
+            beginTracking(nowMs, linearG, nextDirX, nextDirY, nextDirZ)
+            return false
         }
-        val dot = dirX * current.dirX + dirY * current.dirY + dirZ * current.dirZ
-        if (dot >= minSameDirectionDot) {
-            if (linearG > current.lastPeakG) {
-                state = current.copy(
-                    firstPeakMs = if (current.peaks == 1) nowMs else current.firstPeakMs,
-                    lastPeakMs = nowMs,
-                    lastPeakG = linearG,
-                    dirX = dirX,
-                    dirY = dirY,
-                    dirZ = dirZ,
-                )
+        val dot = nextDirX * dirX + nextDirY * dirY + nextDirZ * dirZ
+        if (dot >= MIN_SAME_DIRECTION_DOT) {
+            if (linearG > lastPeakG) {
+                if (peaks == 1) firstPeakMs = nowMs
+                lastPeakMs = nowMs
+                lastPeakG = linearG
+                dirX = nextDirX
+                dirY = nextDirY
+                dirZ = nextDirZ
             }
             return false
         }
-        if (dot > maxReversalDot || sinceLastPeak < minReversalGapMs) return false
-        val nextPeaks = current.peaks + 1
-        if (nextPeaks >= requiredPeaks) {
-            state = DetectionState.Idle
+        if (dot > MAX_REVERSAL_DOT || sinceLastPeak < MIN_REVERSAL_GAP_MS) return false
+        peaks++
+        if (peaks >= REQUIRED_PEAKS) {
+            phase = DetectorPhase.Cooldown
             lastTriggerMs = nowMs
             return true
         }
-        state = DetectionState.Tracking(nextPeaks, current.firstPeakMs, nowMs, linearG, dirX, dirY, dirZ)
-        return false
-    }
-
-    private fun beginTracking(nowMs: Long, linearG: Float, dirX: Float, dirY: Float, dirZ: Float): Boolean {
-        if (requiredPeaks <= 1) {
-            state = DetectionState.Idle
-            lastTriggerMs = nowMs
-            return true
-        }
-        state = DetectionState.Tracking(1, nowMs, nowMs, linearG, dirX, dirY, dirZ)
+        lastPeakMs = nowMs
+        lastPeakG = linearG
+        dirX = nextDirX
+        dirY = nextDirY
+        dirZ = nextDirZ
         return false
     }
 }
@@ -206,13 +219,14 @@ class ShakeListener(
     override fun onSensorChanged(event: SensorEvent) {
         if (event.values.size < 3) return
         val nowMs = event.timestamp / 1_000_000L
-        val linear = when (source) {
-            AccelerationSource.Linear -> LinearAcceleration(event.values[0], event.values[1], event.values[2])
-            AccelerationSource.Raw -> gravityFilter.filter(event.values[0], event.values[1], event.values[2], nowMs)
+        val triggered = when (source) {
+            AccelerationSource.Linear -> detector.record(event.values[0], event.values[1], event.values[2], nowMs)
+            AccelerationSource.Raw -> {
+                gravityFilter.update(event.values[0], event.values[1], event.values[2], nowMs)
+                detector.record(gravityFilter.linearX, gravityFilter.linearY, gravityFilter.linearZ, nowMs)
+            }
         }
-        if (detector.record(linear.x, linear.y, linear.z, nowMs)) {
-            onShake()
-        }
+        if (triggered) onShake()
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
