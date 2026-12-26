@@ -62,6 +62,8 @@ struct UncheckedTab {
     panes: Vec<Pane>,
     focused: usize,
     last_active: Epoch,
+    #[serde(default)]
+    keep_loaded: bool,
     #[serde(default = "default_volume")]
     volume: u8,
 }
@@ -77,6 +79,8 @@ pub struct Tab {
     panes: Vec<Pane>,
     focused: usize,
     pub last_active: Epoch,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keep_loaded: bool,
     #[serde(default = "default_volume", skip_serializing_if = "is_default_volume")]
     volume: u8,
 }
@@ -187,8 +191,24 @@ impl TryFrom<UncheckedTab> for Tab {
             panes: unchecked.panes,
             focused: unchecked.focused,
             last_active: unchecked.last_active,
+            keep_loaded: unchecked.keep_loaded,
             volume: unchecked.volume.min(100),
         })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PaneSide {
+    Left,
+    Right,
+}
+
+impl PaneSide {
+    pub fn index(self) -> usize {
+        match self {
+            Self::Left => 0,
+            Self::Right => 1,
+        }
     }
 }
 
@@ -201,6 +221,7 @@ impl Tab {
             panes: vec![pane],
             focused: 0,
             last_active,
+            keep_loaded: false,
             volume: default_volume(),
         }
     }
@@ -257,7 +278,7 @@ impl Tab {
         self.panes.get_mut(index)
     }
 
-    pub fn detach(&mut self, index: usize) -> Option<Pane> {
+    fn detach(&mut self, index: usize) -> Option<Pane> {
         if self.panes.len() < 2 || index >= self.panes.len() {
             return None;
         }
@@ -293,9 +314,14 @@ impl Tab {
         }
     }
 
-    pub fn split(&mut self, pane: Pane) {
-        self.panes.push(pane);
-        self.focused = self.panes.len() - 1;
+    pub fn place_pane(&mut self, side: PaneSide, pane: Pane) -> Option<Pane> {
+        let index = side.index();
+        self.focused = index;
+        if self.panes.len() == 1 {
+            self.panes.insert(index, pane);
+            return None;
+        }
+        Some(std::mem::replace(&mut self.panes[index], pane))
     }
 
     pub fn focus(&mut self, index: usize) -> bool {
@@ -530,6 +556,20 @@ impl Space {
         tab.last_active = now;
         self.active = Some(id);
         true
+    }
+
+    pub fn detached_tab(&self, id: TabId, pane: Pane, now: Epoch) -> Tab {
+        let mut tab = Tab::new(id, pane, now);
+        if let Some(parent) = self.active_tab() {
+            tab.set_volume(parent.volume());
+            tab.keep_loaded = parent.keep_loaded;
+        }
+        tab
+    }
+
+    pub fn remove_pane(&mut self, index: usize, id: TabId, now: Epoch) -> Option<Tab> {
+        let pane = self.tab_mut(self.active?)?.detach(index)?;
+        Some(self.detached_tab(id, pane, now))
     }
 
     fn after_active(&self) -> usize {

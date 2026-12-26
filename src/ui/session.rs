@@ -1,3 +1,5 @@
+mod split;
+
 use std::{io, rc::Rc};
 
 use gpui::{App, AppContext, Context, Entity, Subscription, Window};
@@ -22,7 +24,7 @@ use crate::{
         closed::Closed,
         profile::ProfileId,
         search::{OpenTab, SearchResult},
-        session::{self, Direction, Folder, Link, Pinned, Section, SpaceId, Tab, TabId},
+        session::{self, Direction, Folder, Link, PaneSide, Pinned, Section, SpaceId, Tab, TabId},
     },
     webview::{Disposition, Event, Opening, Visit, WebView},
 };
@@ -48,7 +50,7 @@ fn report(result: io::Result<()>) {
     }
 }
 
-fn host(address: &str) -> Option<String> {
+pub(super) fn host(address: &str) -> Option<String> {
     Url::parse(address).ok().as_ref().and_then(site)
 }
 
@@ -187,8 +189,11 @@ impl Browser {
         cx.notify();
     }
 
-    fn wake(&mut self, id: TabId, cx: &mut Context<Self>) {
-        if self.live.contains_key(&id) {
+    pub(super) fn wake(&mut self, id: TabId, cx: &mut Context<Self>) {
+        if let Some(panes) = self.live.get(&id) {
+            for pane in panes {
+                pane.view.update(cx, |view, cx| view.wake(cx));
+            }
             return;
         }
         let Some((space, tab)) = self
@@ -633,93 +638,6 @@ impl Browser {
         cx.notify();
     }
 
-    fn default_partner(&self) -> Option<TabId> {
-        let active = self.current().active?;
-        self.current()
-            .today
-            .iter()
-            .find(|tab| tab.id != active && tab.panes().len() == 1)
-            .map(|tab| tab.id)
-    }
-
-    pub(super) fn split(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.current().active.is_none() || self.split_active() {
-            return;
-        }
-        match self.default_partner() {
-            Some(id) => self.split_with(Partner::Tab(id), cx),
-            None => {
-                self.split_with(Partner::Page(session::Pane::default()), cx);
-                self.show_palette(Mode::Everything(Target::Current), String::new(), window, cx);
-            }
-        }
-    }
-
-    fn take_partner(
-        &mut self,
-        partner: Partner,
-        cx: &mut Context<Self>,
-    ) -> Option<(session::Pane, Vec<Pane>)> {
-        match partner {
-            Partner::Tab(id) => {
-                let removed = self.current_mut().remove(id)?;
-                let volume = crate::webview::Volume::new(removed.volume());
-                let stored = removed.focused().clone();
-                let live = match self.live.remove(&id) {
-                    Some(panes) => panes,
-                    None => vec![self.pane(&stored, &self.current().profile, volume, cx)],
-                };
-                Some((stored, live))
-            }
-            Partner::Page(stored) => {
-                let live = vec![self.pane(
-                    &stored,
-                    &self.current().profile,
-                    crate::webview::Volume::default(),
-                    cx,
-                )];
-                Some((stored, live))
-            }
-        }
-    }
-
-    pub(super) fn partner(&self, id: TabId) -> Option<Partner> {
-        let space = self.current();
-        let tab = space.tab(id)?;
-        let movable = space.section(id) == Some(Section::Today) && tab.panes().len() == 1;
-        Some(match movable {
-            true => Partner::Tab(id),
-            false => Partner::Page(tab.focused().clone()),
-        })
-    }
-
-    pub(super) fn split_with(&mut self, partner: Partner, cx: &mut Context<Self>) {
-        let Some(active) = self.current().active else {
-            return;
-        };
-        self.unsplit(cx);
-        let Some((stored, live)) = self.take_partner(partner, cx) else {
-            return;
-        };
-        self.wake(active, cx);
-        if let Some(tab) = self.tab_mut(active) {
-            tab.split(stored);
-        }
-        if let Some(panes) = self.live.get_mut(&active) {
-            panes.extend(live);
-        }
-        self.save_session();
-        cx.notify();
-    }
-
-    pub(super) fn open_in_split(&mut self, url: &Url, cx: &mut Context<Self>) {
-        let page = session::Pane {
-            url: url.to_string(),
-            title: String::new(),
-        };
-        self.split_with(Partner::Page(page), cx);
-    }
-
     pub(super) fn duplicate(&mut self, id: TabId, cx: &mut Context<Self>) {
         let copy_id = self.store.next_tab_id();
         let Some(copy) = self
@@ -739,66 +657,6 @@ impl Browser {
             self.show_active(cx);
             self.refresh_pages(&[Page::Bookmarks, Page::NewTab], cx);
         }
-    }
-
-    pub(super) fn unsplit(&mut self, cx: &mut Context<Self>) {
-        let Some(active) = self.current().active else {
-            return;
-        };
-        let Some(stored) = self.tab_mut(active).and_then(|tab| tab.detach(1)) else {
-            return;
-        };
-        let id = self.store.next_tab_id();
-        let detached = self
-            .live
-            .get_mut(&active)
-            .filter(|panes| panes.len() > 1)
-            .map(|panes| panes.remove(1));
-        self.current_mut().open(Tab::new(id, stored, Epoch::now()));
-        if let Some(pane) = detached {
-            self.live.insert(id, vec![pane]);
-        }
-        self.split_divider.ratio = 0.5;
-        self.save_session();
-        cx.notify();
-    }
-
-    pub(super) fn swap_panes(&mut self, cx: &mut Context<Self>) {
-        let Some(active) = self.current().active else {
-            return;
-        };
-        if !self.tab_mut(active).is_some_and(Tab::swap_panes) {
-            return;
-        }
-        if let Some(panes) = self.live.get_mut(&active)
-            && panes.len() == 2
-        {
-            panes.swap(0, 1);
-        }
-        self.save_session();
-        cx.notify();
-    }
-
-    pub(super) fn focus_next_pane(&mut self, cx: &mut Context<Self>) {
-        let Some(tab) = self.current().active_tab() else {
-            return;
-        };
-        let count = tab.panes().len();
-        if count < 2 {
-            return;
-        }
-        let next = (tab.focused_index() + 1) % count;
-        self.focus_pane(next, cx);
-    }
-
-    pub(super) fn focus_pane(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(active) = self.current().active else {
-            return;
-        };
-        if self.tab_mut(active).is_some_and(|tab| tab.focus(index)) {
-            self.save_session();
-        }
-        cx.notify();
     }
 
     pub(super) fn restore(&mut self, id: TabId, cx: &mut Context<Self>) {

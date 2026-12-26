@@ -20,7 +20,7 @@ use super::{
 };
 use crate::config::{Choosable, Engine};
 
-const PICTURE_IN_PICTURE: &str = include_str!("picture_in_picture.js");
+use super::picture_in_picture::SCRIPT as PICTURE_IN_PICTURE;
 
 #[derive(Clone, Copy)]
 enum Choice {
