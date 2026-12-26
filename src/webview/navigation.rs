@@ -1,3 +1,5 @@
+pub(super) mod history;
+
 use std::{cell::Cell, rc::Rc};
 
 use url::Url;
@@ -227,13 +229,17 @@ fn history(webview: &ICoreWebView2) -> Result<History> {
     Ok(History {
         back: back.as_bool(),
         forward: forward.as_bool(),
+        stack: Default::default(),
     })
 }
 
 fn on_history(webview: &ICoreWebView2, signals: Signals) -> Result<()> {
+    let revision = Rc::new(Cell::new(0u64));
     let handler = HistoryChangedEventHandler::create(Box::new(move |sender, _| {
         if let Some(sender) = sender {
-            signals.send(Signal::History(history(&sender)?));
+            let state = history(&sender)?;
+            revision.set(revision.get().wrapping_add(1));
+            history::refresh(&sender, state, signals.clone(), revision.clone());
         }
         Ok(())
     }));

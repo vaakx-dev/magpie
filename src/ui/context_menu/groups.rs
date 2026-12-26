@@ -600,6 +600,16 @@ impl Browser {
             Target::Space(id) => self.space_groups(id),
             Target::Folder(id) => self.folder_groups(id),
             Target::AddressBar => self.address_bar_groups(cx),
+            Target::History(direction) => {
+                let Some(view) = self.active_view() else {
+                    return Vec::new();
+                };
+                let targets = view.read(cx).history_targets(direction);
+                let entries = targets
+                    .map(|(id, title)| entry(Icon::History, title.to_owned(), Action::Jump(id)))
+                    .collect();
+                vec![group(entries)]
+            }
             Target::Navigation => self.navigation_groups(cx),
             Target::Media(id) => self.media_groups(id, cx),
             Target::Sidebar => self.sidebar_groups(),

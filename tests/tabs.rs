@@ -305,3 +305,53 @@ fn an_empty_space_has_no_tab_to_cycle_or_jump_to() {
     assert_eq!(space.tab_at(Position::Index(0)), None);
     assert_eq!(space.tab_at(Position::Last), None);
 }
+
+#[test]
+fn favorite_drag_preserves_active_tab_across_all_sections_and_restore() {
+    let mut space = space();
+    let id = TabId(4);
+    assert!(space.favorite_tab(id, 0));
+    assert_eq!(space.active_tab(), Some(&tab(4)));
+    assert_eq!(today(&space), [5, 6]);
+    let mut restored: Space =
+        serde_json::from_str(&serde_json::to_string(&space).unwrap()).unwrap();
+    assert!(restored.place_favorite(0, Spot::Into(FolderId(11)), TabId(7), START));
+    assert_eq!(outline(&restored.pinned), "1 [2 [3 4]]");
+    assert!(restored.favorite_tab(id, 0));
+    assert!(restored.place_favorite(0, Spot::Top(Section::Today), TabId(8), START));
+    assert_eq!(restored, self::space());
+}
+
+#[test]
+fn favorite_drag_reuses_existing_tab_and_rejects_invalid_target_atomically() {
+    let mut space = space();
+    space.favorites.push(Link {
+        url: tab(2).url().to_owned(),
+        title: "Docs".into(),
+    });
+    let before = space.clone();
+    assert!(!space.place_favorite(0, Spot::Into(FolderId(99)), TabId(7), START));
+    assert_eq!(space, before);
+    assert!(space.place_favorite(0, Spot::Top(Section::Today), TabId(7), START));
+    assert_eq!(today(&space), [2, 4, 5, 6]);
+    assert!(space.favorites.is_empty());
+    assert_eq!(space.tabs().count(), 6);
+}
+
+#[test]
+fn favorite_drag_materializes_a_link_once_and_keeps_its_identity_after_navigation() {
+    let mut space = space();
+    space.favorites.push(Link {
+        url: "https://docs.example/".into(),
+        title: "Docs".into(),
+    });
+    let id = TabId(7);
+    assert!(space.place_favorite(0, Spot::Top(Section::Pinned), id, START));
+    assert_eq!(space.tab(id).unwrap().title(), "Docs");
+    assert!(space.favorite_tab(id, 0));
+    space.tab_mut(id).unwrap().pane_mut(0).unwrap().url = "https://docs.example/guide".into();
+    assert!(space.place_favorite(0, Spot::After(Item::Tab(TabId(4))), TabId(8), START));
+    assert_eq!(today(&space), [4, 7, 5, 6]);
+    assert_eq!(space.tab(id).unwrap().url(), "https://docs.example/guide");
+    assert_eq!(space.tabs().count(), 7);
+}

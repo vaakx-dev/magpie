@@ -201,7 +201,13 @@ impl Browser {
     fn tile(&self, index: usize, link: &Link, cx: &mut Context<Self>) -> AnyElement {
         let colors = self.colors();
         let (rest, hover) = (colors.surface, colors.surface_hover);
+        let active = self
+            .current()
+            .favorite_tabs
+            .get(&link.url)
+            .is_some_and(|tab| self.current().active == Some(tab.id));
         let background = match self.tiles.editing(link) {
+            _ if active => colors.row_active,
             true => hover,
             false => rest,
         };
@@ -290,6 +296,11 @@ impl Browser {
             .map(|(index, link)| self.tile(index, link, cx))
             .collect();
         let grid = div()
+            .when(tiles.is_empty() && cx.has_active_drag(), |grid| {
+                grid.h(px(layout.favorites_size.tile_height_px()))
+                    .bg(rgba(self.colors().surface))
+                    .rounded(px(CONTROL_CORNER_PX))
+            })
             .grid()
             .grid_cols(layout.favorites_columns.fitting(row_px))
             .gap(px(FavoritesSize::GAP_PX))

@@ -249,7 +249,7 @@ impl Native {
         self.call_devtools(RELOAD_METHOD, &serde_json::json!({ "ignoreCache": true }))
     }
 
-    fn call_devtools(
+    pub(super) fn call_devtools(
         &self,
         method: &str,
         parameters: &serde_json::Value,

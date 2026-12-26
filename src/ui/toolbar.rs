@@ -1,4 +1,4 @@
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 use gpui::{
     AnyElement, Bounds, ClickEvent, Context, CursorStyle, Div, ElementId, Entity, Focusable, Hsla,
@@ -9,9 +9,9 @@ use url::Url;
 
 use super::{
     Back, Forward, Reload, ToggleSidebar,
-    browser::Browser,
+    browser::{Browser, Popover},
     command::{Mode, Target},
-    context_menu::Target as MenuTarget,
+    context_menu::{Menu, Target as MenuTarget},
     favicon::site_icon,
     field::{Changed, Field},
     icon::Icon,
@@ -23,7 +23,10 @@ use crate::{
     autocomplete,
     config::{Side, Sidebar},
     locale::Text,
-    storage::{search::Source, session::TabId},
+    storage::{
+        search::Source,
+        session::{Direction, TabId},
+    },
 };
 
 actions!(
@@ -106,11 +109,86 @@ fn nav_button(id: &'static str, icon: Icon, enabled: bool, colors: &Colors) -> S
 }
 
 impl Browser {
+    fn hold_history(
+        &mut self,
+        target: MenuTarget,
+        position: gpui::Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let pane = self.active_view().cloned();
+        self.history_hold = Some(cx.spawn(async move |browser, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(450))
+                .await;
+            browser
+                .update(cx, |browser, cx| {
+                    if browser.active_view() != pane.as_ref() || browser.popover.is_some() {
+                        return;
+                    }
+                    browser.popover = Some(Popover::Context(Menu::new(target, position)));
+                    cx.notify();
+                })
+                .ok();
+        }));
+    }
+
+    fn history_button(
+        &self,
+        direction: Direction,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let (id, icon) = match direction {
+            Direction::Backward => ("back", Icon::ArrowLeft),
+            Direction::Forward => ("forward", Icon::ArrowRight),
+        };
+        let target = MenuTarget::History(direction);
+        let button = nav_button(id, icon, enabled, self.colors());
+        if !enabled {
+            return button;
+        }
+        let has_entries = self
+            .active_view()
+            .is_some_and(|view| view.read(cx).history_targets(direction).next().is_some());
+        button
+            .when(has_entries, |button| {
+                button
+                    .on_mouse_down(MouseButton::Right, self.context_menu_opener(target, cx))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |browser, event: &gpui::MouseDownEvent, _, cx| {
+                            browser.hold_history(target, event.position, cx);
+                        }),
+                    )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|browser, _, _, _| browser.history_hold = None),
+                    )
+                    .on_mouse_up_out(
+                        MouseButton::Left,
+                        cx.listener(|browser, _, _, _| browser.history_hold = None),
+                    )
+                    .on_hover(cx.listener(|browser, hovered: &bool, _, _| {
+                        if !hovered {
+                            browser.history_hold = None;
+                        }
+                    }))
+            })
+            .on_click(cx.listener(move |browser, _, window, cx| {
+                if browser.popover.is_some() {
+                    return;
+                }
+                match direction {
+                    Direction::Backward => browser.back(&Back, window, cx),
+                    Direction::Forward => browser.forward(&Forward, window, cx),
+                }
+            }))
+    }
+
     pub(super) fn navigation(&self, cx: &mut Context<Self>) -> Div {
         let view = self.active_view().map(|view| view.read(cx));
         let back = view.is_some_and(|view| view.can_go_back());
         let forward = view.is_some_and(|view| view.can_go_forward());
-        let colors = self.colors();
         div()
             .flex()
             .flex_none()
@@ -120,16 +198,8 @@ impl Browser {
                 MouseButton::Right,
                 self.context_menu_opener(MenuTarget::Navigation, cx),
             )
-            .child(
-                nav_button("back", Icon::ArrowLeft, back, colors).on_click(
-                    cx.listener(|browser, _, window, cx| browser.back(&Back, window, cx)),
-                ),
-            )
-            .child(
-                nav_button("forward", Icon::ArrowRight, forward, colors).on_click(
-                    cx.listener(|browser, _, window, cx| browser.forward(&Forward, window, cx)),
-                ),
-            )
+            .child(self.history_button(Direction::Backward, back, cx))
+            .child(self.history_button(Direction::Forward, forward, cx))
             .child(self.reload_button(cx))
     }
 

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -125,6 +127,8 @@ pub struct Space {
     #[serde(default, skip_serializing_if = "ProfileId::built_in")]
     pub profile: ProfileId,
     pub favorites: Vec<Link>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub favorite_tabs: BTreeMap<String, Tab>,
     pub pinned: Vec<Pinned>,
     pub today: Vec<Tab>,
     pub active: Option<TabId>,
@@ -389,7 +393,7 @@ impl TabId {
 impl Space {
     fn shift_tab_ids(&mut self, offset: u64) {
         shift_pinned_ids(&mut self.pinned, offset);
-        for tab in &mut self.today {
+        for tab in self.today.iter_mut().chain(self.favorite_tabs.values_mut()) {
             tab.id = tab.id.shifted(offset);
         }
         self.active = self.active.map(|id| id.shifted(offset));
@@ -403,6 +407,7 @@ impl Space {
             color_theme: SpaceTheme::default(),
             profile: ProfileId::default(),
             favorites: Vec::new(),
+            favorite_tabs: BTreeMap::new(),
             pinned: Vec::new(),
             today: Vec::new(),
             active: None,
@@ -416,7 +421,11 @@ impl Space {
     }
 
     pub fn tabs(&self) -> impl Iterator<Item = &Tab> {
-        self.pinned_tabs().into_iter().chain(&self.today)
+        self.favorites
+            .iter()
+            .filter_map(|link| self.favorite_tabs.get(&link.url))
+            .chain(self.pinned_tabs())
+            .chain(&self.today)
     }
 
     pub fn tab(&self, id: TabId) -> Option<&Tab> {
@@ -475,7 +484,8 @@ impl Space {
     pub fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
         match self.today.iter_mut().find(|tab| tab.id == id) {
             Some(tab) => Some(tab),
-            None => find_tab(&mut self.pinned, id),
+            None => find_tab(&mut self.pinned, id)
+                .or_else(|| self.favorite_tabs.values_mut().find(|tab| tab.id == id)),
         }
     }
 
@@ -616,6 +626,9 @@ impl Session {
         let renamed = rename(&mut link.title, &edited.title);
         let moved = link.url != edited.url;
         link.url = edited.url;
+        if moved && let Some(tab) = space.favorite_tabs.remove(url) {
+            space.open(tab);
+        }
         renamed || moved
     }
 

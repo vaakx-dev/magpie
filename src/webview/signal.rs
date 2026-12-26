@@ -18,10 +18,11 @@ use super::{
 use crate::{backdrop::Backdrop, find::Matches, internal, reader, zoom::Step};
 use magpie_engine::sponsorblock::Request;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct History {
     pub back: bool,
     pub forward: bool,
+    pub stack: super::navigation::history::Stack,
 }
 
 pub enum Signal {

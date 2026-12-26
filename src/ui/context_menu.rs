@@ -1,3 +1,5 @@
+mod groups;
+
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
@@ -55,6 +57,7 @@ pub enum Target {
     Folder(FolderId),
     AddressBar,
     Navigation,
+    History(Direction),
     Media(TabId),
     Sidebar,
     Downloads,
@@ -157,6 +160,7 @@ enum Action {
     PasteAndGo(String),
     GoBack,
     GoForward,
+    Jump(i32),
     ReloadActive,
     HardReloadActive,
     ShowHistory,
@@ -325,6 +329,7 @@ impl Browser {
             }
             Action::AddressEdit => self.edit_address(window, cx),
             Action::PasteAndGo(text) => self.paste_and_go(&text, window, cx),
+            Action::Jump(id) => self.with_view(cx, |view, cx| view.jump_to(id, cx)),
             Action::GoBack => self.back(&Back, window, cx),
             Action::GoForward => self.forward(&Forward, window, cx),
             Action::ReloadActive => self.reload(&Reload, window, cx),
