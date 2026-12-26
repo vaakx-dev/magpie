@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -75,6 +76,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,6 +88,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -457,13 +460,17 @@ private fun Plus(onClick: () -> Unit) {
 @Composable
 private fun SpaceStrip(switcher: Switcher) {
     val spaces = switcher.spaces
-    val pager = rememberPagerState(initialPage = spaces.indexOf(switcher.space)) { spaces.size }
+    val activePage = spaces.indexOf(switcher.space).coerceAtLeast(0)
+    val pager = rememberPagerState(initialPage = activePage) { spaces.size }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(pager.settledPage) {
-        val target = spaces.getOrNull(pager.settledPage) ?: return@LaunchedEffect
-        if (target != switcher.space) {
-            switcher.state.pick(Mode.Tabs)
-            switcher.browser.switch(target)
+    LaunchedEffect(switcher.space, spaces) {
+        if (pager.currentPage != activePage) pager.scrollToPage(activePage)
+        snapshotFlow { pager.settledPage }.collect { page ->
+            val target = spaces.getOrNull(page) ?: return@collect
+            if (target != switcher.space) {
+                switcher.state.pick(Mode.Tabs)
+                switcher.browser.switch(target)
+            }
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -724,7 +731,9 @@ private fun SwitcherPanel(switcher: Switcher, hero: Hero, chrome: Dp, content: @
     val top = if (compact && settings.addressBar == Edge.Top) chrome else 0.dp
     val bottom = if (compact && settings.addressBar == Edge.Bottom) chrome else 0.dp
     Box(Modifier.fillMaxSize().then(backdrop)) {
-        Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null) { hero.zoomTo(Side.Page) })
+        if (!grid) {
+            Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null) { hero.zoomTo(Side.Page) })
+        }
         Box(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(top = top, bottom = bottom), contentAlignment = alignment) {
             val panel = when (view) {
                 SwitcherView.Grid -> Modifier.fillMaxSize()
@@ -734,7 +743,7 @@ private fun SwitcherPanel(switcher: Switcher, hero: Hero, chrome: Dp, content: @
                     translationX = size.width * (1f - hero.progress) * if (right) 1f else -1f
                 }.background(colors.background)
             }
-            content(panel)
+            content(panel.pointerInput(Unit) { detectTapGestures(onTap = {}) })
         }
         if (grid && switcher.mode.showsTabs && (switcher.mode == Mode.Private) == (switcher.browser.space == Space.PRIVATE)) {
             switcher.browser.tab?.let { Ghost(it, hero) }

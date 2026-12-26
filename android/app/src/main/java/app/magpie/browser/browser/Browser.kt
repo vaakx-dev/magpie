@@ -301,6 +301,7 @@ class Browser(private val context: Context) {
         downloads.clear()
         closed.clear()
         archive.clear()
+        tabStore.flush(savedTabs())
         permissions.clear()
         hidden.clear()
         privateHidden.clear()
