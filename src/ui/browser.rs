@@ -43,7 +43,7 @@ use super::{
     site,
     slide::Slide,
     space,
-    surface::{Colors, PAGE_CORNER_PX, PANEL_CORNER_PX, colors},
+    surface::{Colors, PANEL_CORNER_PX, colors},
     thumbnail::Thumbnails,
     toast::Toast,
     toolbar,
@@ -83,6 +83,7 @@ pub struct Passwords {
 pub enum Popover {
     Library(super::library::Drawer),
     Menu(Vec<Layer>),
+    Studio(Box<super::studio::Studio>),
     Context(context_menu::Menu),
     SiteInfo(site::Info),
     Passwords(Passwords),
@@ -91,6 +92,7 @@ pub enum Popover {
 impl Popover {
     fn back(&mut self) -> bool {
         match self {
+            Popover::Studio(studio) => studio.cancel_capture(),
             Popover::Menu(layers) => layers.pop().is_some(),
             Popover::SiteInfo(info) => info.back(),
             Popover::Context(_) | Popover::Passwords(_) | Popover::Library(_) => false,
@@ -117,6 +119,7 @@ pub struct Browser {
     pub(super) inline: Option<Inline>,
     pub(super) notice: Option<Shown>,
     pub(super) peek: Peek,
+    pub(super) preview: Option<Pane>,
     pub(super) thumbnails: Thumbnails,
     pub(super) palette: Option<Palette>,
     pub(super) address_edit: Option<toolbar::Edit>,
@@ -212,6 +215,7 @@ impl Browser {
             inline: None,
             notice: None,
             peek: Peek::default(),
+            preview: None,
             thumbnails,
             palette: None,
             address_edit: None,
@@ -285,7 +289,17 @@ impl Browser {
     }
 
     pub(super) fn layout(&self) -> Layout {
-        self.config.settings.layout
+        match &self.popover {
+            Some(Popover::Studio(studio)) => studio.layout(),
+            _ => self.config.settings.layout,
+        }
+    }
+
+    pub(super) fn desktop(&self) -> &crate::config::desktop::Desktop {
+        match &self.popover {
+            Some(Popover::Studio(studio)) => studio.desktop(),
+            _ => &self.settings().desktop,
+        }
     }
 
     pub(super) fn scheme(&self) -> Scheme {
@@ -347,15 +361,23 @@ impl Browser {
     }
 
     pub(super) fn shown_views(&self) -> impl Iterator<Item = &Entity<WebView>> {
-        self.current()
-            .active_tab()
-            .and_then(|tab| self.live.get(&tab.id))
-            .into_iter()
-            .flatten()
+        self.preview
+            .iter()
+            .chain(
+                self.current()
+                    .active_tab()
+                    .filter(|_| self.preview.is_none())
+                    .and_then(|tab| self.live.get(&tab.id))
+                    .into_iter()
+                    .flatten(),
+            )
             .map(|pane| &pane.view)
     }
 
     pub(super) fn active_view(&self) -> Option<&Entity<WebView>> {
+        if let Some(preview) = &self.preview {
+            return Some(&preview.view);
+        }
         let tab = self.current().active_tab()?;
         let panes = self.live.get(&tab.id)?;
         panes.get(tab.focused_index()).map(|pane| &pane.view)
@@ -376,7 +398,8 @@ impl Browser {
     }
 
     fn visibility(&self, tab: TabId, index: usize, view: EntityId) -> Visibility {
-        let shown = self.onboarding.is_none() && self.fullscreen.shows(view);
+        let shown =
+            self.preview.is_none() && self.onboarding.is_none() && self.fullscreen.shows(view);
         let Some(active) = self.current().active_tab().filter(|_| shown) else {
             return Visibility::Hidden;
         };
@@ -422,6 +445,7 @@ impl Browser {
 
     fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         match command {
+            Command::Customize => self.customize(window, cx),
             Command::ToggleSidebar => self.toggle_sidebar(&ToggleSidebar, window, cx),
             Command::Settings => self.show_page(Page::Settings, cx),
             Command::SplitView => self.split(window, cx),
@@ -581,7 +605,12 @@ impl Browser {
         change: impl FnOnce(&mut Settings),
         cx: &mut Context<Self>,
     ) {
+        let keys = self.settings().desktop.input.keys.clone();
         change(&mut self.config.settings);
+        if keys != self.settings().desktop.input.keys {
+            cx.clear_key_bindings();
+            cx.bind_keys(super::bindings(&self.settings().desktop.input));
+        }
         self.reveal = None;
         self.config.save(self.store.writer());
         self.apply_settings(cx);
@@ -597,6 +626,8 @@ impl Browser {
     }
 
     fn apply_settings(&mut self, cx: &mut Context<Self>) {
+        self.runtime
+            .shortcuts(super::page_bindings(&self.settings().desktop.input));
         self.runtime.configure(self.settings());
         for pane in self.live.values().flatten() {
             pane.view.update(cx, |view, _| view.apply_settings());
@@ -625,10 +656,6 @@ impl Browser {
             false => return,
         }
         cx.notify();
-    }
-
-    pub(super) fn toggle_settings(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.show_page(Page::Settings, cx);
     }
 
     fn open_settings(&mut self, _: &OpenSettings, _: &mut Window, cx: &mut Context<Self>) {
@@ -695,17 +722,6 @@ impl Browser {
             _outcome: outcome,
         }));
         cx.notify();
-    }
-
-    pub(super) fn toggle_passwords(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.popover {
-            Some(Popover::Passwords(_)) => self.dismiss_popover(window, cx),
-            _ => self.show_passwords(window, cx),
-        }
-    }
-
-    pub(super) fn passwords_shown(&self) -> bool {
-        matches!(self.popover, Some(Popover::Passwords(_)))
     }
 
     pub(super) fn dismiss_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -823,6 +839,10 @@ impl Browser {
     }
 
     fn close_tab(&mut self, _: &CloseTab, _: &mut Window, cx: &mut Context<Self>) {
+        if self.preview.is_some() {
+            self.dismiss_preview(cx);
+            return;
+        }
         if let Some(id) = self.current().active {
             self.close(id, cx);
         }

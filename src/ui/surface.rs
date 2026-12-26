@@ -7,7 +7,6 @@ pub const PANEL_PADDING_PX: f32 = 4.0;
 pub const PANEL_CORNER_PX: f32 = 8.0;
 pub const CONTROL_CORNER_PX: f32 = 6.0;
 pub const INNER_CORNER_PX: f32 = 4.0;
-pub const PAGE_CORNER_PX: f32 = 8.0;
 pub const ROW_HEIGHT_PX: f32 = 28.0;
 const BUTTON_HEIGHT_PX: f32 = 28.0;
 

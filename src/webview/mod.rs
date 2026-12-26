@@ -9,6 +9,7 @@ mod cutout;
 mod darkmode;
 mod devtools;
 mod download;
+mod events;
 mod filter;
 mod find;
 mod focus;
@@ -23,6 +24,7 @@ mod navigation;
 mod permission;
 mod preload;
 mod profile;
+mod prompts;
 mod reader;
 pub mod revival;
 pub mod runtime;
@@ -36,6 +38,7 @@ mod sponsorblock;
 mod token;
 pub mod volume;
 mod youtube;
+mod zapper;
 mod zoom;
 
 use std::{
@@ -128,8 +131,19 @@ pub enum Event {
     Visited(Visit),
     Updated(Visit),
     Opened(Url, Disposition),
-    Favicon { page: Url, png: Vec<u8> },
-    Snapshot { page: Url, jpeg: Vec<u8> },
+    Link(Url, bool, bool),
+    Zapper(
+        crate::storage::permissions::Origin,
+        crate::storage::zapper::Edit,
+    ),
+    Favicon {
+        page: Url,
+        png: Vec<u8>,
+    },
+    Snapshot {
+        page: Url,
+        jpeg: Vec<u8>,
+    },
     Focused,
     Download(Transfer),
     DownloadVideo(Url),
@@ -162,6 +176,7 @@ pub struct WebView {
     runtime: Rc<Runtime>,
     profile: ProfileId,
     native: Option<Native>,
+    picker: Cell<Option<uuid::Uuid>>,
     url: Option<Url>,
     title: String,
     history: History,
@@ -243,6 +258,7 @@ fn wire(
     input::wire(&native.controller, Rc::clone(runtime), signals)?;
     audio::wire(&native.webview, signals)?;
     darkmode::wire(&native.webview, signals.clone())?;
+    zapper::wire(native, token.clone(), signals.clone())?;
     link::wire(native, token.clone(), signals.clone())?;
     context_menu::wire(native, environment, Rc::clone(runtime), signals.clone())?;
     devtools::wire(&native.webview)?;
@@ -344,6 +360,7 @@ impl WebView {
             runtime,
             profile,
             native: None,
+            picker: Cell::default(),
             url,
             title: String::new(),
             history: History::default(),
@@ -892,208 +909,6 @@ impl WebView {
                 }
             }
         });
-    }
-
-    fn visit(&self) -> Option<Visit> {
-        Some(Visit {
-            url: self.url.clone()?,
-            title: self.title().to_string(),
-        })
-    }
-
-    fn forget_page_state(&mut self, cx: &mut Context<Self>) {
-        self.matches = None;
-        self.settle_where(|_| Some(Access::Denied), cx);
-    }
-
-    fn start_loading(&mut self, page: &Url, cx: &mut Context<Self>) {
-        self.paint(self.backdrop(Some(page)));
-        self.revive();
-        self.loading = true;
-        self.blocked.set(0);
-        self.track = None;
-        self.login = Login::default();
-        self.forget_page_state(cx);
-    }
-
-    fn follow_source(&mut self, url: Url, cx: &mut Context<Self>) {
-        self.leave_origin(&url);
-        self.url = Some(url);
-        self.emit_visit(Event::Updated, cx);
-    }
-
-    fn retitle(&mut self, title: String, cx: &mut Context<Self>) -> bool {
-        if !replace(&mut self.title, title) {
-            return false;
-        }
-        self.emit_visit(Event::Updated, cx);
-        true
-    }
-
-    fn finish_loading(&mut self, cx: &mut Context<Self>) {
-        self.loading = false;
-        self.capture_once_painted(cx);
-        self.emit_visit(Event::Visited, cx);
-    }
-
-    fn emit_favicon(&self, png: Vec<u8>, cx: &mut Context<Self>) {
-        if let Some(page) = self.url.clone() {
-            cx.emit(Event::Favicon { page, png });
-        }
-    }
-
-    fn receive(&mut self, signal: Signal, cx: &mut Context<Self>) -> bool {
-        match signal {
-            Signal::Matches(matches) => replace(&mut self.matches, Some(matches)),
-            Signal::History(history) => replace(&mut self.history, history),
-            Signal::Audio(audio) => {
-                self.volume.sync_native_muted(audio.muted);
-                replace(&mut self.audio, audio)
-            }
-            Signal::Track(track) => replace(&mut self.track, Some(track)),
-            Signal::Title(title) => self.retitle(title, cx),
-            Signal::Started(page) => {
-                self.start_loading(&page, cx);
-                true
-            }
-            Signal::Cancelled => replace(&mut self.loading, false),
-            Signal::Source(url) => {
-                self.follow_source(url, cx);
-                true
-            }
-            Signal::Finished => {
-                self.finish_loading(cx);
-                true
-            }
-            Signal::Permission(prompt) => {
-                self.ask(prompt);
-                true
-            }
-            Signal::Login(sighting) => {
-                self.login.see(sighting);
-                true
-            }
-            Signal::Crashed(failure) => {
-                self.crash(failure, cx);
-                true
-            }
-            relayed => {
-                self.relay(relayed, cx);
-                false
-            }
-        }
-    }
-
-    fn relay(&mut self, signal: Signal, cx: &mut Context<Self>) {
-        match signal {
-            Signal::Backdrop { page, backdrop } => self.remember_backdrop(&page, backdrop),
-            Signal::Rewritten(url) => self.open(url, cx),
-            Signal::Prompt(prompt) => ask_where_to_save(prompt, cx),
-            Signal::Download(transfer) => cx.emit(Event::Download(transfer)),
-            Signal::Zoom(step) => self.step_zoom(step, cx),
-            Signal::ZoomDrifted => self.apply_zoom(),
-            Signal::Favicon(png) => self.emit_favicon(png, cx),
-            Signal::Opened(url, disposition) => cx.emit(Event::Opened(url, disposition)),
-            Signal::Copied(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-            Signal::DownloadVideo(url) => cx.emit(Event::DownloadVideo(url)),
-            Signal::Shortcut(keystroke) => self.runtime.press(keystroke, cx),
-            Signal::Focused => cx.emit(Event::Focused),
-            Signal::SponsorBlock(request) => self.answer(request, cx),
-            Signal::Reader(style) => cx.emit(Event::ReaderStyle(style)),
-            Signal::Fullscreen(contains) => cx.emit(Event::Fullscreen(contains)),
-            Signal::Internal(message) => cx.emit(Event::Internal(message)),
-            Signal::Submitted(submission) => cx.emit(Event::Submitted(submission)),
-            Signal::Matches(_)
-            | Signal::History(_)
-            | Signal::Audio(_)
-            | Signal::Track(_)
-            | Signal::Title(_)
-            | Signal::Started(_)
-            | Signal::Source(_)
-            | Signal::Finished
-            | Signal::Cancelled
-            | Signal::Permission(_)
-            | Signal::Login(_)
-            | Signal::Crashed(_) => {}
-        }
-    }
-
-    pub fn origin(&self) -> Option<Origin> {
-        self.url.as_ref().and_then(Origin::of)
-    }
-
-    pub fn prompt(&self) -> Option<&PermissionPrompt> {
-        self.prompts.first()
-    }
-
-    pub fn asked(&self) -> &BTreeSet<Kind> {
-        &self.asked
-    }
-
-    fn queued(&self, kind: Kind) -> usize {
-        self.prompts
-            .iter()
-            .filter(|prompt| prompt.kind == kind)
-            .count()
-    }
-
-    fn ask(&mut self, prompt: PermissionPrompt) {
-        if prompt.kind == Kind::Popups && self.queued(Kind::Popups) >= MAX_QUEUED_POPUPS {
-            return;
-        }
-        if self.origin().as_ref() == Some(&prompt.origin) {
-            self.asked.insert(prompt.kind);
-        }
-        self.prompts.push(prompt);
-    }
-
-    fn settle_where(
-        &mut self,
-        decide: impl Fn(&PermissionPrompt) -> Option<Access>,
-        cx: &mut Context<Self>,
-    ) {
-        for prompt in mem::take(&mut self.prompts) {
-            match decide(&prompt) {
-                Some(access) => {
-                    if let Some(url) = prompt.settle(access) {
-                        cx.emit(Event::Opened(url, Disposition::Foreground));
-                    }
-                }
-                None => self.prompts.push(prompt),
-            }
-        }
-    }
-
-    fn leave_origin(&mut self, next: &Url) {
-        if Origin::of(next) != self.origin() {
-            self.asked.clear();
-        }
-    }
-
-    pub fn answer_once(&mut self, access: Access, cx: &mut Context<Self>) {
-        let Some((origin, kind)) = self
-            .prompt()
-            .map(|first| (first.origin.clone(), first.kind))
-        else {
-            return;
-        };
-        let same = move |prompt: &PermissionPrompt| prompt.origin == origin && prompt.kind == kind;
-        self.settle_where(|prompt| same(prompt).then_some(access), cx);
-        cx.notify();
-    }
-
-    pub fn apply_permissions(&mut self, cx: &mut Context<Self>) {
-        let runtime = Rc::clone(&self.runtime);
-        self.settle_where(
-            |prompt| access(runtime.permission(&prompt.origin, prompt.kind)),
-            cx,
-        );
-        cx.notify();
-    }
-
-    pub fn clear_site_data(&self) -> Option<impl Future<Output = Result<()>> + use<>> {
-        let origin = self.origin()?;
-        Some(self.native.as_ref()?.clear_site_data(&origin))
     }
 
     fn answer(&self, request: Request, cx: &mut Context<Self>) {

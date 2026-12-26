@@ -18,6 +18,7 @@ mod handoff;
 mod icon;
 mod internal;
 mod library;
+mod link_preview;
 mod marquee;
 mod menu;
 pub mod mini_player;
@@ -36,6 +37,7 @@ mod sidebar;
 mod site;
 mod slide;
 mod space;
+mod studio;
 mod surface;
 mod switch;
 mod tab;
@@ -97,6 +99,7 @@ actions!(
         SwapPanes,
         FocusNextPane,
         OpenSettings,
+        Customize,
         Dismiss,
         Find,
         ZoomIn,
@@ -138,8 +141,9 @@ fn tab_bindings() -> impl Iterator<Item = KeyBinding> {
     numbered.chain([last])
 }
 
-fn page_bindings() -> Vec<KeyBinding> {
+fn default_bindings() -> Vec<KeyBinding> {
     [
+        KeyBinding::new("ctrl-shift-f12", Customize, None),
         KeyBinding::new("ctrl-b", ToggleSidebar, None),
         KeyBinding::new("ctrl-shift-s", ToggleSidebar, None),
         KeyBinding::new("ctrl-,", OpenSettings, None),
@@ -195,8 +199,36 @@ fn page_bindings() -> Vec<KeyBinding> {
     .collect()
 }
 
-fn bindings() -> Vec<KeyBinding> {
-    page_bindings()
+fn page_bindings(input: &config::desktop::Input) -> Vec<KeyBinding> {
+    let mut bindings = default_bindings();
+    for (source, target) in &input.keys {
+        if studio::conflict(input, source, target) {
+            continue;
+        }
+        let Some(binding) = bindings.iter_mut().find(|binding| {
+            binding
+                .keystrokes()
+                .first()
+                .is_some_and(|key| key.unparse() == *source)
+        }) else {
+            continue;
+        };
+        if let Ok(replacement) = KeyBinding::load(
+            target,
+            binding.action().boxed_clone(),
+            None,
+            false,
+            None,
+            &gpui::DummyKeyboardMapper,
+        ) {
+            *binding = replacement;
+        }
+    }
+    bindings
+}
+
+fn bindings(input: &config::desktop::Input) -> Vec<KeyBinding> {
+    page_bindings(input)
         .into_iter()
         .chain([KeyBinding::new("escape", Dismiss, Some("Browser"))])
         .chain(field::bindings())
@@ -294,7 +326,6 @@ pub fn open(addresses: &[String], instance: Option<Instance>, cx: &mut App) {
             return;
         }
     };
-    cx.bind_keys(bindings());
     cx.on_window_closed(|cx| {
         if cx.windows().is_empty() {
             cx.quit();
@@ -307,6 +338,7 @@ pub fn open(addresses: &[String], instance: Option<Instance>, cx: &mut App) {
     flush_on_quit(store.writer().clone(), cx);
     let previous_exit = watch_for_crashes(&config_folder, cx);
     let settings = Config::load(&config_folder).settings;
+    cx.bind_keys(bindings(&settings.desktop.input));
     let keyring = keyring(&config_folder, cx);
     let updater = updater(&config_folder, cx);
     updater.update(cx, |updater, cx| {

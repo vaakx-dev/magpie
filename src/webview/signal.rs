@@ -26,7 +26,10 @@ pub struct History {
 
 pub enum Signal {
     Started(Url),
-    Backdrop { page: Url, backdrop: Backdrop },
+    Backdrop {
+        page: Url,
+        backdrop: Backdrop,
+    },
     Rewritten(Url),
     Prompt(Prompt),
     Download(Transfer),
@@ -40,6 +43,12 @@ pub enum Signal {
     Cancelled,
     Favicon(Vec<u8>),
     Opened(Url, Disposition),
+    Link(Url, bool, bool),
+    Zapper(
+        crate::storage::permissions::Origin,
+        uuid::Uuid,
+        Option<crate::storage::zapper::Edit>,
+    ),
     Copied(String),
     DownloadVideo(Url),
     Audio(Audio),

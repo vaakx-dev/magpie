@@ -247,7 +247,7 @@ impl Default for Layout {
         Self {
             top_bar: Switch::default(),
             sidebar: Sidebar::default(),
-            sidebar_side: controls.side,
+            sidebar_side: Side::Left,
             sidebar_width: SidebarWidth::default(),
             favorites_size: FavoritesSize::default(),
             favorites_columns: FavoritesColumns::default(),

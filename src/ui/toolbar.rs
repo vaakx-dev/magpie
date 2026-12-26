@@ -194,15 +194,6 @@ impl Browser {
             }))
     }
 
-    pub(super) fn passwords_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let hover = self.colors().overlay;
-        icon_button("passwords", Icon::KeyRound, self.colors())
-            .when(self.passwords_shown(), |button| button.bg(rgba(hover)))
-            .on_click(cx.listener(|browser, _: &ClickEvent, window, cx| {
-                browser.toggle_passwords(window, cx)
-            }))
-    }
-
     fn address_bar_shown(&self) -> bool {
         let layout = self.layout();
         let roomy_sidebar = layout.sidebar == Sidebar::Shown && self.density() == Density::Roomy;

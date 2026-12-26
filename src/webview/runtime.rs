@@ -129,7 +129,7 @@ pub struct Runtime {
     dark_overrides: RefCell<darkmode::Overrides>,
     shield: Arc<Shield>,
     sponsorblock: Arc<sponsorblock::Client>,
-    shortcuts: Vec<KeyBinding>,
+    shortcuts: RefCell<Vec<KeyBinding>>,
     escape: Cell<Escape>,
     zooms: Rc<RefCell<Zooms>>,
     permissions: Rc<RefCell<Permissions>>,
@@ -370,7 +370,7 @@ impl Runtime {
             dark_overrides: RefCell::default(),
             shield: setup.shield,
             sponsorblock: Arc::default(),
-            shortcuts: setup.shortcuts,
+            shortcuts: RefCell::new(setup.shortcuts),
             escape: Cell::default(),
             zooms: setup.zooms,
             permissions: setup.permissions,
@@ -393,6 +393,10 @@ impl Runtime {
             Switch::On => self.shield.enable(),
             Switch::Off => self.shield.disable(),
         }
+    }
+
+    pub fn shortcuts(&self, bindings: Vec<KeyBinding>) {
+        self.shortcuts.replace(bindings);
     }
 
     pub fn configure(&self, settings: &Settings) {
@@ -633,7 +637,7 @@ impl Runtime {
 
     pub(super) fn handles(&self, keystroke: &Keystroke) -> bool {
         self.claims_escape(keystroke)
-            || self.shortcuts.iter().any(|binding| {
+            || self.shortcuts.borrow().iter().any(|binding| {
                 binding.match_keystrokes(std::slice::from_ref(keystroke)) == Some(false)
             })
     }

@@ -171,11 +171,11 @@ fn shield(store: &Store, shared: &Shared) -> Arc<Shield> {
     }
 }
 
-fn setup(store: &Store, shared: &Shared) -> Setup {
+fn setup(store: &Store, shared: &Shared, settings: &Settings) -> Setup {
     Setup {
         environment: shared.environment.clone(),
         shield: shield(store, shared),
-        shortcuts: page_bindings(),
+        shortcuts: page_bindings(&settings.desktop.input),
         zooms: zooms(store, shared),
         permissions: permissions(store, shared),
         backdrops: backdrops(store, shared),
@@ -189,9 +189,9 @@ pub fn open(
     cx: &mut App,
 ) -> Result<WindowHandle<Browser>> {
     let shared = cx.global::<Shared>();
-    let setup = setup(&store, shared);
     let config_folder = shared.config_folder.clone();
     let config = Config::load(&config_folder);
+    let setup = setup(&store, shared, &config.settings);
     let role = store.role();
     let closing_folder = config_folder.clone();
     let handle = cx.open_window(options(role, &config_folder, cx), move |window, cx| {

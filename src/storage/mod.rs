@@ -14,6 +14,7 @@ pub mod search;
 pub mod session;
 pub mod thumbnail;
 pub mod writer;
+pub mod zapper;
 
 use std::cell::{Ref, RefCell, RefMut};
 use std::collections::BTreeSet;
@@ -52,6 +53,7 @@ pub struct Store {
     history: Arc<RwLock<History>>,
     writer: Writer,
     profiles: Rc<RefCell<Profiles>>,
+    zapper: Rc<RefCell<zapper::Rules>>,
     pub archive: Archive,
     queue: Rc<RefCell<Vec<session::Link>>>,
 }
@@ -78,6 +80,8 @@ impl Store {
             &folder.join(SESSION_BACKUP_FILE),
         )?;
         session.keep_profiles(&profiles);
+        let mut zapper: zapper::Rules = file::load(&folder.join(zapper::FILE))?;
+        zapper.sanitize();
         let history = file::load(&folder.join(HISTORY_FILE))?;
         Ok(Self {
             folder: folder.to_owned(),
@@ -86,6 +90,7 @@ impl Store {
             writer: Writer::spawn()?,
             history: Arc::new(RwLock::new(history)),
             profiles: Rc::new(RefCell::new(profiles)),
+            zapper: Rc::new(RefCell::new(zapper)),
             archive: file::load(&folder.join(ARCHIVE_FILE))?,
             queue: Rc::new(RefCell::new(file::load(&folder.join(library::QUEUE_FILE))?)),
         })
@@ -99,6 +104,11 @@ impl Store {
             history: Arc::clone(&self.history),
             writer: self.writer.clone(),
             profiles: Rc::clone(&self.profiles),
+            zapper: if role.private() {
+                Rc::default()
+            } else {
+                Rc::clone(&self.zapper)
+            },
             archive: Archive::default(),
             queue: if role.private() {
                 Rc::default()

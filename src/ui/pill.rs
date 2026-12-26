@@ -43,11 +43,8 @@ impl Browser {
         ]
         .into_iter()
         .chain(self.zoom_badge(cx).map(IntoElement::into_any_element))
-        .chain(self.downloads_button(cx).map(IntoElement::into_any_element))
-        .chain([
-            self.passwords_button(cx).into_any_element(),
-            self.menu_button(cx).into_any_element(),
-        ])
+        .chain(self.quick_actions(cx).map(IntoElement::into_any_element))
+        .chain([self.menu_button(cx).into_any_element()])
         .collect();
         let placement = self.layout().controls;
         let controls = frame::controls(placement, Flow::Row, colors, window);
@@ -64,7 +61,17 @@ impl Browser {
                 browser.reveal(Reveal::Pill, *hovered, cx)
             }))
             .when(!shown, |corner| {
-                corner.w(px(HOT_ZONE_WIDTH_PX)).h(px(HOT_ZONE_HEIGHT_PX))
+                corner
+                    .w(px(HOT_ZONE_WIDTH_PX))
+                    .h(px(HOT_ZONE_HEIGHT_PX))
+                    .p_2()
+                    .child(
+                        self.cutouts.see_through(PANEL_CORNER_PX).child(
+                            surface(self.colors())
+                                .rounded_lg()
+                                .child(self.menu_button(cx)),
+                        ),
+                    )
             })
             .when(shown, |corner| {
                 corner.p(px(INSET_PX)).occlude().child(

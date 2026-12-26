@@ -103,14 +103,7 @@ fn fresh_settings_use_the_defaults() {
     assert_eq!(settings.classic_scrollbars, Switch::Off);
     assert_eq!(settings.general.language, Language::System);
     assert_eq!(settings.default_zoom, Zoom(80));
-    assert_eq!(
-        settings.layout.sidebar_side,
-        if cfg!(target_os = "macos") {
-            Side::Left
-        } else {
-            Side::Right
-        }
-    );
+    assert_eq!(settings.layout.sidebar_side, Side::Left);
     assert_eq!(
         settings.layout.controls,
         if cfg!(target_os = "macos") {
@@ -191,7 +184,7 @@ fn hand_edited_settings_keep_valid_lines_and_default_the_rest() {
     assert_eq!(Settings::parse("accent = teal\n"), Settings::parse(""));
     assert_eq!(settings.layout.top_bar, Switch::On);
     assert_eq!(settings.layout.sidebar, Sidebar::Shown);
-    assert_eq!(settings.layout.sidebar_side, Side::Right);
+    assert_eq!(settings.layout.sidebar_side, Side::Left);
     assert_eq!(settings.layout.controls.side, Side::Right);
     assert_eq!(settings.general.language, Language::Japanese);
     assert_eq!(
