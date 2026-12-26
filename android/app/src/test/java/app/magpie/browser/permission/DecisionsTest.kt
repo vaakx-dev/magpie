@@ -52,4 +52,15 @@ class DecisionsTest {
         assertEquals(Decision.Allow, stored.decision(site, setOf(Kind.Camera)))
         assertNull(stored.decision(site, setOf(Kind.Microphone)))
     }
+
+    @Test
+    fun ignoresLegacyAutoplayEntriesWithoutDroppingOtherPermissions() {
+        val stored = Decisions.stored(
+            """{"https://meet.example.com":{"Autoplay":"Allow","Camera":"Allow"},"https://example.org":{"Autoplay":"Block"}}""",
+        )
+        assertEquals(listOf(site), stored.origins)
+        assertEquals(mapOf(Kind.Camera to Decision.Allow), stored.site(site))
+        assertEquals(emptyMap<Kind, Decision>(), stored.site(other))
+        assertEquals(Decision.Allow, reloaded(stored).decision(site, setOf(Kind.Camera)))
+    }
 }
