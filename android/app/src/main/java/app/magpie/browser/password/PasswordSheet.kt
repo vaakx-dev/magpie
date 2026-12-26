@@ -161,7 +161,7 @@ fun PasswordSheet(browser: Browser, opening: Opening, onDismiss: () -> Unit, sty
     }
     LaunchedEffect(Unit) { status = vault.status() }
 
-    MenuPanel(style, settings.menuSide, settings.addressBar, onDismiss) {
+    MenuPanel(style, settings.menuSide, settings.menuEdge, onDismiss) {
         val current = status
         if (current == null) return@MenuPanel Busy(busy = true)
         when (current.lock) {

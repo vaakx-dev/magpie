@@ -49,7 +49,7 @@ fun HistorySheet(browser: Browser, onDismiss: () -> Unit) {
     val groups by remember { derivedStateOf { grouped(matching(history.visits, query), System.currentTimeMillis()) } }
     var clearing by remember { mutableStateOf(false) }
     val settings = browser.settings
-    MenuPanel(settings.menuStyle, settings.menuSide, settings.addressBar, onDismiss) {
+    MenuPanel(settings.menuStyle, settings.menuSide, settings.menuEdge, onDismiss) {
         Row(
             Modifier.fillMaxWidth().padding(end = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,

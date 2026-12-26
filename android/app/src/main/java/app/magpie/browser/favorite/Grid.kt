@@ -72,14 +72,15 @@ fun Grid(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
-        val total = favorites.list.size + extraCount
+        val home = favorites.list.filter(Favorite::home)
+        val total = home.size + extraCount
         val count = columns(maxWidth, total)
         Column(Modifier.width(gridWidth(count)), verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
             for (start in 0 until total step count) {
                 Row(horizontalArrangement = Arrangement.spacedBy(TILE_GAP)) {
                     for (index in start until minOf(start + count, total)) {
-                        val favorite = favorites.list.getOrNull(index)
-                        if (favorite == null) extra(index - favorites.list.size)
+                        val favorite = home.getOrNull(index)
+                        if (favorite == null) extra(index - home.size)
                         else Tile(favorite, favorites, onOpen, onOpenInNewTab, Modifier.width(TILE_WIDTH))
                     }
                 }

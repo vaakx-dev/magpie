@@ -48,7 +48,12 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import app.magpie.browser.address.Actions
+import androidx.activity.compose.LocalActivity
+import androidx.compose.ui.platform.LocalWindowInfo
+import app.magpie.browser.address.BAR_HEIGHT
+import app.magpie.browser.menu.Controller
+import app.magpie.browser.menu.Customize
+import app.magpie.browser.menu.Placement
 import app.magpie.browser.address.AddressBar
 import app.magpie.browser.address.Swipe
 import app.magpie.browser.address.SwipeHint
@@ -85,7 +90,7 @@ import app.magpie.browser.theme.ToastHost
 import app.magpie.browser.update.UpdateBanner
 import org.mozilla.geckoview.GeckoView
 
-enum class Panel { Typing, Menu, Find, Site, Reader, History, Bookmarks, Downloads, Passwords, Settings }
+enum class Panel { Typing, Menu, Find, Site, Reader, History, Bookmarks, Downloads, Passwords, Settings, Customize, Saved }
 
 fun pageUncovered(
     onboardingDone: Boolean,
@@ -124,7 +129,7 @@ fun BrowserScreen(
         LaunchedEffect(Unit) { onPageVisible(false) }
         return Onboarding(browser)
     }
-    var panel by remember { mutableStateOf<Panel?>(null) }
+    var panel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Panel?>(null) }
     var findQuery by remember { mutableStateOf("") }
     var passwords by remember { mutableStateOf(Opening.Browse) }
     val close = {
@@ -152,6 +157,8 @@ fun BrowserScreen(
         panel = null
         hero.hide()
     }
+    val controller = Controller(browser, LocalActivity.current, { panel = it }, close, hero::open)
+    val width = with(density) { LocalWindowInfo.current.containerSize.width.toDp().value.toInt() }
     val swipe = remember { Swipe() }
     val pageVisible = pageUncovered(
         onboardingDone = true,
@@ -181,10 +188,13 @@ fun BrowserScreen(
         Modifier.background(LocalUiTokens.current.page).statusBarsPadding().aboveNavigationBar().clipToBounds()
     }
     val keyboard = if (fullScreen || panel in COVERS_PAGE) Modifier else Modifier.aboveKeyboard()
+    val split = browser.settings.layout.placement == Placement.Split && !fullScreen && !imeVisible && panel != Panel.Find
+    val lowerHeight = if (split) BAR_HEIGHT else 0.dp
+    val bar = @Composable { lower: Boolean -> Chrome(controller, panel, passwords, swipe, hero, toolbar, width, lower, findQuery, close) }
     BrowserBack(browser, tab, onLeaveApp)
     BackHandler(enabled = fullScreen) { tab?.session?.exitFullScreen() }
     Box(Modifier.fillMaxSize().then(frame)) {
-        Box(Modifier.fillMaxSize().then(keyboard).onGloballyPositioned { hero.page = it.bounds() }) {
+        Box(Modifier.fillMaxSize().then(keyboard).padding(bottom = lowerHeight).onGloballyPositioned { hero.page = it.bounds() }) {
             val pullable = panel == null && !hero.shown && !fullScreen && tab?.blank == false
             tab?.let {
                 Page(
@@ -211,18 +221,19 @@ fun BrowserScreen(
                     .align(if (edge == Edge.Top) Alignment.TopCenter else Alignment.BottomCenter)
                     .graphicsLayer { translationY = toolbar.barTranslationY(edge) },
             ) {
-                BrowserBar(browser, toolbar, hero, swipe, panel, passwords, findQuery, { panel = it }, close)
+                bar(false)
             }
+            if (split) Box(Modifier.align(Alignment.BottomCenter)) { bar(true) }
         }
     }
     if (hero.shown) {
-        TabSwitcher(browser, hero, visibleChrome, notices = { Notices(browser, swipe, Modifier.matchParentSize()) }) {
+        TabSwitcher(browser, hero, visibleChrome + lowerHeight, notices = { Notices(browser, swipe, Modifier.matchParentSize()) }) {
             hero.hide()
             panel = Panel.Settings
         }
     }
-    if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().aboveNavigationBar().padding(bottom = bottomChrome))
-    BrowserPanels(browser, panel, passwords, { panel = it }, close) { findQuery = it; panel = Panel.Find }
+    if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().aboveNavigationBar().padding(bottom = bottomChrome + lowerHeight))
+    BrowserPanels(controller, panel, passwords, width, close) { findQuery = it; panel = Panel.Find }
     ToastHost()
 }
 
@@ -253,17 +264,26 @@ private fun BrowserBack(browser: Browser, tab: Tab?, onLeaveApp: () -> Unit) {
 }
 
 @Composable
-private fun BrowserPanels(browser: Browser, panel: Panel?, passwords: Opening, onOpen: (Panel) -> Unit, close: () -> Unit, onFind: (String) -> Unit) {
+private fun BrowserPanels(
+    controller: Controller,
+    panel: Panel?,
+    passwords: Opening,
+    width: Int,
+    close: () -> Unit,
+    onFind: (String) -> Unit,
+) {
+    val browser = controller.browser
     val tab = browser.tab
     if (browser.settings.menuStyle == MenuStyle.Sheet) {
-        MenuPanels(panel, browser, passwords, onOpen = onOpen, onDismiss = close)
+        MenuPanels(panel, controller, passwords, width, close)
     }
     when (panel) {
         Panel.Typing -> Typing(browser, onDismiss = close, onFind = onFind)
         Panel.Site -> tab?.let { SiteSheet(browser, it, onDismiss = close) }
         Panel.Reader -> tab?.let { ReaderSheet(browser, it, onDismiss = close) }
         Panel.Settings -> SettingsPanel(browser, onBack = close)
-        Panel.Menu, Panel.History, Panel.Bookmarks, Panel.Downloads, Panel.Passwords, Panel.Find, null -> Unit
+        Panel.Customize -> Customize(browser.settings, width, close)
+        Panel.Menu, Panel.Saved, Panel.History, Panel.Bookmarks, Panel.Downloads, Panel.Passwords, Panel.Find, null -> Unit
     }
     tab?.let { Asks(browser, it) }
 }
@@ -294,67 +314,60 @@ private fun BoxScope.PageOverlay(
 }
 
 @Composable
-private fun BrowserBar(
-    browser: Browser,
-    toolbar: ToolbarScroll,
-    hero: Hero,
-    swipe: Swipe,
+private fun Chrome(
+    controller: Controller,
     panel: Panel?,
     passwords: Opening,
+    swipe: Swipe,
+    hero: Hero,
+    toolbar: ToolbarScroll,
+    width: Int,
+    lower: Boolean,
     findQuery: String,
-    onOpen: (Panel) -> Unit,
     close: () -> Unit,
 ) {
+    val browser = controller.browser
+    val edge = if (lower) Edge.Bottom else browser.settings.addressBar
     val tab = browser.tab
-    val edge = browser.settings.addressBar
-    val divider = @Composable {
-        HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
-    }
-    val chromeColor = LocalUiTokens.current.page
-    Column(Modifier.onSizeChanged { toolbar.maxHeightPx = it.height }) {
-        if (edge == Edge.Bottom) divider()
-        when {
-            panel == Panel.Find && tab != null -> {
-                val findModifier = if (edge == Edge.Bottom) Modifier.windowInsetsPadding(WindowInsets.ime) else Modifier
-                Box(Modifier.background(chromeColor).then(findModifier)) {
-                    FindBar(tab, findQuery, onClose = close)
-                }
+    val measured = if (lower) Modifier else Modifier.onSizeChanged { toolbar.maxHeightPx = it.height }
+    Column(measured.background(LocalUiTokens.current.page)) {
+        if (edge == Edge.Bottom && !lower) HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
+        if (panel == Panel.Find && tab != null) {
+            Box(if (edge == Edge.Bottom) Modifier.windowInsetsPadding(WindowInsets.ime) else Modifier) {
+                FindBar(tab, findQuery, onClose = close)
             }
-            else -> Box(
-                Modifier.graphicsLayer {
-                    if (browser.settings.switcherView == SwitcherView.Grid) {
-                        alpha = hero.barAlpha
-                        translationY = hero.barShift
-                    }
+        } else {
+            Box(Modifier.graphicsLayer {
+                if (browser.settings.switcherView == SwitcherView.Grid) {
+                    alpha = hero.barAlpha
+                    translationY = hero.barShift
                 }
-                    .background(chromeColor),
-            ) {
-                val actions = Actions(onType = { onOpen(Panel.Typing) }, onSite = { onOpen(Panel.Site) }, onMenu = { onOpen(Panel.Menu) })
-                AddressBar(browser, swipe, hero, actions) {
-                    if (browser.settings.menuStyle == MenuStyle.Popup) {
-                        MenuPanels(panel, browser, passwords, onOpen = onOpen, onDismiss = close)
-                    }
+            }) {
+                AddressBar(controller, swipe, hero, width, lower) {
+                    if (browser.settings.menuStyle == MenuStyle.Popup) MenuPanels(panel, controller, passwords, width, close)
                 }
             }
         }
-        if (edge == Edge.Top) divider()
+        if (edge == Edge.Top) HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
     }
 }
 
 @Composable
 private fun MenuPanels(
     panel: Panel?,
-    browser: Browser,
+    controller: Controller,
     passwords: Opening,
-    onOpen: (Panel) -> Unit,
+    width: Int,
     onDismiss: () -> Unit,
 ) {
+    val browser = controller.browser
     val settings = browser.settings
     when (panel) {
-        Panel.Menu -> MenuSheet(browser, onOpen = onOpen, onDismiss = onDismiss)
+        Panel.Menu -> MenuSheet(controller, width, onDismiss)
+        Panel.Saved -> BookmarksSheet(browser, onDismiss, savedOnly = true)
         Panel.History -> HistorySheet(browser, onDismiss = onDismiss)
         Panel.Bookmarks -> BookmarksSheet(browser, onDismiss = onDismiss)
-        Panel.Downloads -> DownloadsSheet(browser.downloads, onDismiss = onDismiss, settings.menuStyle, settings.menuSide, settings.addressBar)
+        Panel.Downloads -> DownloadsSheet(browser.downloads, onDismiss = onDismiss, settings.menuStyle, settings.menuSide, settings.menuEdge)
         Panel.Passwords -> PasswordSheet(browser, passwords, onDismiss = onDismiss, style = settings.menuStyle)
         else -> Unit
     }

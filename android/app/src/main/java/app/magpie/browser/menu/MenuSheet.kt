@@ -1,310 +1,203 @@
 package app.magpie.browser.menu
 
-import androidx.activity.compose.LocalActivity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import androidx.core.net.toUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
+import androidx.compose.material.icons.automirrored.outlined.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Bookmarks
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.DesktopWindows
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Print
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.magpie.browser.browser.Browser
-import app.magpie.browser.browser.PROGRESS_DONE
+import app.magpie.browser.MainActivity
 import app.magpie.browser.browser.Panel
 import app.magpie.browser.browser.Step
 import app.magpie.browser.browser.Tab
 import app.magpie.browser.browser.Zoom
-import app.magpie.browser.browser.printPage
-import app.magpie.browser.clipboard.Content
-import app.magpie.browser.clipboard.copy
-import app.magpie.browser.external.shareUrl
-import app.magpie.browser.settings.Edge
-import app.magpie.browser.site.Site
+import app.magpie.browser.favorite.Destination
 import app.magpie.browser.theme.CONTROL_SHAPE
-import app.magpie.browser.theme.INNER_SHAPE
-import app.magpie.browser.theme.MENU_POPUP_WIDTH
 import app.magpie.browser.theme.MenuPanel
 import app.magpie.browser.theme.Toggle
+import java.util.UUID
 
-private val ZOOM_LEVEL_WIDTH = 48.dp
-private val ZOOM_BUTTON_SIZE = 36.dp
-private val QUICK_BUTTON_HEIGHT = 40.dp
-private val QUICK_ICON_SIZE = 18.dp
-private val SHEET_INSET = 10.dp
+private val library = listOf(
+    Panel.Bookmarks to Icons.Outlined.Bookmarks, Panel.History to Icons.Outlined.History,
+    Panel.Downloads to Icons.Outlined.Download, Panel.Saved to Icons.Outlined.Schedule,
+)
+
+private fun shortcut(context: Context, page: Tab): Boolean {
+    val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
+    if (!manager.isRequestPinShortcutSupported) return false
+    val intent = Intent(Intent.ACTION_VIEW, page.url.toUri(), context, MainActivity::class.java)
+    val shortcut = ShortcutInfo.Builder(context, UUID.randomUUID().toString())
+        .setShortLabel(page.label).setIntent(intent).build()
+    return manager.requestPinShortcut(shortcut, null)
+}
 
 @Composable
-private fun QuickAction(
+private fun Receipt(controller: Controller) {
+    val context = LocalContext.current
+    val page = controller.page
+    val browser = controller.browser
+    var expanded by remember(page?.url) { mutableStateOf(false) }
+    val saved = browser.favorites.list.find { it.url == page?.url }
+    var lastAdded by remember(page?.url, saved == null) { mutableStateOf<Destination?>(null) }
+    val receipt = when {
+        saved == null -> ""
+        lastAdded != null -> lastAdded?.label.orEmpty()
+        saved.later -> "Play Later"
+        saved.home -> "Favorites"
+        else -> "Bookmarks"
+    }
+    val toggle: (() -> Unit)? = if (page == null) null else ({ expanded = !expanded })
+    Item(controller.icon(Command.Save), "Add page to…", toggle) {
+        if (receipt.isNotEmpty()) Text(receipt, style = MaterialTheme.typography.labelMedium)
+    }
+    if (!expanded || page == null) return
+    Column(Modifier.padding(start = 18.dp)) {
+        Destination.entries.forEach { destination ->
+            val icon = when (destination) {
+                Destination.Home -> Icons.Outlined.Star
+                Destination.Bookmark -> Icons.Outlined.Bookmarks
+                Destination.Later -> Icons.Outlined.Schedule
+            }
+            Item(icon, destination.label, onClick = {
+                browser.favorites.add(page.url, page.title, destination)
+                lastAdded = destination
+                expanded = false
+            })
+        }
+        Item(Icons.AutoMirrored.Outlined.AddToHomeScreen, "Home screen", onClick = {
+            if (!shortcut(context, page)) browser.toast.show("Home screen shortcuts unavailable")
+            expanded = false
+        })
+    }
+}
+
+@Composable
+private fun TextSize(page: Tab?) {
+    Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Text size", Modifier.weight(1f))
+        IconButton(onClick = { page?.zoom(Step.Out) }, enabled = page != null) { Icon(Icons.Outlined.Remove, "Decrease text size") }
+        Box(
+            Modifier.size(TARGET.dp).clickable(enabled = page != null, onClickLabel = "Reset text size") { page?.zoom(Step.Reset) },
+            contentAlignment = Alignment.Center,
+        ) { Text((page?.zoom ?: Zoom.DEFAULT).toString(), style = MaterialTheme.typography.labelLarge) }
+        IconButton(onClick = { page?.zoom(Step.In) }, enabled = page != null) { Icon(Icons.Outlined.Add, "Increase text size") }
+    }
+}
+
+@Composable
+private fun Tile(
     icon: ImageVector,
-    description: String,
-    enabled: Boolean,
-    highlighted: Boolean = false,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier,
+    compact: Boolean = false,
+    enabled: Boolean = true,
+    checked: Boolean? = null,
+    run: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val tint = when {
-        !enabled -> colors.outline
-        highlighted -> colors.onSurface
-        else -> colors.onSurface
-    }
-    val fill = if (highlighted && enabled) colors.surfaceVariant else Color.Transparent
-    Box(
-        modifier
-            .height(QUICK_BUTTON_HEIGHT)
-            .clip(INNER_SHAPE)
-            .background(fill)
-            .clickable(enabled = enabled, onClickLabel = description, onClick = onClick),
-        contentAlignment = Alignment.Center,
+    val tint = if (!enabled) colors.outline else if (checked == true) colors.onPrimaryContainer else colors.onSurface
+    Column(
+        modifier.clip(CONTROL_SHAPE).background(if (checked == true) colors.primaryContainer else Color.Transparent)
+            .semantics { if (checked != null) toggleableState = ToggleableState(checked) }
+            .clickable(enabled = enabled, onClick = run).heightIn(min = TARGET.dp).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, contentDescription = description, modifier = Modifier.size(QUICK_ICON_SIZE), tint = tint)
+        Icon(icon, if (compact) label else null, Modifier.size(20.dp), tint)
+        if (!compact) Text(label, color = tint, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun QuickBar(browser: Browser, tab: Tab?, page: Tab?, onRun: (() -> Unit) -> Unit) {
-    val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
-    val loading = page != null && page.progress < PROGRESS_DONE
-    val bookmarked = page != null && browser.favorites.contains(page.url)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = SHEET_INSET, vertical = 2.dp)
-            .clip(CONTROL_SHAPE)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-            .padding(2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        QuickAction(
-            icon = Icons.AutoMirrored.Outlined.ArrowBack,
-            description = "Back",
-            enabled = tab?.canGoBack == true,
-            modifier = Modifier.weight(1f),
-        ) {
-            tab?.let { onRun { it.session.goBack() } }
+private fun ActionRow(controller: Controller, actions: List<Command>, columns: Int, compact: Boolean) {
+    Row(Modifier.fillMaxWidth()) {
+        actions.forEach { action ->
+            Tile(controller.icon(action), controller.label(action), Modifier.weight(1f), compact,
+                controller.enabled(action), controller.checked(action)) { controller.run(action) }
         }
-        QuickAction(
-            icon = Icons.AutoMirrored.Outlined.ArrowForward,
-            description = "Forward",
-            enabled = tab?.canGoForward == true,
-            modifier = Modifier.weight(1f),
-        ) {
-            tab?.let { onRun { it.session.goForward() } }
-        }
-        QuickAction(
-            icon = if (loading) Icons.Outlined.Close else Icons.Outlined.Refresh,
-            description = if (loading) "Stop" else "Reload",
-            enabled = page != null,
-            modifier = Modifier.weight(1f),
-        ) {
-            page?.let { current ->
-                onRun { if (loading) current.session.stop() else current.reload() }
-            }
-        }
-        QuickAction(
-            icon = if (bookmarked) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-            description = if (bookmarked) "Remove bookmark" else "Bookmark page",
-            enabled = page != null,
-            highlighted = bookmarked,
-            modifier = Modifier.weight(1f),
-        ) {
-            page?.let { current ->
-                val wasSaved = browser.favorites.contains(current.url)
-                browser.favorites.toggle(current.url, current.title)
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                browser.toast.show(if (wasSaved) "Bookmark removed" else "Bookmarked")
-            }
-        }
-        QuickAction(
-            icon = Icons.Outlined.ContentCopy,
-            description = "Copy URL",
-            enabled = page != null,
-            modifier = Modifier.weight(1f),
-        ) {
-            page?.let { current ->
-                onRun {
-                    copy(context, "Link", current.url, Content.Plain)
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    browser.toast.show("Link copied")
+        if (actions.size < columns) Spacer(Modifier.weight((columns - actions.size).toFloat()))
+    }
+}
+
+@Composable
+private fun ListAction(controller: Controller, action: Command) {
+    val run: (() -> Unit)? = if (controller.enabled(action)) ({ controller.run(action) }) else null
+    Item(controller.icon(action), controller.label(action), run) {
+        controller.checked(action)?.let { Toggle(it, onChange = { run?.invoke() }) }
+    }
+}
+
+@Composable
+private fun MenuBand(controller: Controller, band: Band, columns: Int, capacity: Int) {
+    when (band) {
+        Band.Library -> {
+            library.chunked(capacity).forEach { group ->
+                Row(Modifier.fillMaxWidth()) {
+                    group.forEach { (panel, icon) -> Tile(icon, panel.name, Modifier.weight(1f)) { controller.open(panel) } }
                 }
             }
-        }
-        QuickAction(
-            icon = Icons.Outlined.Share,
-            description = "Share",
-            enabled = page != null,
-            modifier = Modifier.weight(1f),
-        ) {
-            page?.let { current -> onRun { shareUrl(context, current.url) } }
-        }
-    }
-}
-
-@Composable
-private fun ZoomButton(icon: ImageVector, description: String, onClick: (() -> Unit)?) {
-    val colors = MaterialTheme.colorScheme
-    IconButton(enabled = onClick != null, onClick = onClick ?: {}, modifier = Modifier.size(ZOOM_BUTTON_SIZE), shape = CONTROL_SHAPE) {
-        Icon(icon, contentDescription = description, Modifier.size(ICON_SIZE), tint = if (onClick != null) colors.onSurface else colors.outline)
-    }
-}
-
-@Composable
-private fun ZoomLevel(zoom: Zoom, onReset: (() -> Unit)?) {
-    val colors = MaterialTheme.colorScheme
-    Text(
-        zoom.toString(),
-        color = if (onReset != null) colors.onSurface else colors.outline,
-        textAlign = TextAlign.Center,
-        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-        modifier = Modifier
-            .width(ZOOM_LEVEL_WIDTH)
-            .clip(CONTROL_SHAPE)
-            .clickable(enabled = onReset != null, onClick = onReset ?: {})
-            .padding(vertical = 8.dp),
-    )
-}
-
-@Composable
-private fun ZoomBand(tab: Tab?) {
-    val stepper = { step: Step -> tab?.let { { it.zoom(step) } } }
-    Line(leading = { Glyph(Icons.Outlined.ZoomIn) }, label = "Text size") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ZoomButton(Icons.Outlined.Remove, "Zoom out", stepper(Step.Out))
-            ZoomLevel(tab?.zoom ?: Zoom.DEFAULT, stepper(Step.Reset))
-            ZoomButton(Icons.Outlined.Add, "Zoom in", stepper(Step.In))
-        }
-    }
-}
-
-@Composable
-private fun ForceDark(browser: Browser, page: Tab?) {
-    val settings = browser.settings
-    val forceDark = settings.forceDark
-    val site = page?.let { Site.of(it.url) }
-    if (page == null || site == null) return Item(Icons.Outlined.DarkMode, "Force dark mode", onClick = null)
-    val toggle = { settings.forceDark = forceDark.toggle(site, page.retention) }
-    Item(Icons.Outlined.DarkMode, "Force dark mode", onClick = toggle) {
-        Toggle(forceDark.on(site, page.retention), onChange = { toggle() })
-    }
-}
-
-@Composable
-fun MenuSheet(browser: Browser, onOpen: (Panel) -> Unit, onDismiss: () -> Unit) {
-    val tab = browser.tab
-    val page = tab?.takeUnless { it.blank }
-    val activity = LocalActivity.current
-    val settings = browser.settings
-    val run = { action: () -> Unit ->
-        action()
-        onDismiss()
-    }
-    val quickBarAtTop = settings.addressBar == Edge.Top
-    MenuPanel(settings.menuStyle, settings.menuSide, settings.addressBar, onDismiss, popupWidth = MENU_POPUP_WIDTH) {
-        if (quickBarAtTop) {
-            QuickBar(browser, tab, page, onRun = run)
-            Divider(Modifier.padding(horizontal = SHEET_INSET))
-        }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = SHEET_INSET),
-        ) {
-            Item(Icons.Outlined.Add, "New Tab", onClick = { run { browser.open() } })
-            Item(Icons.Outlined.VisibilityOff, "New Private Tab", onClick = { run { browser.openPrivate() } })
-            Divider()
-            Item(Icons.Outlined.History, "History", onClick = { onOpen(Panel.History) })
-            Item(Icons.Outlined.Bookmarks, "Bookmarks", onClick = { onOpen(Panel.Bookmarks) })
-            Item(Icons.Outlined.Download, "Downloads", onClick = { onOpen(Panel.Downloads) })
-            Item(Icons.Outlined.Key, "Passwords", onClick = { onOpen(Panel.Passwords) })
-            Divider()
-            ZoomBand(tab)
-            Divider()
-            val externalApp = remember(page?.url) { page?.url?.let(browser.apps::resolveWebApp) }
-            if (page != null && externalApp != null) {
-                Item(
-                    Icons.AutoMirrored.Outlined.OpenInNew,
-                    "Open in ${externalApp.label}",
-                    onClick = {
-                        run {
-                            if (!browser.apps.open(page.url, externalApp.packageName)) {
-                                browser.apps.unavailable()
-                            }
-                        }
-                    },
-                )
+            val page = controller.page
+            val apps = controller.browser.apps
+            val app = remember(page?.url) { page?.url?.let(apps::resolveWebApp) }
+            if (page != null && app != null) {
+                Item(Icons.AutoMirrored.Outlined.OpenInNew, "Open in ${app.label}", onClick = {
+                    controller.leave { if (!apps.open(page.url, app.packageName)) apps.unavailable() }
+                })
             }
-            Item(Icons.Outlined.Search, "Find in Page", onClick = page?.let { { onOpen(Panel.Find) } })
-            Item(Icons.AutoMirrored.Outlined.ChromeReaderMode, "Reader Mode", onClick = page?.let { { run(it::toggleReader) } }) {
-                page?.let { current -> Toggle(current.inReaderMode, onChange = { run(current::toggleReader) }) }
-            }
-            Item(
-                Icons.Outlined.Print,
-                "Print / Save as PDF",
-                onClick = if (page != null && activity != null) {
-                    { run { printPage(activity, page, browser.scope, browser.toast::show) } }
-                } else {
-                    null
-                },
-            )
-            Item(Icons.Outlined.DesktopWindows, "Desktop Site", onClick = page?.let { { run(it::toggleDesktop) } }) {
-                page?.let { current -> Toggle(current.desktop, onChange = { run(current::toggleDesktop) }) }
-            }
-            ForceDark(browser, page)
             Divider()
-            Item(Icons.Outlined.Settings, "Settings", onClick = { onOpen(Panel.Settings) })
         }
-        if (!quickBarAtTop) {
-            Divider(Modifier.padding(horizontal = SHEET_INSET))
-            QuickBar(browser, tab, page, onRun = run)
+        is Band.Actions -> if (band.tiles) ActionRow(controller, band.items, columns, false) else ListAction(controller, band.items.single())
+        Band.TextSize -> TextSize(controller.page)
+        Band.Receipt -> Receipt(controller)
+        Band.Quick -> {
+            Divider()
+            val items = controller.browser.settings.layout.quick
+            val rowSize = if (items.size <= capacity) items.size else minOf(capacity, (items.size + 1) / 2)
+            items.chunked(rowSize).forEach { ActionRow(controller, it, it.size, true) }
+        }
+        Band.Customize -> Item(Icons.Outlined.Tune, "Customize", onClick = { controller.open(Panel.Customize) })
+    }
+}
+
+@Composable
+fun MenuSheet(controller: Controller, width: Int, onDismiss: () -> Unit) {
+    val settings = controller.browser.settings
+    MenuPanel(settings.menuStyle, settings.menuSide, settings.menuEdge, onDismiss) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            val columns = (maxWidth.value / 92).toInt().coerceIn(1, 4)
+            val capacity = (maxWidth.value / TARGET).toInt().coerceAtLeast(1)
+            val bands = settings.layout.bands(width, columns)
+            val fixed = if (maxHeight >= 280.dp) 2 else 0
+            Column {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    bands.dropLast(fixed).forEach { MenuBand(controller, it, columns, capacity) }
+                }
+                bands.takeLast(fixed).forEach { MenuBand(controller, it, columns, capacity) }
+            }
         }
     }
 }
