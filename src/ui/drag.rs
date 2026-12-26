@@ -25,7 +25,7 @@ const SPACE_TARGET_ALPHA: u8 = 0x40;
 pub struct Dragged<T> {
     payload: T,
     label: SharedString,
-    colors: &'static Colors,
+    colors: Colors,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -61,7 +61,7 @@ enum Mark {
 
 impl<T: 'static> Render for Dragged<T> {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        surface(self.colors)
+        surface(&self.colors)
             .max_w(px(PREVIEW_MAX_WIDTH_PX))
             .px_3()
             .py_1()
@@ -229,7 +229,7 @@ impl Browser {
         let dragged = Dragged {
             payload,
             label: label.into(),
-            colors: self.colors(),
+            colors: *self.colors(),
         };
         element.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
     }

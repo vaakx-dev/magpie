@@ -1,6 +1,8 @@
-use super::icon::Icon;
+use gpui::{Context, Div, div, prelude::*, px, rgba};
 
-use crate::storage::session::{Link, Session, Space, SpaceId};
+use super::{browser::Browser, frame, icon::Icon};
+
+use crate::storage::session::{Link, Session, Space, SpaceId, SpaceTheme};
 
 pub struct Theme {
     pub name: &'static str,
@@ -85,5 +87,59 @@ pub fn prepare(session: &mut Session) {
         if space.active_tab().is_none() {
             space.active = space.today.first().map(|tab| tab.id);
         }
+    }
+}
+
+const SWATCHES: [SpaceTheme; 7] = [
+    SpaceTheme::Monochrome,
+    SpaceTheme::Solid([58, 136, 237]),
+    SpaceTheme::Solid([34, 172, 124]),
+    SpaceTheme::Solid([225, 119, 67]),
+    SpaceTheme::Gradient([51, 99, 243], [46, 199, 163]),
+    SpaceTheme::Gradient([142, 87, 242], [229, 92, 149]),
+    SpaceTheme::Gradient([241, 97, 99], [246, 183, 69]),
+];
+
+fn swatch(theme: SpaceTheme) -> gpui::Background {
+    let opaque = |[r, g, b]: [u8; 3]| u32::from_be_bytes([r, g, b, 255]);
+    match theme {
+        SpaceTheme::Monochrome => frame::background(0xeeeeeeff, Some(0x141414ff)),
+        SpaceTheme::Solid(color) => frame::background(opaque(color), None),
+        SpaceTheme::Gradient(start, end) => frame::background(opaque(start), Some(opaque(end))),
+    }
+}
+
+impl Browser {
+    pub(super) fn theme_picker(
+        &self,
+        id: SpaceId,
+        selected: SpaceTheme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let ink = rgba(self.colors().text);
+        let swatches = SWATCHES.into_iter().enumerate().map(|(index, theme)| {
+            div()
+                .id(("space-color", index))
+                .size(px(28.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .hover(move |button| button.border_color(ink))
+                .when(theme == selected, |button| button.border_color(ink))
+                .child(div().size(px(20.0)).rounded_full().bg(swatch(theme)))
+                .on_click(cx.listener(move |browser, _, window, cx| {
+                    browser.dismiss_popover(window, cx);
+                    if let Some(space) = browser.store.session.space_mut(id) {
+                        space.color_theme = theme;
+                        browser.save_session();
+                        cx.notify();
+                    }
+                }))
+        });
+        div().flex().justify_between().px_1().children(swatches)
     }
 }
