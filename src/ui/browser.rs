@@ -742,7 +742,9 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.edit_address(window, cx);
+        self.address_edit = None;
+        let address = self.current_address(cx);
+        self.show_palette(Mode::Everything(Target::Current), address, window, cx);
     }
 
     pub(super) fn back(&mut self, _: &Back, _: &mut Window, cx: &mut Context<Self>) {
@@ -865,6 +867,7 @@ impl Browser {
             return;
         };
         cx.write_to_clipboard(ClipboardItem::new_string(url));
+        self.show_notice(self.text(Text::CopiedCurrentUrl).to_owned(), cx);
     }
 
     fn next_space_action(&mut self, _: &NextSpace, _: &mut Window, cx: &mut Context<Self>) {

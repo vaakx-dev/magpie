@@ -83,11 +83,49 @@ fn a_rule_covers_only_its_own_origin_and_kind_and_the_last_one_wins() {
     ] {
         assert_eq!(
             permissions.state(&origin(neighbour), Kind::Notifications),
-            State::Ask,
+            State::Block,
             "{neighbour}"
         );
     }
     assert_eq!(permissions.sites().len(), 1);
+}
+
+#[test]
+fn notifications_default_to_quiet_block_while_preserving_explicit_overrides() {
+    let folder = tempfile::tempdir().unwrap();
+    let site = origin("https://alerts.example");
+    let chat = origin("https://chat.example");
+    fs::write(
+        folder.path().join("permissions.conf"),
+        "https://alerts.example notifications = allow\n\
+         https://chat.example notifications = block\n",
+    )
+    .unwrap();
+
+    let mut permissions = Permissions::open(folder.path());
+    assert_eq!(
+        permissions.state(&origin("https://fresh.example"), Kind::Notifications),
+        State::Block
+    );
+    assert_eq!(
+        permissions.state(&origin("https://fresh.example"), Kind::Camera),
+        State::Ask
+    );
+    assert_eq!(permissions.state(&site, Kind::Notifications), State::Allow);
+    assert_eq!(permissions.state(&chat, Kind::Notifications), State::Block);
+
+    permissions
+        .set(&chat, Kind::Notifications, State::Ask)
+        .unwrap();
+    permissions
+        .set(&site, Kind::Notifications, State::Block)
+        .unwrap();
+
+    let reopened = Permissions::open(folder.path());
+    assert_eq!(reopened.state(&chat, Kind::Notifications), State::Ask);
+    assert_eq!(reopened.state(&site, Kind::Notifications), State::Block);
+    let stored = fs::read_to_string(folder.path().join("permissions.conf")).unwrap();
+    assert_eq!(stored, "https://chat.example notifications = ask\n");
 }
 
 #[test]

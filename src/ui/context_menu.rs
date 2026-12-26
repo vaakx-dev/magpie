@@ -873,7 +873,10 @@ impl Browser {
             }
             Action::NewSpace => self.new_space(cx),
             Action::ArchiveToday => self.archive_today(cx),
-            Action::Copy(url) => cx.write_to_clipboard(ClipboardItem::new_string(url)),
+            Action::Copy(url) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(url));
+                self.show_notice(self.text(Text::CopiedCurrentUrl).to_owned(), cx);
+            }
             Action::Close(id) => self.close(id, cx),
             Action::CloseOthers(id) => self.close_other_tabs(id, cx),
             Action::CloseBelow(id) => self.close_tabs_below(id, cx),

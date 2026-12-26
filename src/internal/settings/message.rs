@@ -97,6 +97,10 @@ pub enum Message {
         kind: Kind,
         state: State,
     },
+    ResetPermission {
+        origin: Origin,
+        kind: Kind,
+    },
     ChooseDownloadFolder,
     ClearBrowsingData,
     OpenDataFolder,

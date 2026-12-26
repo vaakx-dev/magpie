@@ -6,6 +6,13 @@ use super::clock::Epoch;
 use super::query::Query;
 use super::session::{Session, Space, SpaceId, Tab, TabId};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Batch {
+    pub space: SpaceId,
+    pub tabs: Vec<TabId>,
+    pub active: Option<TabId>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Archived {
     pub tab: Tab,
@@ -52,6 +59,63 @@ impl Archive {
         self.list()
             .filter(|entry| query.matches(entry.tab.title(), entry.tab.url()))
             .collect()
+    }
+
+    pub fn archive_space_today(
+        &mut self,
+        session: &mut Session,
+        space_id: SpaceId,
+        now: Epoch,
+    ) -> Option<Batch> {
+        let space = session.space_mut(space_id)?;
+        if space.today.is_empty() {
+            return None;
+        }
+        let active = space
+            .active
+            .filter(|id| space.today.iter().any(|tab| tab.id == *id));
+        if active.is_some() {
+            space.active = None;
+        }
+        let mut tabs = Vec::with_capacity(space.today.len());
+        for tab in space.today.drain(..) {
+            tabs.push(tab.id);
+            self.tabs.push(Archived {
+                tab,
+                space: space_id,
+                archived: now,
+            });
+        }
+        Some(Batch {
+            space: space_id,
+            tabs,
+            active,
+        })
+    }
+
+    pub fn restore_batch(&mut self, batch: &Batch, session: &mut Session, now: Epoch) -> bool {
+        let Some(space) = session.home(batch.space) else {
+            return false;
+        };
+        let mut restored = Vec::with_capacity(batch.tabs.len());
+        for id in &batch.tabs {
+            let Some(index) = self.tabs.iter().position(|entry| entry.tab.id == *id) else {
+                continue;
+            };
+            let mut entry = self.tabs.remove(index);
+            entry.tab.last_active = now;
+            restored.push(entry.tab);
+        }
+        if restored.is_empty() {
+            return false;
+        }
+        space.today.extend(restored);
+        if let Some(active) = batch.active
+            && space.tab(active).is_some()
+        {
+            space.active = Some(active);
+        }
+        true
     }
 
     pub fn restore(&mut self, id: TabId, session: &mut Session, now: Epoch) -> Option<SpaceId> {

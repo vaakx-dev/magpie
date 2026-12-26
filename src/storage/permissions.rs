@@ -91,6 +91,15 @@ impl Kind {
         }
     }
 
+    pub fn default_state(self) -> State {
+        match self {
+            Self::Notifications => State::Block,
+            Self::Camera | Self::Microphone | Self::Location | Self::Clipboard | Self::Popups => {
+                State::Ask
+            }
+        }
+    }
+
     fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
     }
@@ -202,13 +211,20 @@ fn rule(line: &str) -> Option<(Origin, Kind, State)> {
 }
 
 fn parse(text: &str) -> BTreeMap<Origin, Rules> {
-    text.lines()
-        .filter_map(rule)
-        .filter(|(_, _, state)| *state != State::Ask)
-        .fold(BTreeMap::new(), |mut sites, (origin, kind, state)| {
-            sites.entry(origin).or_default().insert(kind, state);
-            sites
-        })
+    let mut sites = BTreeMap::<Origin, Rules>::new();
+    for (origin, kind, state) in text.lines().filter_map(rule) {
+        let rules = sites.entry(origin).or_default();
+        match state == kind.default_state() {
+            true => {
+                rules.remove(&kind);
+            }
+            false => {
+                rules.insert(kind, state);
+            }
+        }
+    }
+    sites.retain(|_, rules| !rules.is_empty());
+    sites
 }
 
 fn read(path: &Path) -> io::Result<BTreeMap<Origin, Rules>> {
@@ -259,7 +275,7 @@ impl Permissions {
             .get(origin)
             .and_then(|rules| rules.get(&kind))
             .copied()
-            .unwrap_or_default()
+            .unwrap_or_else(|| kind.default_state())
     }
 
     pub fn set(&mut self, origin: &Origin, kind: Kind, state: State) -> io::Result<()> {
@@ -267,9 +283,9 @@ impl Permissions {
             return Ok(());
         }
         let rules = self.sites.entry(origin.clone()).or_default();
-        match state {
-            State::Ask => rules.remove(&kind),
-            State::Allow | State::Block => rules.insert(kind, state),
+        match state == kind.default_state() {
+            true => rules.remove(&kind),
+            false => rules.insert(kind, state),
         };
         self.sites.retain(|_, rules| !rules.is_empty());
         self.save()

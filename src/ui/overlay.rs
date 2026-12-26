@@ -64,16 +64,19 @@ impl Browser {
                 .right(px(EDGE_PX + SCROLLBAR_CLEARANCE_PX))
                 .child(toast)
         });
-        let notice = self.notice_toast().map(|toast| {
-            div()
-                .absolute()
-                .bottom(px(EDGE_PX))
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .child(toast)
-        });
+        let notice = self
+            .status_toast(cx)
+            .or_else(|| self.notice_toast().map(IntoElement::into_any_element))
+            .map(|toast| {
+                div()
+                    .absolute()
+                    .bottom(px(EDGE_PX))
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .child(toast)
+            });
         [download, notice]
     }
 

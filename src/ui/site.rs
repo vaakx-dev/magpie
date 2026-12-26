@@ -241,7 +241,10 @@ impl Browser {
             .map(|kind| Setting {
                 origin: origin.clone(),
                 kind,
-                state: rules.get(&kind).copied().unwrap_or_default(),
+                state: rules
+                    .get(&kind)
+                    .copied()
+                    .unwrap_or_else(|| kind.default_state()),
             })
             .collect()
     }

@@ -371,3 +371,89 @@ fn command_bar_search_ranks_open_tabs_first_and_merges_duplicates() {
     assert_eq!(both_terms[0].url, "https://docs.example.com/guide");
     assert!(store.search("nothing-matches", &open, now).is_empty());
 }
+
+#[test]
+fn clearing_today_in_one_space_archives_batch_and_undo_restores_order_and_active() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = Store::open(folder.path()).unwrap();
+
+    let mut work = Space::new(SpaceId(1), "Work", "Work");
+    work.pinned.push(Pinned::Tab(tab(
+        10,
+        "https://pinned.example.com/",
+        "Pinned",
+        START,
+    )));
+    work.today
+        .push(tab(1, "https://one.example.com/", "One", START));
+    work.today
+        .push(tab(2, "https://two.example.com/", "Two", START));
+    work.today
+        .push(tab(3, "https://three.example.com/", "Three", START));
+    work.active = Some(TabId(2));
+
+    let mut personal = Space::new(SpaceId(2), "Personal", "Personal");
+    personal
+        .today
+        .push(tab(20, "https://personal.example.com/", "Personal", START));
+    personal.active = Some(TabId(20));
+
+    store.session.spaces.push(work);
+    store.session.spaces.push(personal);
+    store.session.active = Some(SpaceId(1));
+
+    let batch = store
+        .archive_space_today(SpaceId(1), START.after(HOUR))
+        .unwrap();
+    assert_eq!(batch.space, SpaceId(1));
+    assert_eq!(batch.tabs, vec![TabId(1), TabId(2), TabId(3)]);
+    assert_eq!(batch.active, Some(TabId(2)));
+    assert!(store.session.space(SpaceId(1)).unwrap().today.is_empty());
+    assert_eq!(store.session.space(SpaceId(1)).unwrap().active, None);
+    assert_eq!(store.session.space(SpaceId(2)).unwrap().today.len(), 1);
+    assert_eq!(store.archive.list().count(), 3);
+    assert!(
+        store
+            .archive_space_today(SpaceId(1), START.after(HOUR))
+            .is_none()
+    );
+
+    assert!(store.restore_batch(&batch, START.after(DAY)));
+    let work = store.session.space(SpaceId(1)).unwrap();
+    let restored_ids: Vec<TabId> = work.today.iter().map(|tab| tab.id).collect();
+    assert_eq!(restored_ids, vec![TabId(1), TabId(2), TabId(3)]);
+    assert_eq!(work.active, Some(TabId(2)));
+    assert_eq!(store.archive.list().count(), 0);
+}
+
+#[test]
+fn clearing_today_keeps_pinned_active_tab_untouched_across_undo() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = Store::open(folder.path()).unwrap();
+
+    let mut work = Space::new(SpaceId(1), "Work", "Work");
+    work.pinned.push(Pinned::Tab(tab(
+        10,
+        "https://pinned.example.com/",
+        "Pinned",
+        START,
+    )));
+    work.today
+        .push(tab(1, "https://one.example.com/", "One", START));
+    work.active = Some(TabId(10));
+    store.session.spaces.push(work);
+
+    let batch = store
+        .archive_space_today(SpaceId(1), START.after(HOUR))
+        .unwrap();
+    assert_eq!(batch.active, None);
+    assert_eq!(
+        store.session.space(SpaceId(1)).unwrap().active,
+        Some(TabId(10))
+    );
+
+    assert!(store.restore_batch(&batch, START.after(DAY)));
+    let work = store.session.space(SpaceId(1)).unwrap();
+    assert_eq!(work.today.len(), 1);
+    assert_eq!(work.active, Some(TabId(10)));
+}

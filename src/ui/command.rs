@@ -279,7 +279,7 @@ impl EventEmitter<Outcome> for CommandBar {}
 impl CommandBar {
     pub fn new(options: Options, sources: Sources, cx: &mut Context<Self>) -> Self {
         let placeholder = options.locale.text(placeholder(options.mode));
-        let field = cx.new(|cx| Field::new(placeholder, &options.text, cx));
+        let field = cx.new(|cx| Field::new(placeholder, &options.text, cx).with_all_selected());
         let changes = cx.subscribe(&field, |bar: &mut Self, _, _: &Changed, cx| {
             bar.selected = 0;
             cx.notify();

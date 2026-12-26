@@ -222,7 +222,7 @@ const PAGE_TEXT: [Text; 195] = [
     Text::DeleteProfileWarning,
 ];
 
-const REMEMBERED: [permissions::State; 2] = [permissions::State::Allow, permissions::State::Block];
+const REMEMBERED: [permissions::State; 3] = permissions::State::ALL;
 
 pub struct Snapshot<'a> {
     pub settings: &'a Settings,

@@ -369,6 +369,10 @@ pub enum Text {
     HideSidebar,
     ShowDownloads,
     ClearFinished,
+    CopiedCurrentUrl,
+    ArchivedOneTab,
+    ArchivedTabs,
+    Undo,
 }
 
 impl Text {
@@ -3064,6 +3068,38 @@ impl Text {
                 "Abgeschlossene löschen",
                 "完了済みを消去",
                 "清除已完成项",
+            ],
+            Self::CopiedCurrentUrl => [
+                "Copied Current URL",
+                "URL actual copiada",
+                "URL actuelle copiée",
+                "Aktuelle URL kopiert",
+                "現在の URL をコピーしました",
+                "已复制当前网址",
+            ],
+            Self::ArchivedOneTab => [
+                "Archived 1 tab",
+                "1 pestaña archivada",
+                "1 onglet archivé",
+                "1 Tab archiviert",
+                "1 件のタブをアーカイブしました",
+                "已归档 1 个标签页",
+            ],
+            Self::ArchivedTabs => [
+                "Archived {} tabs",
+                "{} pestañas archivadas",
+                "{} onglets archivés",
+                "{} Tabs archiviert",
+                "{} 件のタブをアーカイブしました",
+                "已归档 {} 个标签页",
+            ],
+            Self::Undo => [
+                "Undo",
+                "Deshacer",
+                "Annuler",
+                "Rückgängig",
+                "元に戻す",
+                "撤销",
             ],
         }
     }

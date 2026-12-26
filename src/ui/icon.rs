@@ -99,6 +99,7 @@ icons! {
     User => "user",
     Timer => "timer",
     LogOut => "log-out",
+    LoaderCircle => "loader-circle",
 }
 
 pub const ICON_PX: f32 = 16.0;
