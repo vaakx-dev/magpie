@@ -8,7 +8,6 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NoEncryption
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storage
@@ -39,7 +38,6 @@ private val KIND_ICONS = mapOf(
     Kind.Location to Icons.Outlined.LocationOn,
     Kind.Notifications to Icons.Outlined.Notifications,
     Kind.Storage to Icons.Outlined.Storage,
-    Kind.Autoplay to Icons.Outlined.PlayCircle,
 )
 
 private fun connection(tab: Tab): Pair<ImageVector, String> =

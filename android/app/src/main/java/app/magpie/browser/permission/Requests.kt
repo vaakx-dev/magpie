@@ -33,6 +33,12 @@ class SystemRequest(val permissions: Array<String>, private val callback: GeckoS
 private fun contentValue(decision: Decision): Int =
     if (decision == Decision.Allow) ContentPermission.VALUE_ALLOW else ContentPermission.VALUE_DENY
 
+private fun autoplayDecision(permission: Int): Int? = when (permission) {
+    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> ContentPermission.VALUE_ALLOW
+    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE -> ContentPermission.VALUE_DENY
+    else -> null
+}
+
 private fun MediaSource.mediaKind(): Kind? = when (source) {
     MediaSource.SOURCE_CAMERA -> Kind.Camera
     MediaSource.SOURCE_MICROPHONE -> Kind.Microphone
@@ -52,13 +58,21 @@ class Requests(private val memory: Permissions?) : GeckoSession.PermissionDelega
         systems.clear()
     }
 
-    override fun onContentPermissionRequest(session: GeckoSession, permission: ContentPermission): GeckoResult<Int>? {
-        if (permission.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE) {
-            return GeckoResult.fromValue(ContentPermission.VALUE_ALLOW)
+    internal fun resolveContent(permission: Int, uri: String, complete: (Int) -> Unit): Boolean {
+        autoplayDecision(permission)?.let {
+            complete(it)
+            return true
         }
-        val kind = Kind.of(permission.permission) ?: return super.onContentPermissionRequest(session, permission)
+        val kind = Kind.of(permission) ?: return false
+        ask(uri, setOf(kind)) { decision -> complete(contentValue(decision)) }
+        return true
+    }
+
+    override fun onContentPermissionRequest(session: GeckoSession, permission: ContentPermission): GeckoResult<Int>? {
         val result = GeckoResult<Int>()
-        ask(permission.uri, setOf(kind)) { decision -> result.complete(contentValue(decision)) }
+        if (!resolveContent(permission.permission, permission.uri, result::complete)) {
+            return super.onContentPermissionRequest(session, permission)
+        }
         return result
     }
 
