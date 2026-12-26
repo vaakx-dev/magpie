@@ -274,6 +274,10 @@ impl Tab {
         self.focused
     }
 
+    pub fn pane(&self, index: usize) -> Option<&Pane> {
+        self.panes.get(index)
+    }
+
     pub fn pane_mut(&mut self, index: usize) -> Option<&mut Pane> {
         self.panes.get_mut(index)
     }

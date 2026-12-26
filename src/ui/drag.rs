@@ -376,7 +376,7 @@ impl Browser {
         if !self.split_drop || self.fullscreen.active() {
             return None;
         }
-        let colors = self.colors();
+        let colors = *self.colors();
         let ratio = if self.split_active() {
             self.split_divider.ratio
         } else {

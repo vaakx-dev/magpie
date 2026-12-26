@@ -1,5 +1,13 @@
 use super::*;
-use crate::ui::session::host;
+use crate::{
+    config::desktop::Chrome,
+    ui::{frame, session::host, surface},
+};
+
+const PEEK_ZONE_PX: f32 = 10.0;
+const COMMAND_BAR_TOP_PX: f32 = 96.0;
+const POPOVER_SPACING_PX: f32 = 8.0;
+const POPOVER_OFFSET_PX: f32 = TOP_BAR_HEIGHT_PX + POPOVER_SPACING_PX;
 
 impl Browser {
     fn pane_bar(&self, index: usize, url: &str, cx: &mut Context<Self>) -> impl IntoElement {
@@ -64,14 +72,6 @@ impl Browser {
     }
 }
 
-const PEEK_ZONE_PX: f32 = 10.0;
-const COMMAND_BAR_TOP_PX: f32 = 96.0;
-const POPOVER_SPACING_PX: f32 = 8.0;
-const POPOVER_OFFSET_PX: f32 = TOP_BAR_HEIGHT_PX + POPOVER_SPACING_PX;
-
-use crate::ui::{frame, surface};
-
-use crate::config::desktop::Chrome;
 impl Browser {
     fn frame_inset(&self) -> f32 {
         if self.layout().chrome() == Chrome::Zen {
@@ -80,6 +80,7 @@ impl Browser {
             self.desktop().inset() as f32
         }
     }
+
     fn page_radius(&self) -> f32 {
         if self.layout().chrome() == Chrome::Zen {
             0.0
@@ -87,6 +88,7 @@ impl Browser {
             self.desktop().radius() as f32
         }
     }
+
     fn panes(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let colors = self.colors();
         if let Some(card) = self.preview_card(cx) {
@@ -147,7 +149,8 @@ impl Browser {
                     corner_px,
                 ))
                 .when(two_up, |pane| {
-                    pane.child(self.pane_bar(index, &tab.panes()[index].url, cx))
+                    let url = tab.pane(index).map_or("", |pane| pane.url.as_str());
+                    pane.child(self.pane_bar(index, url, cx))
                 })
                 .child(self.top_overlays(banners.take(), Some(&pane.view), cx))
                 .children(self.login_dropdown(&pane.view, cx));
@@ -255,6 +258,7 @@ impl Browser {
         if window.is_window_hovered() {
             return;
         }
+        self.hovered_pane = None;
         self.peek = Peek::default();
         self.resize.leave();
         self.tiles.leave();
