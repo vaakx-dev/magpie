@@ -1,7 +1,5 @@
 package app.magpie.browser.menu
 
-import android.content.Context
-import android.content.Intent
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,9 +18,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Download
@@ -43,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +61,9 @@ import app.magpie.browser.browser.Step
 import app.magpie.browser.browser.Tab
 import app.magpie.browser.browser.Zoom
 import app.magpie.browser.browser.printPage
+import app.magpie.browser.clipboard.Content
+import app.magpie.browser.clipboard.copy
+import app.magpie.browser.external.shareUrl
 import app.magpie.browser.settings.Edge
 import app.magpie.browser.site.Site
 import app.magpie.browser.theme.CONTROL_SHAPE
@@ -73,11 +77,6 @@ private val ZOOM_BUTTON_SIZE = 36.dp
 private val QUICK_BUTTON_HEIGHT = 40.dp
 private val QUICK_ICON_SIZE = 18.dp
 private val SHEET_INSET = 10.dp
-
-private fun shareUrl(context: Context, url: String) {
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
-    context.startActivity(Intent.createChooser(send, null))
-}
 
 @Composable
 private fun QuickAction(
@@ -161,6 +160,20 @@ private fun QuickBar(browser: Browser, tab: Tab?, page: Tab?, onRun: (() -> Unit
                 browser.favorites.toggle(current.url, current.title)
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 browser.toast.show(if (wasSaved) "Bookmark removed" else "Bookmarked")
+            }
+        }
+        QuickAction(
+            icon = Icons.Outlined.ContentCopy,
+            description = "Copy URL",
+            enabled = page != null,
+            modifier = Modifier.weight(1f),
+        ) {
+            page?.let { current ->
+                onRun {
+                    copy(context, "Link", current.url, Content.Plain)
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    browser.toast.show("Link copied")
+                }
             }
         }
         QuickAction(
@@ -255,6 +268,20 @@ fun MenuSheet(browser: Browser, onOpen: (Panel) -> Unit, onDismiss: () -> Unit) 
             Divider()
             ZoomBand(tab)
             Divider()
+            val externalApp = remember(page?.url) { page?.url?.let(browser.apps::resolveWebApp) }
+            if (page != null && externalApp != null) {
+                Item(
+                    Icons.AutoMirrored.Outlined.OpenInNew,
+                    "Open in ${externalApp.label}",
+                    onClick = {
+                        run {
+                            if (!browser.apps.open(page.url, externalApp.packageName)) {
+                                browser.apps.unavailable()
+                            }
+                        }
+                    },
+                )
+            }
             Item(Icons.Outlined.Search, "Find in Page", onClick = page?.let { { onOpen(Panel.Find) } })
             Item(Icons.AutoMirrored.Outlined.ChromeReaderMode, "Reader Mode", onClick = page?.let { { run(it::toggleReader) } }) {
                 page?.let { current -> Toggle(current.inReaderMode, onChange = { run(current::toggleReader) }) }

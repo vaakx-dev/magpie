@@ -96,6 +96,8 @@ class Browser(private val context: Context) {
 
     val playing: Tab? get() = tabs.find { it.media?.playing == true } ?: tabs.find { it.media != null }
 
+    val hasPrivateTabs: Boolean get() = tabs.any { it.space.profile == Profile.Private }
+
     init {
         scope.launch { history.load() }
         engine.install(::connect)
@@ -127,11 +129,14 @@ class Browser(private val context: Context) {
         return tab
     }
 
-    fun adopt(space: Space, uri: String = ""): Tab = place(create(space).also { it.prepareAdopt(uri) })
+    fun adopt(space: Space, uri: String = "", openerTabId: Long? = null): Tab {
+        val origin = openerTabId?.let(TabOrigin::Opener) ?: TabOrigin.User
+        return place(create(space, origin).also { it.prepareAdopt(uri) })
+    }
 
     fun openLink(address: String) {
         val target = space.takeIf { it.profile is Profile.Named } ?: spaces.saved.first()
-        val tab = create(target).also { it.restore(SavedTab(clean(address), "")) }
+        val tab = create(target, TabOrigin.External).also { it.restore(SavedTab(clean(address), "")) }
         linked = place(tab).id
         saveTabs()
     }
@@ -182,27 +187,62 @@ class Browser(private val context: Context) {
         val active = closing.distinct().filter { it in tabs }
         if (active.isEmpty()) return
         val before = tabs.toList()
-        var savedCount = 0
-        active.forEach { tab ->
-            if (tab.saveable) savedCount++
-            keepForUndo(tab)
-            tabs -= tab
+        val saveable = active.filter { it.saveable }.sortedBy(before::indexOf)
+        val closedEntries = saveable.map { ClosedTab(it.space.id, it.saved, before.indexOf(it)) }
+        if (closedEntries.isNotEmpty()) {
+            val activeTab = this.tab?.takeIf { it in saveable }
+                ?: saveable.firstOrNull { selected[it.space.id] == it }
+                ?: saveable.last()
+            keepForUndo(ClosedBatch(closedEntries, activeTab.key, activeTab.space.id))
         }
+        tabs -= active.toSet()
         settle(active, before)
         saveTabs()
-        if (savedCount > 0) {
-            val label = if (savedCount == 1) "Tab closed" else "$savedCount tabs closed"
+        if (closedEntries.isNotEmpty()) {
+            val label = if (closedEntries.size == 1) "Tab closed" else "${closedEntries.size} tabs closed"
             toast.show(label, actionLabel = "Undo", onAction = ::undo)
         }
     }
 
+    fun closeToOpener(tab: Tab, openerTabId: Long) {
+        if (tab !in tabs) return
+        val opener = tabs.find { it.id == openerTabId && it != tab }
+        discard(listOf(tab))
+        if (opener != null) {
+            select(opener)
+            saveTabs()
+        }
+    }
+
+    fun closeQuietly(tab: Tab) {
+        if (tab !in tabs) return
+        discard(listOf(tab))
+    }
+
     fun undo() {
-        val last = closed.pop() ?: return
-        val space = spaces.saved.find { it.id == last.space } ?: return
-        val restored = restore(space, last.tab, last.index.coerceIn(0, tabs.size))
-        scope.launch { restored.loadPreview() }
-        select(restored)
+        val batch = closed.pop() ?: return
+        val restored = mutableListOf<Pair<ClosedTab, Tab>>()
+        batch.tabs.sortedBy(ClosedTab::index).forEach { entry ->
+            val targetSpace = spaces.saved.find { it.id == entry.space } ?: return@forEach
+            val tab = restore(targetSpace, entry.tab, entry.index.coerceIn(0, tabs.size))
+            scope.launch { tab.loadPreview() }
+            restored += entry to tab
+        }
+        if (restored.isEmpty()) return
+        restored.forEach { (entry, tab) ->
+            if (selected[entry.space] == null) selected[entry.space] = tab
+        }
+        val primary = restored.find { it.first.tab.key == batch.selectedKey }?.second
+            ?: restored.lastOrNull { it.first.space == batch.activeSpace }?.second
+            ?: restored.last().second
+        select(primary)
         saveTabs()
+    }
+
+    fun closePrivateTabs() {
+        val privateTabs = tabs.filter { it.space.profile == Profile.Private }
+        if (privateTabs.isNotEmpty()) discard(privateTabs)
+        if (space.profile == Profile.Private) switch(spaces.saved.first())
     }
 
     fun neighbour(step: Int): Tab? {
@@ -211,9 +251,9 @@ class Browser(private val context: Context) {
     }
 
     fun exit() {
-        if (!settings.privacy.clearOnExit) return
-        discard(tabs.toList())
-        clearBrowsingData()
+        val plan = exitPlan(settings.privacy.clearOnExit)
+        if (plan.closePrivateTabs) closePrivateTabs()
+        if (plan.clearBrowsingData) clearBrowsingData()
     }
 
     fun clearBrowsingData() {
@@ -342,9 +382,10 @@ class Browser(private val context: Context) {
 
     private fun address(input: String): String = clean(resolve(input, settings.search))
 
-    private fun create(space: Space): Tab = Tab(nextTabId++, space, engine.session(space), this).also { tab ->
-        extension?.let(tab::connect)
-    }
+    private fun create(space: Space, origin: TabOrigin = TabOrigin.User): Tab =
+        Tab(nextTabId++, space, engine.session(space), this, origin).also { tab ->
+            extension?.let(tab::connect)
+        }
 
     private fun place(tab: Tab): Tab {
         tabs.insertAfter(selected[tab.space.id], tab)
@@ -359,10 +400,8 @@ class Browser(private val context: Context) {
 
     private fun wakeSelected() = engine.ready.then { tab?.wake() }
 
-    private fun keepForUndo(tab: Tab) {
-        if (!tab.saveable) return
-        val evicted = closed.push(ClosedTab(tab.space.id, tab.saved, tabs.indexOf(tab)))
-        evicted?.let { deleteThumbnail(it.tab.key) }
+    private fun keepForUndo(batch: ClosedBatch) {
+        closed.push(batch).forEach { deleteThumbnail(it.tab.key) }
     }
 
     private fun discard(discarded: List<Tab>) {
@@ -410,7 +449,7 @@ class Browser(private val context: Context) {
         SavedTabs(space.id.takeIf { space.profile is Profile.Named }, spaces.saved.map(::savedSpace))
 
     private fun savedSpace(space: Space): SavedSpace {
-        val kept = if (settings.privacy.clearOnExit) emptyList() else tabs.filter { it.space == space && it.saveable }
+        val kept = tabs.filter { it.space == space && it.saveable }
         val active = kept.indexOf(selected[space.id]).takeIf { it >= 0 }
         return SavedSpace(space.id, kept.map { it.saved }, active)
     }

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.NoEncryption
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -71,6 +72,7 @@ import app.magpie.browser.browser.Tab
 import app.magpie.browser.clipboard.Content
 import app.magpie.browser.clipboard.copy
 import app.magpie.browser.clipboard.paste
+import app.magpie.browser.external.shareUrl
 import app.magpie.browser.settings.MenuSide
 import app.magpie.browser.space.Profile
 import app.magpie.browser.theme.CARD_MARGIN
@@ -362,6 +364,10 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, actions: Action
                     menuOpen = false
                     copy(context, "Link", current.url, Content.Plain)
                     notify("Link copied")
+                }
+                ShortcutItem(Icons.Outlined.Share, "Share") {
+                    menuOpen = false
+                    shareUrl(context, current.url)
                 }
             }
             clipboard?.let { text ->
