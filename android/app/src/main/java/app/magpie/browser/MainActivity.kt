@@ -1,6 +1,5 @@
 package app.magpie.browser
 
-import android.app.PictureInPictureParams
 import android.app.UiModeManager
 import android.content.ComponentCallbacks2
 import android.content.Intent
@@ -25,6 +24,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import app.magpie.browser.address.incoming
 import app.magpie.browser.browser.BrowserScreen
 import app.magpie.browser.favicon.LocalFavicons
+import app.magpie.browser.media.pictureParams
 import app.magpie.browser.privacy.LocalSecrecy
 import app.magpie.browser.privacy.Secrecy
 import app.magpie.browser.privacy.Secret
@@ -104,10 +104,10 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val tab = browser.tab
-        if (shouldEnterPictureInPicture(tab?.fullScreen == true, tab?.media?.playing == true) &&
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && shouldEnterPictureInPicture(tab?.fullScreen == true, tab?.media?.playing == true) &&
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
         ) {
-            runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) }
+            runCatching { enterPictureInPictureMode(pictureParams(tab, false)) }
         }
     }
 
@@ -206,12 +206,12 @@ class MainActivity : ComponentActivity() {
             bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (fullScreen) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
         }
-        LaunchedEffect(pipEligible) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        LaunchedEffect(tab, tab?.video, tab?.media?.playing, pipEligible) {
+            if ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || isInPictureInPictureMode) &&
                 packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
             ) {
                 runCatching {
-                    setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(pipEligible).build())
+                    setPictureInPictureParams(pictureParams(tab, pipEligible))
                 }
             }
         }

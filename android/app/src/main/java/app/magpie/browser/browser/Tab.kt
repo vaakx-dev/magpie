@@ -16,7 +16,9 @@ import app.magpie.browser.external.PendingAppLink
 import app.magpie.browser.external.decideHandoff
 import app.magpie.browser.external.fallback
 import app.magpie.browser.external.leavesBrowser
+import app.magpie.browser.favicon.Origin
 import app.magpie.browser.media.Media
+import app.magpie.browser.media.videoRatio
 import app.magpie.browser.password.Submission
 import app.magpie.browser.permission.Requests
 import app.magpie.browser.prompt.Prompts
@@ -24,10 +26,10 @@ import app.magpie.browser.space.Profile
 import app.magpie.browser.space.Space
 import app.magpie.browser.storage.Retention
 import app.magpie.browser.theme.bare
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
-import java.util.UUID
 import org.json.JSONObject
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
@@ -40,6 +42,7 @@ import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.MediaSession
 import org.mozilla.geckoview.WebExtension
+import org.mozilla.geckoview.WebRequestError
 import org.mozilla.geckoview.WebResponse
 
 const val PROGRESS_DONE = 100
@@ -69,11 +72,14 @@ class Tab(
     WebExtension.MessageDelegate,
     WebExtension.PortDelegate {
 
+    internal var failure by mutableStateOf<LoadFailure?>(null); private set
+    private var exceptionPage: GeckoResult<String>? = null
     var space by mutableStateOf(space)
     var pinned by mutableStateOf(false)
     var url by mutableStateOf(""); private set
     var title by mutableStateOf(""); private set
-    var secure by mutableStateOf(false); private set
+    private var connectionSecure by mutableStateOf(false)
+    val secure get() = failure == null && connectionSecure
     var progress by mutableIntStateOf(PROGRESS_DONE); private set
     var canGoBack by mutableStateOf(false); private set
     var canGoForward by mutableStateOf(false); private set
@@ -90,14 +96,20 @@ class Tab(
     var loginField by mutableStateOf(false); private set
     var key: String = UUID.randomUUID().toString(); private set
     var adopted: Boolean = false; private set
-    private var portraitVideo by mutableStateOf(false)
-    private var port: WebExtension.Port? = null
+    internal var video by mutableStateOf(videoRatio(0, 0)); private set
+    private var port by mutableStateOf<WebExtension.Port?>(null)
+    internal var selecting by mutableStateOf(false); private set
+    internal var selections by mutableStateOf(emptyList<String>()); private set
+    internal var blocked by mutableStateOf(""); private set
     private val location = TabLocation()
     private val revival = Revival()
 
     val retention = if (space.profile == Profile.Private) Retention.Memory else Retention.Disk
     private val remembered = retention == Retention.Disk
     private val zooms = if (remembered) browser.zooms else browser.privateZooms
+    private val hidden = if (remembered) browser.hidden else browser.privateHidden
+    private val pageOrigin get() = port?.sender?.url?.let(Origin::of)
+    internal val canHide get() = pageOrigin != null && pageOrigin == Origin.of(url) && failure == null && !inReaderMode
     val prompts = Prompts()
     val permissions = Requests(browser.permissions.takeIf { remembered })
 
@@ -116,7 +128,7 @@ class Tab(
     val label: String get() = title.ifBlank { bare(url).ifBlank { "New tab" } }
 
     val orientation: Int
-        get() = if (fullScreen && !portraitVideo) SCREEN_ORIENTATION_USER_LANDSCAPE else SCREEN_ORIENTATION_UNSPECIFIED
+        get() = if (fullScreen && video.width >= video.height) SCREEN_ORIENTATION_USER_LANDSCAPE else SCREEN_ORIENTATION_UNSPECIFIED
 
     val saved: SavedTab get() = SavedTab(url, title, pinned, key)
 
@@ -126,13 +138,36 @@ class Tab(
         url = location.current
     }
 
+    internal fun clearFailure() {
+        failure = null
+        exceptionPage?.complete(null)
+        exceptionPage = null
+    }
+
+    fun leaveError() {
+        clearFailure()
+        if (!location.cancelLoad()) return browser.close(this)
+        syncUrl()
+        session.stop()
+    }
+
+    fun proceed() {
+        if (failure?.canProceed != true) return
+        val page = exceptionPage ?: return
+        exceptionPage = null
+        failure = null
+        page.complete("data:text/html,%3Cscript%3Edocument.reloadWithHttpsOnlyException()%3C/script%3E")
+    }
+
     fun load(address: String) {
+        clearFailure()
         location.startLoad(address)
         syncUrl()
         if (dormant) wake() else session.loadUri(address)
     }
 
     fun reload() {
+        clearFailure()
         if (dormant) return wake()
         val pending = location.reloadTarget()
         if (pending != null) session.loadUri(pending) else session.reload()
@@ -174,9 +209,9 @@ class Tab(
     }
 
     suspend fun capture(view: GeckoView) {
-        if (blank || view.session != session) return
+        if (blank || failure != null || view.session != session) return
         val bitmap = snapshotBitmap(view) ?: return
-        if (blank) return
+        if (blank || failure != null) return
         preview = bitmap.asImageBitmap()
         if (remembered && this in browser.tabs) {
             withContext(Dispatchers.IO) { browser.thumbnails.save(key, bitmap) }
@@ -198,6 +233,46 @@ class Tab(
     }
 
     fun connect(extension: WebExtension) = session.webExtensionController.setMessageDelegate(extension, this, NATIVE_APP)
+
+    internal fun hasHidden(origin: Origin) = hidden.at(origin).isNotEmpty()
+
+    internal fun refreshHidden() {
+        val origin = pageOrigin ?: return
+        val rules = hidden.at(origin)
+        selections = selections.filter { it in rules }
+        send(JSONObject().put("kind", "hidden").put("rules", JSONArray(rules)).put("selecting", selecting))
+    }
+
+    private fun refreshOrigin(origin: Origin) {
+        browser.tabs.filter { it.retention == retention && it.pageOrigin == origin }.forEach(Tab::refreshHidden)
+    }
+
+    internal fun selectItems(enabled: Boolean) {
+        selecting = enabled && canHide
+        selections = emptyList()
+        refreshHidden()
+    }
+
+    private fun hideItem(selector: String) {
+        val origin = pageOrigin ?: return
+        if (!selecting || !canHide || !hidden.hide(origin, selector)) return
+        selections = selections + selector
+        refreshOrigin(origin)
+    }
+
+    internal fun undoHidden() {
+        val origin = pageOrigin ?: return
+        val last = selections.lastOrNull() ?: return
+        hidden.undo(origin, last)
+        refreshOrigin(origin)
+    }
+
+    internal fun resetHidden(origin: Origin) {
+        hidden.reset(origin)
+        refreshOrigin(origin)
+    }
+
+    internal fun requestBreakdown() = send(JSONObject().put("kind", "breakdown"))
 
     fun toggleReader() {
         inReaderMode = !inReaderMode
@@ -278,15 +353,17 @@ class Tab(
     }
 
     private fun forgetPage() {
+        clearFailure()
         progress = PROGRESS_DONE
         fullScreen = false
         inReaderMode = false
-        portraitVideo = false
+        video = videoRatio(0, 0)
         media = null
         held = null
         appLink = null
         loginField = false
         port = null
+        selecting = false
         prompts.clear()
         permissions.clear()
     }
@@ -312,7 +389,7 @@ class Tab(
         perms: MutableList<ContentPermission>,
         hasUserGesture: Boolean,
     ) {
-        if (!location.onLocationChange(url)) return
+        if (failure != null || !location.onLocationChange(url)) return
         inReaderMode = false
         syncUrl()
         zoom = zooms.of(this.url)
@@ -327,6 +404,21 @@ class Tab(
         this.canGoForward = canGoForward
     }
 
+    override fun onLoadError(session: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String>? {
+        val address = uri ?: url
+        if (isBlankUrl(address)) return null
+        clearFailure()
+        val problem = LoadFailure(address, classify(error.code))
+        location.startLoad(address)
+        syncUrl()
+        if (selecting) selectItems(false)
+        forgetPreview()
+        progress = PROGRESS_DONE
+        failure = problem
+        if (!problem.canProceed) return null
+        return GeckoResult<String>().also { exceptionPage = it }
+    }
+
     override fun onLoadRequest(session: GeckoSession, request: LoadRequest): GeckoResult<AllowOrDeny> {
         if (!leavesBrowser(request.uri)) return GeckoResult.allow()
         handOff(request)
@@ -337,6 +429,7 @@ class Tab(
         if (browser.blocksPopup(uri, url, retention)) null else GeckoResult.fromValue(browser.adopt(space, uri, openerTabId = id).session)
 
     override fun onPageStart(session: GeckoSession, url: String) {
+        clearFailure()
         inReaderMode = false
         pageLoadId++
         loginField = false
@@ -353,7 +446,7 @@ class Tab(
     }
 
     override fun onSecurityChange(session: GeckoSession, securityInfo: SecurityInformation) {
-        secure = securityInfo.isSecure
+        connectionSecure = securityInfo.isSecure
     }
 
     override fun onTitleChange(session: GeckoSession, title: String?) {
@@ -413,7 +506,7 @@ class Tab(
         enabled: Boolean,
         meta: MediaSession.ElementMetadata?,
     ) {
-        portraitVideo = enabled && meta != null && meta.height > meta.width
+        video = if (enabled && meta != null) videoRatio(meta.width, meta.height) else videoRatio(0, 0)
     }
 
     override fun onMessage(nativeApp: String, message: Any, sender: WebExtension.MessageSender): GeckoResult<Any> =
@@ -421,13 +514,22 @@ class Tab(
 
     override fun onConnect(port: WebExtension.Port) {
         this.port = port
+        selections = emptyList()
+        selecting = false
+        blocked = ""
         port.setDelegate(this)
         port.postMessage(browser.page(port.sender.url, retention))
+        refreshHidden()
     }
 
     override fun onPortMessage(message: Any, port: WebExtension.Port) {
+        if (this.port != port) return
         val json = message as? JSONObject ?: return
         when (json.optString("kind")) {
+            "hide" -> hideItem(json.optString("selector"))
+            "breakdown" -> blocked = listOf("scripts", "images", "frames", "other").mapNotNull { type ->
+                json.optInt(type).takeIf { it > 0 }?.let { "$type: $it" }
+            }.joinToString(" · ").ifEmpty { "No requests blocked" }
             "icons" -> browser.favicons.learn(json.getString("page"), strings(json.getJSONArray("urls")), retention)
             "login_field" -> loginField = json.getBoolean("focused")
             "submitted" -> browser.autofill.submitted(Submission(url, json.getString("username"), json.getString("password")))
@@ -436,6 +538,9 @@ class Tab(
     }
 
     override fun onDisconnect(port: WebExtension.Port) {
-        if (this.port == port) this.port = null
+        if (this.port != port) return
+        this.port = null
+        selecting = false
+        selections = emptyList()
     }
 }

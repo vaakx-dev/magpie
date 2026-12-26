@@ -39,6 +39,8 @@ const configured = Promise.withResolvers();
 const incognitoByTab = new Map();
 let scriptletsByHost = new Map();
 const blockedByTab = new Map();
+const counts = new Map();
+const categories = new Map([["script", "scripts"], ["image", "images"], ["imageset", "images"], ["sub_frame", "frames"]]);
 
 const exchange = (length) => {
   const pointer = blocker.exchange(length);
@@ -297,7 +299,11 @@ Promise.all([instantiated, configured.promise]).then(() => port.postMessage({ ki
 const decision = (details) => {
   if (!active(requestPage(details), details.incognito)) return {};
   const result = checkRequest(details);
-  if (result.cancel) collapse(details);
+  if (result.cancel) {
+    collapse(details);
+    const totals = counts.get(details.tabId);
+    if (totals) totals[categories.get(details.type) ?? "other"]++;
+  }
   return result;
 };
 
@@ -319,7 +325,8 @@ const cleanNavigation = ({ url, method }) => {
 };
 
 const navigate = (details) => {
-  forgetBlocked(details);
+  blockedByTab.delete(details.tabId);
+  counts.set(details.tabId, { scripts: 0, images: 0, frames: 0, other: 0 });
   return Promise.all([cleanNavigation(details), afterFilters(prepareScriptlets, details)]).then(([cleaned]) => cleaned);
 };
 
@@ -384,6 +391,7 @@ browser.runtime.onMessage.addListener(async (message, sender) => {
   const tab = sender.tab;
   const url = sender.url;
   if (!tab || !url || !WEB_PAGE.test(url)) return;
+  if (message.kind === "breakdown") return counts.get(tab.id);
   await filters.promise;
   const page = await framePage({ tabId: tab.id, frameId: sender.frameId ?? TOP_FRAME, url });
   if (!active(page, tab.incognito)) return { procedural: [], generichide: true, blocked: [] };
@@ -404,6 +412,7 @@ browser.tabs.onCreated.addListener((tab) => incognitoByTab.set(tab.id, Promise.r
 browser.tabs.onRemoved.addListener((tabId) => {
   incognitoByTab.delete(tabId);
   blockedByTab.delete(tabId);
+  counts.delete(tabId);
 });
 browser.webNavigation.onCommitted.addListener(hide);
 browser.webNavigation.onCommitted.addListener(injectYoutube);

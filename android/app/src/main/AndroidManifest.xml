@@ -75,6 +75,8 @@
             </intent-filter>
         </activity>
 
+        <receiver android:name=".media.PictureControl" android:exported="false" />
+
         <service
             android:name=".media.Playback"
             android:exported="false"

@@ -352,8 +352,64 @@
     passwords(loginForm()).forEach((input) => type(input, password));
   };
 
+  const hidden = new CSSStyleSheet();
+  let picker;
+
+  const selectorFor = (target) => {
+    const path = [];
+    for (let node = target; node; node = node.parentElement) {
+      if (node === document.body) return path.length ? ["body", ...path].join(">") : null;
+      if (node === document.documentElement) return null;
+      if (/^[a-zA-Z_][a-zA-Z0-9_-]{0,127}$/.test(node.id) && document.querySelectorAll("#" + node.id).length === 1) {
+        return ["#" + node.id, ...path].join(">");
+      }
+      let index = 1;
+      for (let sibling = node.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+        if (sibling.localName === node.localName) index++;
+      }
+      path.unshift(node.localName + ":nth-of-type(" + index + ")");
+    }
+    return null;
+  };
+
+  const pick = (event) => {
+    if (!event.isTrusted || !picker) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const target = document.elementsFromPoint(event.clientX, event.clientY).find((node) => node !== picker);
+    const selector = selectorFor(target);
+    if (selector) port.postMessage({ kind: "hide", selector });
+  };
+
+  const selectItems = (enabled) => {
+    if (!enabled) {
+      picker?.remove();
+      picker = null;
+      removeEventListener("click", pick, true);
+      return;
+    }
+    if (picker) return;
+    picker = document.createElement("magpie-picker");
+    picker.style.cssText = "all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;cursor:crosshair!important";
+    document.documentElement.append(picker);
+    addEventListener("click", pick, true);
+  };
+
+  const reportBreakdown = async (destination) => {
+    const counts = await browser.runtime.sendMessage({ kind: "breakdown" });
+    if (destination === port) destination.postMessage({ kind: "breakdown", ...counts });
+  };
+
   const receive = (message) => {
     switch (message.kind) {
+      case "breakdown":
+        reportBreakdown(port);
+        return;
+      case "hidden":
+        hidden.replaceSync(message.rules.map((selector) => selector + "{display:none!important}").join("\n"));
+        if (message.rules.length && !document.adoptedStyleSheets.includes(hidden)) document.adoptedStyleSheets.push(hidden);
+        selectItems(message.selecting);
+        return;
       case "page":
         forceDark = message.dark;
         backgroundPlay = message.backgroundPlay;
@@ -389,7 +445,10 @@
   };
 
   let port = connect();
-  addEventListener("pagehide", () => port.disconnect());
+  addEventListener("pagehide", () => {
+    selectItems(false);
+    port.disconnect();
+  });
   addEventListener("pageshow", (event) => {
     if (event.persisted) port = connect();
   });

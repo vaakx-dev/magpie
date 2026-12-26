@@ -18,6 +18,13 @@ enum class ReferrerPolicy(val label: String, val wire: String, val detail: Strin
     StripCrossOrigin("Strip cross-origin", "strip", "Drops the Referer header when navigating to another domain"),
 }
 
+enum class ShieldPreset(val ads: Boolean, val tracking: TrackingProtection, val detail: String) {
+    Off(false, TrackingProtection.Off, "No ad or tracker blocking"),
+    Light(true, TrackingProtection.Off, "Block ads with filter lists only"),
+    Strong(true, TrackingProtection.Standard, "Block ads and known trackers"),
+    Aggressive(true, TrackingProtection.Strict, "Block ads and cross-site trackers. Some sites may break."),
+}
+
 data class Privacy(
     val adBlock: Boolean = true,
     val stripTracking: Boolean = true,
@@ -29,6 +36,10 @@ data class Privacy(
     val pausedSites: Choices<Unit> = Choices(),
     val customRules: List<String> = emptyList(),
 ) {
+    val preset: ShieldPreset? get() = ShieldPreset.entries.find { it.ads == adBlock && it.tracking == trackingLevel }
+
+    fun withPreset(preset: ShieldPreset) = copy(adBlock = preset.ads, trackingLevel = preset.tracking)
+
     val trackingProtection: Boolean get() = trackingLevel != TrackingProtection.Off
 
     fun paused(site: Site, retention: Retention): Boolean = pausedSites.of(site, retention) != null
