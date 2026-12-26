@@ -11,5 +11,8 @@ private fun hasHost(url: String): Boolean = runCatching { URI(url).host }.getOrN
 
 private fun normalized(url: String): String? = withScheme(url.trim()).takeIf(::hasHost)
 
+fun shortcut(title: String, url: String): Favorite? =
+    normalized(url)?.let { Favorite(it, title.trim().ifBlank { URI(it).host }) }
+
 fun Favorite.edited(title: String, url: String, folder: String = this.folder): Favorite? =
     normalized(url)?.let { Favorite(it, title.trim().ifBlank { this.title }, folder.trim()) }

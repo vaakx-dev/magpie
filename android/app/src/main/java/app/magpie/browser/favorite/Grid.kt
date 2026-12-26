@@ -61,16 +61,27 @@ private fun Tile(
 }
 
 @Composable
-fun Grid(favorites: Favorites, onOpen: (Favorite) -> Unit, onOpenInNewTab: (Favorite) -> Unit) {
+fun Grid(
+    favorites: Favorites,
+    onOpen: (Favorite) -> Unit,
+    onOpenInNewTab: (Favorite) -> Unit,
+    extraCount: Int = 0,
+    extra: @Composable (Int) -> Unit = {},
+) {
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
-        val count = columns(maxWidth, favorites.list.size)
+        val total = favorites.list.size + extraCount
+        val count = columns(maxWidth, total)
         Column(Modifier.width(gridWidth(count)), verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
-            favorites.list.chunked(count).forEach { row ->
+            for (start in 0 until total step count) {
                 Row(horizontalArrangement = Arrangement.spacedBy(TILE_GAP)) {
-                    row.forEach { Tile(it, favorites, onOpen, onOpenInNewTab, Modifier.width(TILE_WIDTH)) }
+                    for (index in start until minOf(start + count, total)) {
+                        val favorite = favorites.list.getOrNull(index)
+                        if (favorite == null) extra(index - favorites.list.size)
+                        else Tile(favorite, favorites, onOpen, onOpenInNewTab, Modifier.width(TILE_WIDTH))
+                    }
                 }
             }
         }

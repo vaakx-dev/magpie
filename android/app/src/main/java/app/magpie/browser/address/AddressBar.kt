@@ -121,18 +121,12 @@ private fun security(tab: Tab?): Pair<ImageVector, String> {
     return Icons.Outlined.Search to "Search"
 }
 
-private fun step(across: Float, thresholdPx: Float): Int? = when {
-    across > thresholdPx -> -1
-    across < -thresholdPx -> 1
-    else -> null
-}
-
-private fun direction(across: Float): Int = if (across > 0) -1 else 1
-
 private fun Browser.across(swipe: Swipe): Boolean = swipe.axis == Axis.Across && settings.swipeTabs
 
-private fun Browser.swipeTo(across: Float, thresholdPx: Float) {
-    step(across, thresholdPx)?.let(::neighbour)?.let(::select)
+private fun List<Tab>.destination(index: Int, target: PullTarget): Tab? = when (target) {
+    PullTarget.Previous -> getOrNull(index - 1)
+    PullTarget.Next -> getOrNull(index + 1)
+    PullTarget.New -> null
 }
 
 private fun Modifier.fieldBorder(color: Color, dashed: Boolean): Modifier =
@@ -297,6 +291,10 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, actions: Action
     val tab = page(browser.tab)
     val privateMode = browser.space.profile == Profile.Private
     val (icon, description) = if (privateMode) Icons.Outlined.VisibilityOff to "Private" else security(browser.tab)
+    val tabs = browser.spaceTabs
+    val origin = browser.tab
+    val space = browser.space
+    val index = tabs.indexOf(origin)
     val tabThresholdPx = with(LocalDensity.current) { SWIPE_TAB_DISTANCE.toPx() }
     var crossedThreshold by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -307,7 +305,7 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, actions: Action
             onMove = { total ->
                 swipe.move(total)
                 if (browser.across(swipe)) {
-                    val reached = step(total.x, tabThresholdPx)?.let(browser::neighbour) != null
+                    val reached = tabPull(index, tabs.size, total.x / tabThresholdPx)?.ready == true
                     if (reached && !crossedThreshold) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
@@ -316,7 +314,13 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, actions: Action
                 if (swipe.axis == Axis.Vertical) hero.pull(total)
             },
             onRelease = { total, velocity ->
-                if (browser.across(swipe)) browser.swipeTo(total.x, tabThresholdPx)
+                if (browser.across(swipe) && browser.space == space && browser.tab == origin && tabs == browser.spaceTabs) {
+                    val pull = tabPull(index, tabs.size, total.x / tabThresholdPx)
+                    if (pull?.ready == true) {
+                        val destination = tabs.destination(index, pull.target)
+                        if (destination == null) browser.openFromStrip() else browser.select(destination)
+                    }
+                }
                 if (swipe.axis == Axis.Vertical) hero.release(total, velocity)
                 crossedThreshold = false
                 swipe.reset()
@@ -331,7 +335,7 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, actions: Action
             },
         ),
     )
-    val follows = if (browser.neighbour(direction(swipe.offset.x)) != null) TEXT_FOLLOW else TEXT_FOLLOW_AT_END
+    val follows = if (tabPull(index, tabs.size, swipe.offset.x / tabThresholdPx) != null) TEXT_FOLLOW else TEXT_FOLLOW_AT_END
     val shift = follow(if (browser.across(swipe)) swipe.offset.x * follows else 0f, swipe)
     val borderColor = if (privateMode) colors.onSurface.copy(alpha = PRIVATE_BORDER_ALPHA) else colors.outlineVariant
     val notify: (String) -> Unit = actions.onMessage ?: { browser.toast.show(it) }
@@ -417,8 +421,11 @@ fun AddressBar(browser: Browser, swipe: Swipe, hero: Hero, actions: Actions, men
     }
 }
 
-private fun hint(browser: Browser, swipe: Swipe): Pair<String, Tab?> {
-    val target = browser.neighbour(direction(swipe.offset.x)) ?: return "No more tabs" to null
+private fun hint(browser: Browser, swipe: Swipe, thresholdPx: Float): Pair<String, Tab?> {
+    val tabs = browser.spaceTabs
+    val index = tabs.indexOf(browser.tab)
+    val pull = tabPull(index, tabs.size, swipe.offset.x / thresholdPx) ?: return "No more tabs" to null
+    val target = tabs.destination(index, pull.target) ?: return "+ New tab" to null
     return (if (swipe.offset.x > 0) "‹  ${target.label}" else "${target.label}  ›") to target
 }
 
@@ -447,7 +454,7 @@ private fun Dots(browser: Browser, target: Tab?) {
 @Composable
 fun SwipeHint(browser: Browser, swipe: Swipe, modifier: Modifier) {
     if (!browser.across(swipe)) return
-    val (label, target) = hint(browser, swipe)
+    val (label, target) = hint(browser, swipe, with(LocalDensity.current) { SWIPE_TAB_DISTANCE.toPx() })
     Surface(
         modifier.padding(bottom = 10.dp).widthIn(max = HINT_MAX_WIDTH),
         shape = CONTROL_SHAPE,

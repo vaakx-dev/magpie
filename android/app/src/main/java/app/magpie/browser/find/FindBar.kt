@@ -70,10 +70,10 @@ private fun ClearButton(onClick: () -> Unit) {
 }
 
 @Composable
-fun FindBar(tab: Tab, onClose: () -> Unit) {
+fun FindBar(tab: Tab, initialQuery: String, onClose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val finder = tab.session.finder
-    val state = rememberTextFieldState()
+    val state = rememberTextFieldState(initialQuery)
     val focus = remember { FocusRequester() }
     var result by remember { mutableStateOf<FinderResult?>(null) }
     val query = state.text.toString()

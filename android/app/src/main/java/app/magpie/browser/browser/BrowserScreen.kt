@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.HorizontalDivider
@@ -40,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -48,10 +45,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import app.magpie.browser.R
 import app.magpie.browser.address.Actions
 import app.magpie.browser.address.AddressBar
 import app.magpie.browser.address.Swipe
@@ -64,6 +60,7 @@ import app.magpie.browser.download.DownloadBanner
 import app.magpie.browser.download.DownloadsSheet
 import app.magpie.browser.external.AppLinkPrompt
 import app.magpie.browser.favorite.BookmarksSheet
+import app.magpie.browser.favorite.Home
 import app.magpie.browser.find.FindBar
 import app.magpie.browser.history.HistorySheet
 import app.magpie.browser.menu.MenuSheet
@@ -104,7 +101,6 @@ fun shouldOpenTyping(
 ): Boolean = tabBlank && !adopted && !tabSwitcherOpen
 
 private val COVERS_PAGE = setOf(Panel.Typing, Panel.Settings)
-private const val WELCOME_ALPHA = 0.35f
 private const val PROGRESS_DURATION_MS = 140
 private const val PROGRESS_FADE_MS = 220
 private val NOTICE_SPACING = 8.dp
@@ -129,9 +125,11 @@ fun BrowserScreen(
         return Onboarding(browser)
     }
     var panel by remember { mutableStateOf<Panel?>(null) }
+    var findQuery by remember { mutableStateOf("") }
     var passwords by remember { mutableStateOf(Opening.Browse) }
     val close = {
         panel = null
+        findQuery = ""
         passwords = Opening.Browse
     }
     val openPasswords = { opening: Opening ->
@@ -142,8 +140,12 @@ fun BrowserScreen(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val hero = remember(browser) { Hero(browser, scope, density) }
-    LaunchedEffect(tab?.id) {
-        if (tab != null && shouldOpenTyping(tab.blank, tab.adopted, hero.shown)) panel = Panel.Typing
+    LaunchedEffect(browser.searchTab) {
+        val requested = browser.searchTab ?: return@LaunchedEffect
+        browser.consumeSearch()
+        if (tab?.id != requested) return@LaunchedEffect
+        hero.hide()
+        if (shouldOpenTyping(tab.blank, tab.adopted, hero.shown)) panel = Panel.Typing
     }
     LaunchedEffect(browser.linked) {
         if (browser.linked == null) return@LaunchedEffect
@@ -198,22 +200,9 @@ fun BrowserScreen(
                     },
                 )
             }
-            if (!fullScreen) PageStatus(tab, edge, toolbar)
-            if (!fullScreen && panel == null) {
-                tab?.let { current ->
-                    val bottom = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomChrome)
-                    if (current.selecting) HideBar(current, bottom)
-                    else if (current.failure == null) LoginStrip(browser, current, openPasswords, bottom)
-                    if (current.inReaderMode && !current.blank) {
-                        ReaderBar(
-                            onStyle = { panel = Panel.Reader },
-                            onExit = { current.exitReader() },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = bottomChrome + 12.dp),
-                        )
-                    }
-                }
+            if (!fullScreen) {
+                val top = if (edge == Edge.Top) visibleChrome else 0.dp
+                PageOverlay(browser, top, bottomChrome, panel, openPasswords) { panel = it }
             }
         }
         if (!fullScreen) {
@@ -222,7 +211,7 @@ fun BrowserScreen(
                     .align(if (edge == Edge.Top) Alignment.TopCenter else Alignment.BottomCenter)
                     .graphicsLayer { translationY = toolbar.barTranslationY(edge) },
             ) {
-                BrowserBar(browser, toolbar, swipe, hero, panel, passwords, { panel = it }, close)
+                BrowserBar(browser, toolbar, hero, swipe, panel, passwords, findQuery, { panel = it }, close)
             }
         }
     }
@@ -233,7 +222,7 @@ fun BrowserScreen(
         }
     }
     if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().aboveNavigationBar().padding(bottom = bottomChrome))
-    BrowserPanels(browser, panel, passwords, { panel = it }, close)
+    BrowserPanels(browser, panel, passwords, { panel = it }, close) { findQuery = it; panel = Panel.Find }
     ToastHost()
 }
 
@@ -264,30 +253,60 @@ private fun BrowserBack(browser: Browser, tab: Tab?, onLeaveApp: () -> Unit) {
 }
 
 @Composable
-private fun BoxScope.PageStatus(tab: Tab?, edge: Edge, toolbar: ToolbarScroll) {
-    tab?.failure?.let { ErrorPage(tab, it) }
-    if (tab?.blank != false) Welcome()
-    Progress(
-        tab?.progress ?: PROGRESS_DONE,
-        Modifier
-            .align(Alignment.TopCenter)
-            .graphicsLayer { translationY = if (edge == Edge.Top) toolbar.visiblePx else 0f },
-    )
+private fun BrowserPanels(browser: Browser, panel: Panel?, passwords: Opening, onOpen: (Panel) -> Unit, close: () -> Unit, onFind: (String) -> Unit) {
+    val tab = browser.tab
+    if (browser.settings.menuStyle == MenuStyle.Sheet) {
+        MenuPanels(panel, browser, passwords, onOpen = onOpen, onDismiss = close)
+    }
+    when (panel) {
+        Panel.Typing -> Typing(browser, onDismiss = close, onFind = onFind)
+        Panel.Site -> tab?.let { SiteSheet(browser, it, onDismiss = close) }
+        Panel.Reader -> tab?.let { ReaderSheet(browser, it, onDismiss = close) }
+        Panel.Settings -> SettingsPanel(browser, onBack = close)
+        Panel.Menu, Panel.History, Panel.Bookmarks, Panel.Downloads, Panel.Passwords, Panel.Find, null -> Unit
+    }
+    tab?.let { Asks(browser, it) }
+}
+
+@Composable
+private fun BoxScope.PageOverlay(
+    browser: Browser,
+    top: Dp,
+    bottom: Dp,
+    panel: Panel?,
+    openPasswords: (Opening) -> Unit,
+    onOpen: (Panel) -> Unit,
+) {
+    val tab = browser.tab
+    tab?.failure?.let { ErrorPage(tab, it); return }
+    if (tab?.blank != false) Home(browser, Modifier.padding(top = top, bottom = bottom), onOpen)
+    Progress(tab?.progress ?: PROGRESS_DONE, Modifier.align(Alignment.TopCenter).padding(top = top))
+    if (panel != null || tab == null) return
+    val strip = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom)
+    if (tab.selecting) HideBar(tab, strip) else LoginStrip(browser, tab, openPasswords, strip)
+    if (tab.inReaderMode && !tab.blank) {
+        ReaderBar(
+            onStyle = { onOpen(Panel.Reader) },
+            onExit = { tab.exitReader() },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 12.dp),
+        )
+    }
 }
 
 @Composable
 private fun BrowserBar(
     browser: Browser,
     toolbar: ToolbarScroll,
-    swipe: Swipe,
     hero: Hero,
+    swipe: Swipe,
     panel: Panel?,
     passwords: Opening,
+    findQuery: String,
     onOpen: (Panel) -> Unit,
     close: () -> Unit,
 ) {
-    val edge = browser.settings.addressBar
     val tab = browser.tab
+    val edge = browser.settings.addressBar
     val divider = @Composable {
         HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
     }
@@ -298,7 +317,7 @@ private fun BrowserBar(
             panel == Panel.Find && tab != null -> {
                 val findModifier = if (edge == Edge.Bottom) Modifier.windowInsetsPadding(WindowInsets.ime) else Modifier
                 Box(Modifier.background(chromeColor).then(findModifier)) {
-                    FindBar(tab, onClose = close)
+                    FindBar(tab, findQuery, onClose = close)
                 }
             }
             else -> Box(
@@ -315,22 +334,6 @@ private fun BrowserBar(
         }
         if (edge == Edge.Top) divider()
     }
-}
-
-@Composable
-private fun BrowserPanels(browser: Browser, panel: Panel?, passwords: Opening, onOpen: (Panel) -> Unit, close: () -> Unit) {
-    val tab = browser.tab
-    if (browser.settings.menuStyle == MenuStyle.Sheet) {
-        MenuPanels(panel, browser, passwords, onOpen = onOpen, onDismiss = close)
-    }
-    when (panel) {
-        Panel.Typing -> Typing(browser, onDismiss = close)
-        Panel.Site -> tab?.let { SiteSheet(browser, it, onDismiss = close) }
-        Panel.Reader -> tab?.let { ReaderSheet(browser, it, onDismiss = close) }
-        Panel.Settings -> SettingsPanel(browser, onBack = close)
-        Panel.Menu, Panel.History, Panel.Bookmarks, Panel.Downloads, Panel.Passwords, Panel.Find, null -> Unit
-    }
-    tab?.let { Asks(browser, it) }
 }
 
 @Composable
@@ -410,6 +413,7 @@ private fun Page(
         factory = { context -> PageLayout(context, backdrop).also { onView(it.page) } },
         update = { layout ->
             layout.isEnabled = pullable
+            layout.page.forwardSession = tab.session.takeIf { pullable && tab.canGoForward }
             layout.paint(backdrop, circle, spinner)
             layout.page.onScrollDelta = { delta -> toolbar.onDelta(delta, canHideState.value) }
             layout.page.onScrollEnd = { toolbar.onEnd(canHideState.value) }
@@ -431,18 +435,6 @@ private fun Page(
         },
         modifier = Modifier.fillMaxSize(),
     )
-}
-
-@Composable
-private fun Welcome() {
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
-        Image(
-            painterResource(R.drawable.ic_launcher_foreground),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface.copy(alpha = WELCOME_ALPHA)),
-            modifier = Modifier.size(160.dp),
-        )
-    }
 }
 
 @Composable

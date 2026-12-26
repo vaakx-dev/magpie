@@ -52,6 +52,17 @@ private const val PAGE_ZOOMS_FILE = "zoom.json"
 private const val HISTORY_FILE = "history.json"
 private const val CAPTURE_SETTLE_MS = 150L
 
+interface StripTab {
+    val space: Space
+    val pinned: Boolean
+    val untouched: Boolean
+}
+
+internal fun <T : StripTab> List<T>.inSpace(space: Space): List<T> = filter { it.space == space }.sortedByDescending { it.pinned }
+
+internal fun <T : StripTab> List<T>.reusableBlank(current: T?): T? =
+    current?.takeIf { it in this && it.untouched } ?: firstOrNull { it.untouched }
+
 private val Tab.saveable: Boolean get() = space.profile is Profile.Named && !blank
 
 class Browser(private val context: Context) {
@@ -95,7 +106,14 @@ class Browser(private val context: Context) {
 
     val tab: Tab? get() = selected[space.id]
 
-    val spaceTabs: List<Tab> get() = tabs.filter { it.space == space }.sortedByDescending(Tab::pinned)
+    val spaceTabs: List<Tab> get() = tabs.inSpace(space)
+
+    var searchTab by mutableStateOf<Long?>(null)
+        private set
+
+    fun consumeSearch() {
+        searchTab = null
+    }
 
     val playing: Tab? get() = tabs.find { it.media?.playing == true } ?: tabs.find { it.media != null }
 
@@ -113,8 +131,10 @@ class Browser(private val context: Context) {
 
     fun load(input: String) {
         if (input.isBlank()) return
-        (tab ?: open()).load(address(input))
+        navigate(resolve(input, settings.search))
     }
+
+    fun navigate(url: String) = (tab ?: open()).load(clean(url))
 
     fun openInNewTab(input: String) = open().load(address(input))
 
@@ -200,6 +220,9 @@ class Browser(private val context: Context) {
         }
         tabs -= active.toSet()
         settle(active, before)
+        if (space.profile is Profile.Named && tab == null && active.any { it.space == space }) {
+            searchTab = open().id
+        }
         saveTabs()
         if (closedEntries.isNotEmpty()) {
             val label = if (closedEntries.size == 1) "Tab closed" else "${closedEntries.size} tabs closed"
@@ -248,9 +271,12 @@ class Browser(private val context: Context) {
         if (space.profile == Profile.Private) switch(spaces.saved.first())
     }
 
-    fun neighbour(step: Int): Tab? {
-        val siblings = spaceTabs
-        return siblings.getOrNull(siblings.indexOf(tab) + step)
+    fun openFromStrip() {
+        when (val blank = spaceTabs.reusableBlank(tab)) {
+            null -> open()
+            tab -> searchTab = blank.id
+            else -> select(blank)
+        }
     }
 
     fun exit() {

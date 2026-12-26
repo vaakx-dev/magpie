@@ -5,7 +5,7 @@ import app.magpie.browser.history.Visit
 import app.magpie.browser.theme.bare
 import app.magpie.browser.theme.host
 
-enum class Source { Site, Search, Bookmark, History }
+enum class Source { Site, Search, Bookmark, History, Find }
 
 data class Suggestion(val source: Source, val label: String, val detail: String, val target: String)
 
@@ -89,14 +89,19 @@ fun suggestions(
     bookmarks: List<Favorite>,
     visits: List<Visit>,
     remote: List<String> = emptyList(),
+    pageUrl: String? = null,
+    localFirst: Boolean = true,
 ): List<Suggestion> {
     val text = query.trim()
     if (text.isEmpty()) return visits.take(RECENT_COUNT).map { it.suggestion() }
     val local = rankedPages(text, bookmarks, visits)
     val search = remoteSuggestions(text, remote)
-    if (search.isEmpty()) return listOf(typed(text)) + local
-    val localBudget = maxOf(MAX_LOCAL_WITH_REMOTE, MAX_SUGGESTIONS - 1 - search.size)
-    val keptLocal = local.take(localBudget)
-    val keptSearch = search.take(MAX_SUGGESTIONS - 1 - keptLocal.size)
-    return listOf(typed(text)) + keptLocal + keptSearch
+    val rows = mutableListOf(typed(text))
+    if (pageUrl != null && (pageUrl.startsWith("https://", true) || pageUrl.startsWith("http://", true))) {
+        rows += Suggestion(Source.Find, "Find on page: \"$text\"", "", text)
+    }
+    val available = MAX_SUGGESTIONS - rows.size
+    val keptLocal = local.take(maxOf(MAX_LOCAL_WITH_REMOTE, available - search.size))
+    val keptSearch = search.take(available - keptLocal.size)
+    return if (localFirst) rows + keptLocal + keptSearch else rows + keptSearch + keptLocal
 }

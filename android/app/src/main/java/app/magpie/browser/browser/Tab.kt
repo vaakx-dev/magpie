@@ -64,6 +64,7 @@ class Tab(
     private val browser: Browser,
     val origin: TabOrigin = TabOrigin.User,
 ) :
+    StripTab,
     GeckoSession.NavigationDelegate,
     GeckoSession.ProgressDelegate,
     GeckoSession.ContentDelegate,
@@ -74,8 +75,8 @@ class Tab(
 
     internal var failure by mutableStateOf<LoadFailure?>(null); private set
     private var exceptionPage: GeckoResult<String>? = null
-    var space by mutableStateOf(space)
-    var pinned by mutableStateOf(false)
+    override var space by mutableStateOf(space)
+    override var pinned by mutableStateOf(false)
     var url by mutableStateOf(""); private set
     var title by mutableStateOf(""); private set
     private var connectionSecure by mutableStateOf(false)
@@ -124,6 +125,7 @@ class Tab(
     }
 
     val blank: Boolean get() = isBlankUrl(url)
+    override val untouched: Boolean get() = blank && !adopted && !pinned && !canGoBack && !canGoForward && pageLoadId == 0
 
     val label: String get() = title.ifBlank { bare(url).ifBlank { "New tab" } }
 

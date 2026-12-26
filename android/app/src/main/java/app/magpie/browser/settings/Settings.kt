@@ -26,6 +26,8 @@ import app.magpie.browser.update.Channel
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
+enum class HomeAction(val label: String) { History("History"), Downloads("Downloads"), Bookmarks("Bookmarks"), PrivateTab("Private Tab") }
+
 enum class ThemeMode(val label: String) { System("System"), Light("Light"), Dark("Dark") }
 
 enum class MenuStyle(val label: String) {
@@ -85,6 +87,10 @@ private const val THEME = "theme"
 private const val SEARCH_ENGINE = "search_engine"
 private const val CUSTOM_SEARCH = "custom_search"
 private const val SEARCH_SUGGESTIONS = "search_suggestions"
+private const val LOCAL_FIRST = "local_first"
+private const val HOME_FAVORITES = "home_favorites"
+private const val HOME_RECENT = "home_recent"
+private const val HOME_ACTIONS = "home_actions"
 private const val AD_BLOCK = "ad_block"
 private const val STRIP_TRACKING = "strip_tracking"
 private const val TRACKING_PROTECTION = "tracking_protection"
@@ -123,6 +129,10 @@ private val KEYS = setOf(
     SEARCH_ENGINE,
     CUSTOM_SEARCH,
     SEARCH_SUGGESTIONS,
+    LOCAL_FIRST,
+    HOME_FAVORITES,
+    HOME_RECENT,
+    HOME_ACTIONS,
     AD_BLOCK,
     STRIP_TRACKING,
     TRACKING_PROTECTION,
@@ -190,6 +200,24 @@ class Settings(private val preferences: SharedPreferences) {
 
     var searchSuggestions: Boolean by stored({ preferences.getBoolean(SEARCH_SUGGESTIONS, true) }) {
         putBoolean(SEARCH_SUGGESTIONS, it)
+    }
+
+    var localFirst by stored({ preferences.getBoolean(LOCAL_FIRST, true) }) { putBoolean(LOCAL_FIRST, it) }
+
+    var homeFavorites by stored({ preferences.getBoolean(HOME_FAVORITES, true) }) { putBoolean(HOME_FAVORITES, it) }
+
+    var homeRecent by stored({ preferences.getBoolean(HOME_RECENT, false) }) { putBoolean(HOME_RECENT, it) }
+
+    var homeActions: Set<HomeAction> by stored({
+        val saved = preferences.getStringSet(HOME_ACTIONS, null).orEmpty()
+        HomeAction.entries.filterTo(mutableSetOf()) { it.name in saved }
+    }) { putStringSet(HOME_ACTIONS, it.map(HomeAction::name).toSet()) }
+
+    val blankHome get() = !homeFavorites && !homeRecent
+
+    fun useBlankHome() {
+        homeFavorites = false
+        homeRecent = false
     }
 
     var privacy: Privacy by stored(::storedPrivacy) {

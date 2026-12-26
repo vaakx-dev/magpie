@@ -39,12 +39,15 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPasteGo
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FindInPage
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.NorthWest
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -86,6 +89,8 @@ import app.magpie.browser.favicon.Favicon
 import app.magpie.browser.favorite.Favorite
 import app.magpie.browser.favorite.Grid
 import app.magpie.browser.settings.Edge
+import app.magpie.browser.settings.Search
+import app.magpie.browser.settings.SearchEngine
 import app.magpie.browser.space.Profile
 import app.magpie.browser.theme.CARD_MARGIN
 import app.magpie.browser.theme.CARD_SHAPE
@@ -106,6 +111,7 @@ private const val COMPLETION_ALPHA = 0.55f
 private val QUICK_TOKENS = listOf(".com", "/", ".")
 
 private val SOURCE_ICONS = mapOf(
+    Source.Find to Icons.Outlined.FindInPage,
     Source.Site to Icons.Outlined.Language,
     Source.Search to Icons.Outlined.Search,
     Source.Bookmark to Icons.Outlined.StarBorder,
@@ -159,9 +165,39 @@ private fun Action(icon: ImageVector, description: String, onClick: () -> Unit) 
     }
 }
 
+internal class SearchDraft(val field: TextFieldState, default: Search) {
+    var search by mutableStateOf(default)
+        private set
+
+    fun choose(engine: SearchEngine) {
+        search = search.copy(engine = engine)
+    }
+
+    fun address(input: String = field.text.toString()): String = resolve(input, search)
+}
+
+@Composable
+private fun EnginePicker(draft: SearchDraft) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Text(
+            draft.search.engine.label,
+            Modifier.clip(CONTROL_SHAPE).clickable { expanded = true }.padding(horizontal = 8.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+        )
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            SearchEngine.entries.filter { it != SearchEngine.Custom || draft.search.customValid }.forEach { engine ->
+                DropdownMenuItem(text = { Text(engine.label) }, onClick = { draft.choose(engine); expanded = false })
+            }
+        }
+    }
+}
+
 @Composable
 private fun Omnibox(
-    state: TextFieldState,
+    draft: SearchDraft,
     focus: FocusRequester,
     completion: String?,
     bottom: Boolean,
@@ -170,6 +206,7 @@ private fun Omnibox(
 ) {
     val colors = MaterialTheme.colorScheme
     val tokens = LocalUiTokens.current
+    val state = draft.field
     var focused by remember { mutableStateOf(false) }
     val borderColor by animateColorAsState(
         targetValue = if (focused) tokens.indicator else colors.outlineVariant,
@@ -207,6 +244,7 @@ private fun Omnibox(
             modifier = Modifier.weight(1f).padding(horizontal = 4.dp).focusRequester(focus),
         )
         if (state.text.isNotEmpty()) Action(Icons.Outlined.Close, "Clear") { state.clearText() }
+        EnginePicker(draft)
     }
 }
 
@@ -309,9 +347,9 @@ private fun Line(suggestion: Suggestion, query: String, onOpen: () -> Unit, onFi
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(suggestion.detail, fontSize = 12.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (suggestion.detail.isNotEmpty()) Text(suggestion.detail, fontSize = 12.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onClick = onFill, shape = CONTROL_SHAPE, modifier = Modifier.size(FILL_BUTTON_SIZE)) {
+        if (suggestion.source != Source.Find) IconButton(onClick = onFill, shape = CONTROL_SHAPE, modifier = Modifier.size(FILL_BUTTON_SIZE)) {
             Icon(Icons.Outlined.NorthWest, "Edit", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
         }
     }
@@ -344,13 +382,13 @@ private fun LazyListScope.suggestionRows(
     matches: List<Suggestion>,
     query: String,
     reverseHeader: Boolean,
-    onOpen: (String) -> Unit,
+    onOpen: (Suggestion) -> Unit,
     onFill: (String) -> Unit,
 ) {
     val heading = if (query.isBlank()) "Recent" else "Suggestions"
     if (matches.isNotEmpty() && !reverseHeader) item { Label(heading) }
     items(matches, key = { "${it.source}:${it.target}" }) { suggestion ->
-        Line(suggestion, query, onOpen = { onOpen(suggestion.target) }, onFill = { onFill(suggestion.target) })
+        Line(suggestion, query, onOpen = { onOpen(suggestion) }, onFill = { onFill(suggestion.target) })
     }
     if (matches.isNotEmpty() && reverseHeader) item { Label(heading) }
 }
@@ -359,6 +397,7 @@ private fun LazyListScope.suggestionRows(
 fun Typing(
     browser: Browser,
     onDismiss: () -> Unit,
+    onFind: (String) -> Unit,
     searchSuggestionsEnabled: Boolean = browser.settings.searchSuggestions,
     onMessage: (String) -> Unit = { browser.toast.show(it) },
 ) {
@@ -372,21 +411,22 @@ fun Typing(
     val query = state.text.toString()
     val bottom = browser.settings.addressBar == Edge.Bottom
     val privateMode = browser.space.profile == Profile.Private
-    val engine = browser.settings.search.engine
-    var remote by remember { mutableStateOf<List<String>>(emptyList()) }
+    val draft = remember(state) { SearchDraft(state, browser.settings.search) }
+    val engine = draft.search.engine
+    var remote by remember(query, engine, privateMode, searchSuggestionsEnabled) { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(query, engine, privateMode, searchSuggestionsEnabled) {
-        if (!shouldFetchAutocomplete(query, privateMode, searchSuggestionsEnabled, engine)) {
-            remote = emptyList()
-            return@LaunchedEffect
-        }
+        if (!shouldFetchAutocomplete(query, privateMode, searchSuggestionsEnabled, engine)) return@LaunchedEffect
         delay(AUTOCOMPLETE_DEBOUNCE_MS)
         remote = fetchAutocomplete(query, engine, privateMode, searchSuggestionsEnabled)
     }
-    val matches = suggestions(query, favorites, visits, remote)
+    val matches = suggestions(query, favorites, visits, remote, page?.url, browser.settings.localFirst)
     val completion = domainCompletion(query, favorites, visits)
     val open = { target: String ->
-        browser.load(target)
+        if (target.isNotBlank()) browser.navigate(draft.address(target))
         onDismiss()
+    }
+    val choose = { suggestion: Suggestion ->
+        if (suggestion.source == Source.Find) onFind(suggestion.target) else open(suggestion.target)
     }
     val openInNewTab = { favorite: Favorite ->
         browser.openInNewTab(favorite.url)
@@ -398,27 +438,27 @@ fun Typing(
     LaunchedEffect(Unit) { focus.requestFocus() }
     BackHandler(onBack = onDismiss)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding()) {
-        if (!bottom) Omnibox(state, focus, completion, bottom = false, onBack = onDismiss, onGo = { open(query) })
+        if (!bottom) Omnibox(draft, focus, completion, bottom = false, onBack = onDismiss, onGo = { open(query) })
         LazyColumn(
             Modifier.weight(1f),
             reverseLayout = bottom,
             contentPadding = PaddingValues(top = if (bottom) 8.dp else 0.dp, bottom = 8.dp),
         ) {
             if (bottom && query.isNotBlank()) {
-                suggestionRows(matches, query, reverseHeader = true, onOpen = open, onFill = state::setTextAndPlaceCursorAtEnd)
+                suggestionRows(matches, query, reverseHeader = true, onOpen = choose, onFill = state::setTextAndPlaceCursorAtEnd)
             }
             if (query.isEmpty() && clipped != null && clipped != page?.url) {
                 item { PasteAndGo(clipped, onGo = { open(clipped) }) }
             }
             page?.let { tab -> item { Current(tab, onMessage = onMessage, onEdit = { state.setTextAndPlaceCursorAtEnd(tab.url) }) } }
-            if (favorites.isNotEmpty()) item { Grid(browser.favorites, onOpen = { open(it.url) }, onOpenInNewTab = openInNewTab) }
+            if (query.isBlank() && favorites.isNotEmpty()) item { Grid(browser.favorites, onOpen = { open(it.url) }, onOpenInNewTab = openInNewTab) }
             if (!bottom || query.isBlank()) {
-                suggestionRows(matches, query, reverseHeader = bottom, onOpen = open, onFill = state::setTextAndPlaceCursorAtEnd)
+                suggestionRows(matches, query, reverseHeader = bottom, onOpen = choose, onFill = state::setTextAndPlaceCursorAtEnd)
             }
         }
         if (bottom) {
             HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
-            Omnibox(state, focus, completion, bottom = true, onBack = onDismiss, onGo = { open(query) })
+            Omnibox(draft, focus, completion, bottom = true, onBack = onDismiss, onGo = { open(query) })
         }
         QuickKeys(
             completion = completion,
