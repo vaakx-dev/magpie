@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -181,6 +182,7 @@ fun BrowserScreen(
         toolbar.reveal()
     }
     val visibleChrome = with(density) { toolbar.visiblePx.toDp() }
+    val topChrome = if (edge == Edge.Top) visibleChrome else 0.dp
     val bottomChrome = if (edge == Edge.Bottom && !barCoveredByIme) visibleChrome else 0.dp
     val frame = if (fullScreen) {
         Modifier.background(MaterialTheme.colorScheme.background)
@@ -188,8 +190,8 @@ fun BrowserScreen(
         Modifier.background(LocalUiTokens.current.page).statusBarsPadding().aboveNavigationBar().clipToBounds()
     }
     val keyboard = if (fullScreen || panel in COVERS_PAGE) Modifier else Modifier.aboveKeyboard()
-    val split = browser.settings.layout.placement == Placement.Split && !fullScreen && !imeVisible && panel != Panel.Find
-    val lowerHeight = if (split) BAR_HEIGHT else 0.dp
+    val split = browser.settings.layout.placement == Placement.Split && !fullScreen && panel != Panel.Find
+    val lowerHeight = if (split && !imeVisible) BAR_HEIGHT + HAIRLINE else 0.dp
     val bar = @Composable { lower: Boolean -> Chrome(controller, panel, passwords, swipe, hero, toolbar, width, lower, findQuery, close) }
     BrowserBack(browser, tab, onLeaveApp)
     BackHandler(enabled = fullScreen) { tab?.session?.exitFullScreen() }
@@ -211,8 +213,7 @@ fun BrowserScreen(
                 )
             }
             if (!fullScreen) {
-                val top = if (edge == Edge.Top) visibleChrome else 0.dp
-                PageOverlay(browser, top, bottomChrome, panel, openPasswords) { panel = it }
+                PageOverlay(browser, topChrome, bottomChrome, panel, openPasswords) { panel = it }
             }
         }
         if (!fullScreen) {
@@ -227,7 +228,8 @@ fun BrowserScreen(
         }
     }
     if (hero.shown) {
-        TabSwitcher(browser, hero, visibleChrome + lowerHeight, notices = { Notices(browser, swipe, Modifier.matchParentSize()) }) {
+        val chrome = PaddingValues(top = topChrome, bottom = bottomChrome + lowerHeight)
+        TabSwitcher(browser, hero, chrome, notices = { Notices(browser, swipe, Modifier.matchParentSize()) }) {
             hero.hide()
             panel = Panel.Settings
         }
@@ -331,7 +333,7 @@ private fun Chrome(
     val tab = browser.tab
     val measured = if (lower) Modifier else Modifier.onSizeChanged { toolbar.maxHeightPx = it.height }
     Column(measured.background(LocalUiTokens.current.page)) {
-        if (edge == Edge.Bottom && !lower) HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
+        if (edge == Edge.Bottom) HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
         if (panel == Panel.Find && tab != null) {
             Box(if (edge == Edge.Bottom) Modifier.windowInsetsPadding(WindowInsets.ime) else Modifier) {
                 FindBar(tab, findQuery, onClose = close)

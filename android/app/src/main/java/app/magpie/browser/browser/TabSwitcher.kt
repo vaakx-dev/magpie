@@ -711,7 +711,7 @@ private fun ConfirmCloseAll(switcher: Switcher) {
 }
 
 @Composable
-private fun SwitcherPanel(switcher: Switcher, hero: Hero, chrome: Dp, content: @Composable (Modifier) -> Unit) {
+private fun SwitcherPanel(switcher: Switcher, hero: Hero, chrome: PaddingValues, content: @Composable (Modifier) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val view = switcher.view
     val grid = view == SwitcherView.Grid
@@ -728,13 +728,11 @@ private fun SwitcherPanel(switcher: Switcher, hero: Hero, chrome: Dp, content: @
         switcher.browser.space == Space.PRIVATE && switcher.mode != Mode.Private -> Modifier.background(colors.background)
         else -> Modifier.background(colors.scrim.copy(alpha = 0.32f * hero.progress))
     }
-    val top = if (compact && settings.addressBar == Edge.Top) chrome else 0.dp
-    val bottom = if (compact && settings.addressBar == Edge.Bottom) chrome else 0.dp
     Box(Modifier.fillMaxSize().then(backdrop)) {
         if (!grid) {
             Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null) { hero.zoomTo(Side.Page) })
         }
-        Box(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(top = top, bottom = bottom), contentAlignment = alignment) {
+        Box(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(if (compact) chrome else PaddingValues(0.dp)), contentAlignment = alignment) {
             val panel = when (view) {
                 SwitcherView.Grid -> Modifier.fillMaxSize()
                 SwitcherView.Compact -> Modifier.fillMaxWidth().graphicsLayer { translationY = size.height * (1f - hero.progress) }
@@ -752,7 +750,7 @@ private fun SwitcherPanel(switcher: Switcher, hero: Hero, chrome: Dp, content: @
 }
 
 @Composable
-fun TabSwitcher(browser: Browser, hero: Hero, chrome: Dp, notices: @Composable BoxScope.() -> Unit, onSettings: () -> Unit) {
+fun TabSwitcher(browser: Browser, hero: Hero, chrome: PaddingValues, notices: @Composable BoxScope.() -> Unit, onSettings: () -> Unit) {
     val switcher = remember(browser) { Switcher(browser) }
     val state = switcher.state
     if (switcher.mode == Mode.Private) Secret()
