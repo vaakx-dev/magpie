@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
                         browser,
                         onPageView = { activePageView = it },
                         onPageVisible = { pageVisible = it },
+                        onLeaveApp = { moveTaskToBack(true) },
                     )
                     ReportOverlay(reporter, browser.settings)
                 }

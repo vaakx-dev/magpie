@@ -33,9 +33,12 @@ class SystemRequest(val permissions: Array<String>, private val callback: GeckoS
 private fun contentValue(decision: Decision): Int =
     if (decision == Decision.Allow) ContentPermission.VALUE_ALLOW else ContentPermission.VALUE_DENY
 
-private fun autoplayDecision(permission: Int): Int? = when (permission) {
+private fun quietDecision(permission: Int, persistent: Boolean): Int? = when (permission) {
     GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> ContentPermission.VALUE_ALLOW
     GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE -> ContentPermission.VALUE_DENY
+    GeckoSession.PermissionDelegate.PERMISSION_PERSISTENT_STORAGE ->
+        if (persistent) ContentPermission.VALUE_ALLOW else ContentPermission.VALUE_DENY
+    GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> ContentPermission.VALUE_DENY
     else -> null
 }
 
@@ -59,7 +62,7 @@ class Requests(private val memory: Permissions?) : GeckoSession.PermissionDelega
     }
 
     internal fun resolveContent(permission: Int, uri: String, complete: (Int) -> Unit): Boolean {
-        autoplayDecision(permission)?.let {
+        quietDecision(permission, persistent = memory != null)?.let {
             complete(it)
             return true
         }

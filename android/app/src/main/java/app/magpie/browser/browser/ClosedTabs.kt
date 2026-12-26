@@ -4,35 +4,52 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 
-class ClosedTab(val space: String, val tab: SavedTab, val index: Int)
+data class ClosedTab(val space: String, val tab: SavedTab, val index: Int)
 
-const val MAX_CLOSED_TABS = 20
+data class ClosedBatch(val tabs: List<ClosedTab>, val selectedKey: String? = null, val activeSpace: String? = null)
+
+const val MAX_CLOSED_BATCHES = 20
 
 class ClosedTabs {
-    private val stack = ArrayDeque<ClosedTab>()
+    private val stack = ArrayDeque<ClosedBatch>()
     var count by mutableIntStateOf(0)
         private set
 
     val hasClosed: Boolean get() = count > 0
 
-    fun push(closed: ClosedTab): ClosedTab? {
-        stack.addLast(closed)
-        val evicted = if (stack.size > MAX_CLOSED_TABS) stack.removeFirst() else null
+    val lastBatchSize: Int get() = stack.lastOrNull()?.tabs?.size ?: 0
+
+    fun push(batch: ClosedBatch): List<ClosedTab> {
+        if (batch.tabs.isEmpty()) return emptyList()
+        stack.addLast(batch)
+        val evicted = if (stack.size > MAX_CLOSED_BATCHES) stack.removeFirst().tabs else emptyList()
         count = stack.size
         return evicted
     }
 
-    fun pop(): ClosedTab? {
+    fun pop(): ClosedBatch? {
         val removed = stack.removeLastOrNull()
         count = stack.size
         return removed
     }
 
-    fun containsKey(key: String): Boolean = key.isNotEmpty() && stack.any { it.tab.key == key }
+    fun containsKey(key: String): Boolean =
+        key.isNotEmpty() && stack.any { batch -> batch.tabs.any { it.tab.key == key } }
 
     fun forget(space: String): List<ClosedTab> {
-        val removed = stack.filter { it.space == space }
-        stack.removeAll { it.space == space }
+        val removed = mutableListOf<ClosedTab>()
+        val remaining = ArrayDeque<ClosedBatch>()
+        stack.forEach { batch ->
+            val (dropped, kept) = batch.tabs.partition { it.space == space }
+            removed += dropped
+            if (kept.isNotEmpty()) {
+                val keptSelected = batch.selectedKey?.takeIf { key -> kept.any { it.tab.key == key } }
+                val keptSpace = batch.activeSpace?.takeIf { it != space } ?: kept.last().space
+                remaining.addLast(ClosedBatch(kept, keptSelected, keptSpace))
+            }
+        }
+        stack.clear()
+        stack.addAll(remaining)
         count = stack.size
         return removed
     }

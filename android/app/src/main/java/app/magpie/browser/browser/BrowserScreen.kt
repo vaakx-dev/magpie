@@ -118,6 +118,7 @@ fun BrowserScreen(
     browser: Browser,
     onPageView: (GeckoView?) -> Unit = {},
     onPageVisible: (Boolean) -> Unit = {},
+    onLeaveApp: () -> Unit = {},
 ) {
     if (!browser.settings.onboardingDone) {
         LaunchedEffect(Unit) { onPageVisible(false) }
@@ -202,7 +203,19 @@ fun BrowserScreen(
             if (edge == Edge.Top) divider()
         }
     }
-    BackHandler(enabled = tab?.canGoBack == true) { tab?.session?.goBack() }
+    val action = tab?.let { backAction(it.canGoBack, it.origin) } ?: BackAction.PassThrough
+    BackHandler(enabled = action != BackAction.PassThrough) {
+        val current = tab ?: return@BackHandler
+        when (action) {
+            BackAction.GoBack -> current.session.goBack()
+            is BackAction.CloseToOpener -> browser.closeToOpener(current, action.openerTabId)
+            BackAction.CloseAndLeaveApp -> {
+                browser.closeQuietly(current)
+                onLeaveApp()
+            }
+            BackAction.PassThrough -> Unit
+        }
+    }
     BackHandler(enabled = fullScreen) { tab?.session?.exitFullScreen() }
     Box(Modifier.fillMaxSize().then(frame)) {
         Box(Modifier.fillMaxSize().then(keyboard).onGloballyPositioned { hero.page = it.bounds() }) {
@@ -322,7 +335,9 @@ private fun Asks(browser: Browser, tab: Tab) {
     tab.permissions.site?.let { SitePrompt(it) }
     tab.permissions.system?.let { SystemPrompt(it) }
     tab.held?.let { ContextMenu(browser, tab, it) }
-    tab.appLink?.let { AppLinkPrompt(onOpen = tab::openAppLink, onDismiss = tab::dismissAppLink) }
+    tab.appLink?.let { pending ->
+        AppLinkPrompt(appName = pending.app.label, onOpen = tab::openAppLink, onDismiss = tab::dismissAppLink)
+    }
 }
 
 @Composable

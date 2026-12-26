@@ -13,6 +13,8 @@ private const val FALLBACK = "S.browser_fallback_url="
 
 private fun scheme(uri: String): String? = SCHEME.find(uri)?.groupValues?.get(1)?.lowercase()
 
+fun isWebUrl(uri: String): Boolean = WEB.containsMatchIn(uri)
+
 fun leavesBrowser(uri: String): Boolean = scheme(uri)?.let { it !in ENGINE_SCHEMES } == true
 
 fun appIntent(uri: String): Boolean = scheme(uri) == INTENT_SCHEME
