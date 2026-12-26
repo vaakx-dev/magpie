@@ -14,22 +14,22 @@ class ClosedTabs {
     private val stack = ArrayDeque<ClosedBatch>()
     var count by mutableIntStateOf(0)
         private set
+    var lastBatchSize by mutableIntStateOf(0)
+        private set
 
     val hasClosed: Boolean get() = count > 0
-
-    val lastBatchSize: Int get() = stack.lastOrNull()?.tabs?.size ?: 0
 
     fun push(batch: ClosedBatch): List<ClosedTab> {
         if (batch.tabs.isEmpty()) return emptyList()
         stack.addLast(batch)
         val evicted = if (stack.size > MAX_CLOSED_BATCHES) stack.removeFirst().tabs else emptyList()
-        count = stack.size
+        sync()
         return evicted
     }
 
     fun pop(): ClosedBatch? {
         val removed = stack.removeLastOrNull()
-        count = stack.size
+        sync()
         return removed
     }
 
@@ -50,12 +50,17 @@ class ClosedTabs {
         }
         stack.clear()
         stack.addAll(remaining)
-        count = stack.size
+        sync()
         return removed
     }
 
     fun clear() {
         stack.clear()
-        count = 0
+        sync()
+    }
+
+    private fun sync() {
+        count = stack.size
+        lastBatchSize = stack.lastOrNull()?.tabs?.size ?: 0
     }
 }

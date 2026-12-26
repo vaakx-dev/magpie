@@ -96,6 +96,8 @@ class Browser(private val context: Context) {
 
     val playing: Tab? get() = tabs.find { it.media?.playing == true } ?: tabs.find { it.media != null }
 
+    val hasPrivateTabs: Boolean get() = tabs.any { it.space.profile == Profile.Private }
+
     init {
         scope.launch { history.load() }
         engine.install(::connect)
@@ -447,10 +449,9 @@ class Browser(private val context: Context) {
         SavedTabs(space.id.takeIf { space.profile is Profile.Named }, spaces.saved.map(::savedSpace))
 
     private fun savedSpace(space: Space): SavedSpace {
-        val kept = if (space.profile == Profile.Private) emptyList() else tabs.filter { it.space == space && it.saveable }
-        val saved = persistedTabs(kept.map { it.saved }, space.profile == Profile.Private)
+        val kept = tabs.filter { it.space == space && it.saveable }
         val active = kept.indexOf(selected[space.id]).takeIf { it >= 0 }
-        return SavedSpace(space.id, saved, active)
+        return SavedSpace(space.id, kept.map { it.saved }, active)
     }
 
     private fun restoreTabs() {

@@ -273,7 +273,13 @@ fun MenuSheet(browser: Browser, onOpen: (Panel) -> Unit, onDismiss: () -> Unit) 
                 Item(
                     Icons.AutoMirrored.Outlined.OpenInNew,
                     "Open in ${externalApp.label}",
-                    onClick = { run { browser.apps.open(page.url, externalApp.packageName) } },
+                    onClick = {
+                        run {
+                            if (!browser.apps.open(page.url, externalApp.packageName)) {
+                                browser.apps.unavailable()
+                            }
+                        }
+                    },
                 )
             }
             Item(Icons.Outlined.Search, "Find in Page", onClick = page?.let { { onOpen(Panel.Find) } })

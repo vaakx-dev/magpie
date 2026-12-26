@@ -273,7 +273,6 @@ class Tab(
             is HandoffAction.Open -> leave(action.uri, action.packageName)
             is HandoffAction.Confirm -> appLink = appLink ?: action.link
             is HandoffAction.Fallback -> session.loadUri(browser.clean(action.url))
-            HandoffAction.Unavailable -> browser.apps.unavailable()
             HandoffAction.Ignore -> Unit
         }
     }

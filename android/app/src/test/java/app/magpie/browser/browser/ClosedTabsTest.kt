@@ -54,15 +54,26 @@ class ClosedTabsTest {
     }
 
     @Test
-    fun keepsNewestBatchesUpToLimitAndReturnsEvictedTabs() {
+    fun keepsNewestBatchesUpToLimitAndUpdatesLastBatchSizeAtCap() {
         val tabs = ClosedTabs()
         val firstBatch = ClosedBatch(listOf(closed("personal", 1), closed("personal", 2)))
         assertEquals(emptyList<ClosedTab>(), tabs.push(firstBatch))
-        val evicted = (3..MAX_CLOSED_BATCHES + 2).flatMap { tabs.push(single("personal", it)) }
-        assertEquals(listOf("key-1", "key-2"), evicted.map { it.tab.key })
+        val evicted = (3..MAX_CLOSED_BATCHES + 1).flatMap { tabs.push(single("personal", it)) }
+        assertEquals(emptyList<ClosedTab>(), evicted)
         assertEquals(MAX_CLOSED_BATCHES, tabs.count)
+        assertEquals(1, tabs.lastBatchSize)
+
+        val multiAtCap = ClosedBatch(listOf(closed("personal", 50), closed("personal", 51), closed("personal", 52)))
+        val evictedAtCap = tabs.push(multiAtCap)
+        assertEquals(listOf("key-1", "key-2"), evictedAtCap.map { it.tab.key })
+        assertEquals(MAX_CLOSED_BATCHES, tabs.count)
+        assertEquals(3, tabs.lastBatchSize)
         assertFalse(tabs.containsKey("key-1"))
-        assertTrue(tabs.containsKey("key-3"))
+        assertTrue(tabs.containsKey("key-52"))
+
+        tabs.clear()
+        assertEquals(0, tabs.count)
+        assertEquals(0, tabs.lastBatchSize)
     }
 
     @Test

@@ -204,7 +204,14 @@ fun BrowserScreen(
         }
     }
     val action = tab?.let { backAction(it.canGoBack, it.origin) } ?: BackAction.PassThrough
-    BackHandler(enabled = action != BackAction.PassThrough) {
+    val exitOnRootBack = action == BackAction.PassThrough &&
+        shouldExitOnRootBack(browser.hasPrivateTabs, browser.settings.privacy.clearOnExit)
+    BackHandler(enabled = action != BackAction.PassThrough || exitOnRootBack) {
+        if (exitOnRootBack) {
+            browser.exit()
+            onLeaveApp()
+            return@BackHandler
+        }
         val current = tab ?: return@BackHandler
         when (action) {
             BackAction.GoBack -> current.session.goBack()

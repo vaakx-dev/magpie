@@ -43,7 +43,7 @@ class HandoffTest {
     }
 
     @Test
-    fun fallsBackDirectlyWithoutPromptingWhenNoHandlerExists() {
+    fun backgroundRedirectFallsBackDirectlyWithoutPromptingWhenNoHandlerExists() {
         val autoRedirect = decideHandoff(
             uri = intentWithFallback,
             navigation = Navigation(userGesture = false, typed = false),
@@ -51,18 +51,10 @@ class HandoffTest {
             shown = true,
         )
         assertEquals(HandoffAction.Fallback("https://open.spotify.com/track/1"), autoRedirect)
-
-        val userTap = decideHandoff(
-            uri = intentWithFallback,
-            navigation = Navigation(userGesture = true, typed = false),
-            handler = null,
-            shown = true,
-        )
-        assertEquals(HandoffAction.Fallback("https://open.spotify.com/track/1"), userTap)
     }
 
     @Test
-    fun avoidsDeadPromptWhenNoHandlerAndNoFallback() {
+    fun backgroundRedirectIgnoresUnresolvableSchemeWithoutDeadPrompt() {
         val autoRedirect = decideHandoff(
             uri = intentWithoutFallback,
             navigation = Navigation(userGesture = false, typed = false),
@@ -70,24 +62,32 @@ class HandoffTest {
             shown = true,
         )
         assertEquals(HandoffAction.Ignore, autoRedirect)
-
-        val userTap = decideHandoff(
-            uri = intentWithoutFallback,
-            navigation = Navigation(userGesture = true, typed = false),
-            handler = null,
-            shown = true,
-        )
-        assertEquals(HandoffAction.Unavailable, userTap)
     }
 
     @Test
-    fun opensDirectlyOnUserGestureWhenHandlerExists() {
-        val action = decideHandoff(
+    fun opensDirectlyOnUserGestureEvenWhenPackageQueryHasNoVisibility() {
+        val withHandler = decideHandoff(
             uri = intentWithoutFallback,
             navigation = Navigation(userGesture = true, typed = false),
             handler = spotify,
             shown = true,
         )
-        assertEquals(HandoffAction.Open(intentWithoutFallback, spotify.packageName), action)
+        assertEquals(HandoffAction.Open(intentWithoutFallback, spotify.packageName), withHandler)
+
+        val withoutVisibleHandler = decideHandoff(
+            uri = intentWithoutFallback,
+            navigation = Navigation(userGesture = true, typed = false),
+            handler = null,
+            shown = true,
+        )
+        assertEquals(HandoffAction.Open(intentWithoutFallback, null), withoutVisibleHandler)
+
+        val typedWithFallback = decideHandoff(
+            uri = intentWithFallback,
+            navigation = Navigation(userGesture = false, typed = true),
+            handler = null,
+            shown = true,
+        )
+        assertEquals(HandoffAction.Open(intentWithFallback, null), typedWithFallback)
     }
 }
