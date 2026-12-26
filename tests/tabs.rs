@@ -40,10 +40,10 @@ fn space() -> Space {
     let mut space = Space::new(SpaceId(1), "Work", "Work");
     let mut docs = Folder::new(FolderId(10), "Docs");
     let mut specs = Folder::new(FolderId(11), "Specs");
-    specs.items.push(Pinned::Tab(tab(3)));
-    docs.items.push(Pinned::Tab(tab(2)));
+    specs.items.push(Pinned::tab(tab(3)));
+    docs.items.push(Pinned::tab(tab(2)));
     docs.items.push(Pinned::Folder(specs));
-    space.pinned.push(Pinned::Tab(tab(1)));
+    space.pinned.push(Pinned::tab(tab(1)));
     space.pinned.push(Pinned::Folder(docs));
     space.today.extend([tab(4), tab(5), tab(6)]);
     space.active = Some(TabId(4));

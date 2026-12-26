@@ -1,4 +1,10 @@
 use super::*;
+
+const PEEK_ZONE_PX: f32 = 10.0;
+const COMMAND_BAR_TOP_PX: f32 = 96.0;
+const POPOVER_SPACING_PX: f32 = 8.0;
+const POPOVER_OFFSET_PX: f32 = TOP_BAR_HEIGHT_PX + POPOVER_SPACING_PX;
+
 use crate::ui::{frame, surface};
 
 impl Browser {
@@ -265,6 +271,7 @@ impl Browser {
             cx.listener(|browser, _, window, cx| browser.dismiss_popover(window, cx)),
         );
         Some(match self.popover.as_ref()? {
+            Popover::Library(drawer) => overlay.child(self.library_panel(drawer, cx)),
             Popover::Menu(layers) => {
                 overlay.child(self.popover_anchor().child(self.menu(layers, cx)))
             }

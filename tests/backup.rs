@@ -30,7 +30,7 @@ fn session() -> Session {
     let mut folder = Folder::new(FolderId(7), "Recipes");
     folder
         .items
-        .push(Pinned::Tab(tab(2, "https://soup.example.com/")));
+        .push(Pinned::tab(tab(2, "https://soup.example.com/")));
     space.pinned.push(Pinned::Folder(folder));
     space.today.push(tab(1, "https://today.example.com/"));
     space.active = Some(TabId(1));

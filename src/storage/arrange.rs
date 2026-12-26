@@ -90,7 +90,10 @@ impl Space {
         Some(())
     }
 
-    fn insert(&mut self, entry: Pinned, spot: Spot) -> Option<()> {
+    fn insert(&mut self, mut entry: Pinned, spot: Spot) -> Option<()> {
+        if let Pinned::Tab(tab) = &mut entry {
+            tab.set_pinned(self.pins_spot(spot));
+        }
         match spot {
             Spot::Before(item) => self.insert_beside(item, entry, 0)?,
             Spot::After(item) => self.insert_beside(item, entry, 1)?,

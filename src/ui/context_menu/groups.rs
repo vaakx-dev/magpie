@@ -117,6 +117,15 @@ impl Browser {
         rows_group(vec![row])
     }
 
+    fn play_later_entry(&self, url: &str, title: &str) -> Option<Entry> {
+        let link = self.store.play_later_link(url, title)?;
+        Some(entry(
+            Icon::Timer,
+            "Save to Play Later",
+            Action::SaveLater(link),
+        ))
+    }
+
     fn tab_groups(&self, id: TabId, cx: &App) -> Vec<Group> {
         let space = self.current();
         let (Some(tab), Some(section)) = (space.tab(id), space.section(id)) else {
@@ -129,8 +138,17 @@ impl Browser {
                 self.text(Text::ReloadTab),
                 Action::ReloadTab(id),
             ))),
+            tab.return_url().map(|_| {
+                MenuRow::Entry(entry(
+                    Icon::Home,
+                    "Return to Pinned URL",
+                    Action::ReturnToPin(id),
+                ))
+            }),
             Some(MenuRow::Entry(self.pin_entry(id, section))),
             Some(MenuRow::Entry(self.favorite_entry(id, favorited))),
+            self.play_later_entry(tab.url(), tab.title())
+                .map(MenuRow::Entry),
             Some(MenuRow::Entry(entry(
                 Icon::Copy,
                 self.text(Text::DuplicateTab),
@@ -506,6 +524,11 @@ impl Browser {
         let url = self.media_url(tab, cx);
         let extra = [
             url.as_deref().map(|url| self.copy_entry(url)),
+            url.as_deref().and_then(|url| {
+                let space = self.store.session.space_of(tab)?;
+                let tab = self.store.session.space(space)?.tab(tab)?;
+                self.play_later_entry(url, tab.title())
+            }),
             (playback == Playback::Paused).then(|| {
                 entry(
                     Icon::X,

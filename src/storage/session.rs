@@ -56,6 +56,7 @@ struct UncheckedTab {
     id: TabId,
     #[serde(default)]
     name: Option<String>,
+    pinned_url: Option<String>,
     panes: Vec<Pane>,
     focused: usize,
     last_active: Epoch,
@@ -69,6 +70,8 @@ pub struct Tab {
     pub id: TabId,
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pinned_url: Option<String>,
     panes: Vec<Pane>,
     focused: usize,
     pub last_active: Epoch,
@@ -93,7 +96,7 @@ pub struct Folder {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Pinned {
-    Tab(Tab),
+    Tab(#[serde(deserialize_with = "deserialize_pin")] Tab),
     Folder(Folder),
 }
 
@@ -133,6 +136,25 @@ pub struct Session {
     pub active: Option<SpaceId>,
 }
 
+fn deserialize_pin<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Tab, D::Error> {
+    let mut tab = Tab::deserialize(input)?;
+    tab.set_pinned(true);
+    Ok(tab)
+}
+
+impl Pinned {
+    pub fn tab(mut tab: Tab) -> Self {
+        tab.set_pinned(true);
+        Self::Tab(tab)
+    }
+}
+
+pub enum Close {
+    Return(url::Url),
+    Leave,
+    Remove(Tab),
+}
+
 fn trimmed(name: &str) -> Option<&str> {
     Some(name.trim()).filter(|name| !name.is_empty())
 }
@@ -157,6 +179,7 @@ impl TryFrom<UncheckedTab> for Tab {
         Ok(Self {
             id: unchecked.id,
             name: unchecked.name,
+            pinned_url: unchecked.pinned_url,
             panes: unchecked.panes,
             focused: unchecked.focused,
             last_active: unchecked.last_active,
@@ -170,11 +193,40 @@ impl Tab {
         Self {
             id,
             name: None,
+            pinned_url: None,
             panes: vec![pane],
             focused: 0,
             last_active,
             volume: default_volume(),
         }
+    }
+
+    pub(super) fn set_pinned(&mut self, pinned: bool) {
+        if !pinned {
+            self.pinned_url = None;
+        } else if self.pinned_url.is_none() {
+            self.pinned_url = Some(self.url().to_owned());
+        }
+    }
+
+    pub fn pinned_url(&self) -> Option<&str> {
+        self.pinned_url.as_deref()
+    }
+
+    pub fn return_url(&self) -> Option<&str> {
+        let root = self.pinned_url()?;
+        if root == self.url() || url::Url::parse(root).ok()?.as_str() == self.url() {
+            return None;
+        }
+        Some(root)
+    }
+
+    pub fn reset_to_pin(&mut self) -> Option<url::Url> {
+        let url = url::Url::parse(self.return_url()?).ok()?;
+        let pane = self.panes.get_mut(self.focused)?;
+        pane.url = url.to_string();
+        pane.title.clear();
+        Some(url)
     }
 
     pub fn volume(&self) -> u8 {
@@ -232,6 +284,7 @@ impl Tab {
         Self {
             id,
             last_active: now,
+            pinned_url: None,
             ..self.clone()
         }
     }
@@ -434,6 +487,20 @@ impl Space {
             .and_then(|index| self.today.get(index));
         let first_other = self.today.iter().find(|tab| tab.id != id);
         next.or(previous).or(first_other).map(|tab| tab.id)
+    }
+
+    pub fn close(&mut self, id: TabId) -> Option<Close> {
+        let section = self.section(id)?;
+        if section == Section::Pinned
+            && let Some(url) = self.tab_mut(id)?.reset_to_pin()
+        {
+            return Some(Close::Return(url));
+        }
+        self.leave(id);
+        match section {
+            Section::Pinned => Some(Close::Leave),
+            Section::Today => self.remove(id).map(Close::Remove),
+        }
     }
 
     pub fn leave(&mut self, id: TabId) {

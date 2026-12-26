@@ -1,3 +1,5 @@
+mod view;
+
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -64,10 +66,6 @@ use crate::{
     webview::{self, Cutouts, Runtime, Transfer, Visibility, WebView},
 };
 
-const PEEK_ZONE_PX: f32 = 10.0;
-const COMMAND_BAR_TOP_PX: f32 = 96.0;
-const POPOVER_SPACING_PX: f32 = 8.0;
-const POPOVER_OFFSET_PX: f32 = TOP_BAR_HEIGHT_PX + POPOVER_SPACING_PX;
 const SWEEP_INTERVAL: Duration = Duration::from_secs(10 * 60);
 const REST_INTERVAL: Duration = Duration::from_secs(60);
 
@@ -83,6 +81,7 @@ pub struct Passwords {
 }
 
 pub enum Popover {
+    Library(super::library::Drawer),
     Menu(Vec<Layer>),
     Context(context_menu::Menu),
     SiteInfo(site::Info),
@@ -94,7 +93,7 @@ impl Popover {
         match self {
             Popover::Menu(layers) => layers.pop().is_some(),
             Popover::SiteInfo(info) => info.back(),
-            Popover::Context(_) | Popover::Passwords(_) => false,
+            Popover::Context(_) | Popover::Passwords(_) | Popover::Library(_) => false,
         }
     }
 }
@@ -195,6 +194,7 @@ impl Browser {
         let download_updates = cx.observe(&downloads, |browser, _, cx| {
             browser.refresh_pages(&[Page::Downloads], cx);
             browser.settle_toast(cx);
+            browser.refresh_library_downloads(cx);
             cx.notify();
         });
         let system_scheme = system_theme::scheme();
@@ -906,5 +906,3 @@ impl Browser {
         }
     }
 }
-
-mod view;

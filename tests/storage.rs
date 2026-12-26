@@ -33,20 +33,20 @@ fn work_space() -> Space {
     let mut docs = Folder::new(FolderId(10), "Docs");
     docs.collapsed = true;
     let mut specs = Folder::new(FolderId(11), "Specs");
-    specs.items.push(Pinned::Tab(tab(
+    specs.items.push(Pinned::tab(tab(
         3,
         "https://specs.example.com/",
         "Specs",
         START,
     )));
-    docs.items.push(Pinned::Tab(tab(
+    docs.items.push(Pinned::tab(tab(
         2,
         "https://docs.example.com/",
         "Docs home",
         START,
     )));
     docs.items.push(Pinned::Folder(specs));
-    space.pinned.push(Pinned::Tab(tab(
+    space.pinned.push(Pinned::tab(tab(
         1,
         "https://tracker.example.com/",
         "Tracker",

@@ -5,6 +5,7 @@ pub mod closed;
 pub mod downloads;
 pub mod favicon;
 pub mod history;
+pub mod library;
 pub mod permissions;
 pub mod profile;
 pub mod query;
@@ -52,6 +53,7 @@ pub struct Store {
     writer: Writer,
     profiles: Rc<RefCell<Profiles>>,
     pub archive: Archive,
+    queue: Rc<RefCell<Vec<session::Link>>>,
 }
 
 fn remove_folder(folder: &Path) -> io::Result<()> {
@@ -85,6 +87,7 @@ impl Store {
             history: Arc::new(RwLock::new(history)),
             profiles: Rc::new(RefCell::new(profiles)),
             archive: file::load(&folder.join(ARCHIVE_FILE))?,
+            queue: Rc::new(RefCell::new(file::load(&folder.join(library::QUEUE_FILE))?)),
         })
     }
 
@@ -97,6 +100,11 @@ impl Store {
             writer: self.writer.clone(),
             profiles: Rc::clone(&self.profiles),
             archive: Archive::default(),
+            queue: if role.private() {
+                Rc::default()
+            } else {
+                Rc::clone(&self.queue)
+            },
         }
     }
 

@@ -417,16 +417,34 @@ impl Browser {
         self.show_active(cx);
     }
 
+    fn navigate_pin(&mut self, id: TabId, url: Url, cx: &mut Context<Self>) {
+        if let Some(tab) = self.current().tab(id)
+            && let Some(pane) = self
+                .live
+                .get(&id)
+                .and_then(|panes| panes.get(tab.focused_index()))
+        {
+            pane.view.update(cx, |view, cx| view.open(url, cx));
+        }
+        self.bookmarks_changed(cx);
+        cx.notify();
+    }
+
+    pub(super) fn return_to_pin(&mut self, id: TabId, cx: &mut Context<Self>) {
+        if let Some(url) = self.current_mut().tab_mut(id).and_then(Tab::reset_to_pin) {
+            self.navigate_pin(id, url, cx);
+        }
+    }
+
     pub(super) fn close(&mut self, id: TabId, cx: &mut Context<Self>) {
-        let space = self.current_mut();
-        space.leave(id);
-        let removed = match space.section(id) {
-            Some(Section::Today) => space.remove(id),
-            Some(Section::Pinned) | None => None,
-        };
-        let space = space.id;
-        if let Some(tab) = removed {
-            self.closed.push(Closed { tab, space });
+        match self.current_mut().close(id) {
+            Some(session::Close::Return(url)) => return self.navigate_pin(id, url, cx),
+            Some(session::Close::Remove(tab)) => self.closed.push(Closed {
+                tab,
+                space: self.current().id,
+            }),
+            Some(session::Close::Leave) => (),
+            None => return,
         }
         self.drop_tab(id, cx);
     }
@@ -536,7 +554,7 @@ impl Browser {
         };
         let name = host(tab.url()).unwrap_or_else(|| FOLDER_NAME.to_owned());
         let mut folder = Folder::new(folder_id, name);
-        folder.items.push(Pinned::Tab(tab));
+        folder.items.push(Pinned::tab(tab));
         space.pinned.push(Pinned::Folder(folder));
         self.bookmarks_changed(cx);
         cx.notify();
