@@ -355,3 +355,41 @@ fn favorite_drag_materializes_a_link_once_and_keeps_its_identity_after_navigatio
     assert_eq!(space.tab(id).unwrap().url(), "https://docs.example/guide");
     assert_eq!(space.tabs().count(), 7);
 }
+
+#[test]
+fn sidebar_swipes_stop_at_the_first_and_last_space() {
+    let mut session = Session {
+        spaces: [7, 2, 5]
+            .map(|id| Space::new(SpaceId(id), "Work", "Work"))
+            .into(),
+        active: Some(SpaceId(7)),
+    };
+    assert_eq!(session.adjacent_space(Direction::Backward), None);
+    assert_eq!(session.adjacent_space(Direction::Forward), Some(SpaceId(2)));
+    session.active = Some(SpaceId(5));
+    assert_eq!(session.adjacent_space(Direction::Forward), None);
+    assert_eq!(
+        session.adjacent_space(Direction::Backward),
+        Some(SpaceId(2))
+    );
+    session.spaces.truncate(1);
+    session.active = Some(SpaceId(7));
+    assert_eq!(session.adjacent_space(Direction::Forward), None);
+    assert_eq!(session.adjacent_space(Direction::Backward), None);
+}
+
+#[test]
+fn closing_a_dragged_favorite_leaves_it_available_and_unbookmarking_unpins_it() {
+    let mut space = space();
+    let id = TabId(1);
+    assert!(space.activate(id, START));
+    assert!(space.favorite_tab(id, 0));
+    assert!(matches!(
+        space.close(id),
+        Some(magpie::storage::session::Close::Leave)
+    ));
+    assert_eq!(space.active, Some(TabId(4)));
+    assert!(space.unbookmark(0));
+    assert_eq!(space.section(id), Some(Section::Today));
+    assert_eq!(space.tab(id).unwrap().pinned_url(), None);
+}

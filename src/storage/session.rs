@@ -500,7 +500,11 @@ impl Space {
     }
 
     pub fn close(&mut self, id: TabId) -> Option<Close> {
-        let section = self.section(id)?;
+        let Some(section) = self.section(id) else {
+            self.tab(id)?;
+            self.leave(id);
+            return Some(Close::Leave);
+        };
         if section == Section::Pinned
             && let Some(url) = self.tab_mut(id)?.reset_to_pin()
         {
@@ -534,7 +538,8 @@ impl Space {
             .map_or(0, |index| index + 1)
     }
 
-    pub fn open(&mut self, tab: Tab) {
+    pub fn open(&mut self, mut tab: Tab) {
+        tab.set_pinned(false);
         let index = self.after_active();
         self.today.insert(index, tab);
     }
@@ -656,15 +661,25 @@ impl Session {
             .is_some_and(|space| rename(&mut space.theme, theme))
     }
 
+    fn neighbor_index(&self, index: usize, direction: Direction) -> Option<usize> {
+        match direction {
+            Direction::Backward => index.checked_sub(1),
+            Direction::Forward => (index + 1 < self.spaces.len()).then_some(index + 1),
+        }
+    }
+
+    pub fn adjacent_space(&self, direction: Direction) -> Option<SpaceId> {
+        let active = self.active?;
+        let index = self.spaces.iter().position(|space| space.id == active)?;
+        let target = self.neighbor_index(index, direction)?;
+        self.spaces.get(target).map(|space| space.id)
+    }
+
     pub fn move_space(&mut self, id: SpaceId, direction: Direction) -> bool {
         let Some(index) = self.spaces.iter().position(|space| space.id == id) else {
             return false;
         };
-        let target = match direction {
-            Direction::Backward => index.checked_sub(1),
-            Direction::Forward => (index + 1 < self.spaces.len()).then_some(index + 1),
-        };
-        let Some(target) = target else {
+        let Some(target) = self.neighbor_index(index, direction) else {
             return false;
         };
         self.spaces.swap(index, target);

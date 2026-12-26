@@ -249,18 +249,33 @@ impl Browser {
         cx.notify();
     }
 
-    pub(super) fn draggable<T: Clone + 'static>(
-        &self,
-        element: Stateful<Div>,
-        payload: T,
-        label: impl Into<SharedString>,
-    ) -> Stateful<Div> {
-        let dragged = Dragged {
+    pub(super) fn dragged<T>(&self, payload: T, label: impl Into<SharedString>) -> Dragged<T> {
+        Dragged {
             payload,
             label: label.into(),
             colors: *self.colors(),
-        };
-        element.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+        }
+    }
+
+    pub(super) fn draggable_item(
+        &self,
+        element: Stateful<Div>,
+        item: Item,
+        label: impl Into<SharedString>,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let browser = cx.weak_entity();
+        element.on_drag(self.dragged(item, label), move |dragged, _, _, cx| {
+            let preview = cx.new(|_| dragged.clone());
+            browser
+                .update(cx, |browser, _| {
+                    browser.favorite_hint = None;
+                    browser.tiles.tab_drag =
+                        matches!(item, Item::Tab(_)).then(|| preview.downgrade());
+                })
+                .ok();
+            preview
+        })
     }
 
     pub(super) fn drop_zone<E>(&self, element: E, zones: Zones, cx: &mut Context<Self>) -> E
@@ -317,9 +332,13 @@ impl Browser {
             .filter(|spot| spot.index == index && cx.has_active_drag())
             .map(|spot| spot.half);
         tile.relative()
-            .on_drag_move(cx.listener(move |browser, event, _, cx| {
-                browser.favorite_hint_at::<Item>(index, event, cx)
-            }))
+            .on_drag_move(cx.listener(
+                move |browser, event: &DragMoveEvent<Dragged<Item>>, _, cx| {
+                    if matches!(event.drag(cx).payload, Item::Tab(_)) {
+                        browser.favorite_hint_at(index, event, cx);
+                    }
+                },
+            ))
             .children(half.map(|half| favorite_line(half, rgba(self.colors().muted))))
             .on_drag_move(cx.listener(move |browser, event, _, cx| {
                 browser.favorite_hint_at::<usize>(index, event, cx)

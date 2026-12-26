@@ -809,5 +809,3 @@ mod tests {
         assert_eq!(clean_url(already_clean), already_clean);
     }
 }
-
-mod groups;

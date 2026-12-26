@@ -300,7 +300,7 @@ impl Browser {
         let slot = self.tab_slot(div().id(("tab", id.0)), id, cx);
         let row = self
             .drop_zone(
-                self.draggable(slot, Item::Tab(id), title.clone()),
+                self.draggable_item(slot, Item::Tab(id), title.clone(), cx),
                 zones,
                 cx,
             )
@@ -426,10 +426,11 @@ impl Browser {
             .sidebar_rename
             .as_ref()
             .filter(|rename| rename.target == RenameTarget::Folder(id));
-        let row = self.draggable(
+        let row = self.draggable_item(
             div().id(("folder", id.0)),
             Item::Folder(id),
             folder.name.clone(),
+            cx,
         );
         let row = self
             .drop_zone(row, zones, cx)
@@ -703,7 +704,9 @@ impl Browser {
                             .swipe
                             .scroll(delta.x.into(), delta.y.into(), Instant::now())
                     {
-                        browser.step_space(direction, cx);
+                        if let Some(id) = browser.store.session.adjacent_space(direction) {
+                            browser.switch_space(id, cx);
+                        }
                         cx.stop_propagation();
                     }
                 }),
