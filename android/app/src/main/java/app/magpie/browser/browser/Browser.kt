@@ -27,6 +27,7 @@ import app.magpie.browser.site.Site
 import app.magpie.browser.space.Profile
 import app.magpie.browser.space.Space
 import app.magpie.browser.space.Spaces
+import app.magpie.browser.space.ordinary
 import app.magpie.browser.storage.JsonFile
 import app.magpie.browser.storage.Retention
 import app.magpie.browser.theme.Toast
@@ -63,7 +64,7 @@ internal fun <T : StripTab> List<T>.inSpace(space: Space): List<T> = filter { it
 internal fun <T : StripTab> List<T>.reusableBlank(current: T?): T? =
     current?.takeIf { it in this && it.untouched } ?: firstOrNull { it.untouched }
 
-private val Tab.saveable: Boolean get() = space.profile is Profile.Named && !blank
+private val Tab.saveable: Boolean get() = space.ordinary && !blank
 
 class Browser(private val context: Context) {
     val scope = MainScope()
@@ -95,6 +96,7 @@ class Browser(private val context: Context) {
         private set
     private val selected = mutableStateMapOf<String, Tab>()
     val closed = ClosedTabs()
+    val archive = ArchivedTabs()
     val thumbnails = ThumbnailStore(context)
     private val tabStore = TabStore(JsonFile(context, TABS_FILE, scope))
     private var extension: WebExtension? = null
@@ -175,6 +177,7 @@ class Browser(private val context: Context) {
     fun select(tab: Tab) {
         val previous = this.tab
         if (previous != null && previous != tab) {
+            previous.touch()
             previous.session.exitFullScreen()
             captureActive()
         }
@@ -245,6 +248,13 @@ class Browser(private val context: Context) {
         discard(listOf(tab))
     }
 
+    fun restoreArchived(entry: ArchivedTab) {
+        val target = spaces.saved.find { it.id == entry.space } ?: return
+        val saved = archive.take(entry, System.currentTimeMillis()) ?: return
+        select(restore(target, saved, tabs.size))
+        saveTabs()
+    }
+
     fun undo() {
         val batch = closed.pop() ?: return
         val restored = mutableListOf<Pair<ClosedTab, Tab>>()
@@ -290,6 +300,7 @@ class Browser(private val context: Context) {
         favicons.clear()
         downloads.clear()
         closed.clear()
+        archive.clear()
         permissions.clear()
         hidden.clear()
         privateHidden.clear()
@@ -306,7 +317,9 @@ class Browser(private val context: Context) {
     }
 
     fun switch(space: Space) {
+        if (this.space != space) tab?.touch()
         this.space = space
+        tab?.touch()
         wakeSelected()
     }
 
@@ -321,6 +334,7 @@ class Browser(private val context: Context) {
     fun removeSpace(space: Space) {
         discard(tabs.filter { it.space == space })
         closed.forget(space.id).forEach { deleteThumbnail(it.tab.key) }
+        archive.forget(space.id)
         spaces.remove(space)
         if (this.space == space) switch(spaces.saved.first())
         saveTabs()
@@ -358,12 +372,23 @@ class Browser(private val context: Context) {
             .put("readerFont", settings.readerFont.wire)
             .put("readerSize", settings.readerSize.px)
 
+    private fun archiveInactive() {
+        val interval = settings.autoArchive
+        if (interval == AutoArchive.Never || settings.privacy.clearOnExit) return
+        val now = System.currentTimeMillis()
+        val stale = tabs.filter { it.saveable && archive.archive(it.space, it.saved, interval, now) }
+        if (stale.isNotEmpty()) discard(stale)
+    }
+
     fun resume() {
+        archiveInactive()
         foreground = true
+        tab?.touch()
         wakeSelected()
     }
 
     fun background() {
+        tab?.touch()
         foreground = false
         if (!settings.backgroundPlay) tabs.forEach { it.media?.controller?.pause() }
     }
@@ -448,7 +473,9 @@ class Browser(private val context: Context) {
         removed.forEach(::end)
         if (tabs.none { it.space == Space.PRIVATE }) endPrivateSession()
         val remaining = tabs.toSet()
+        val previous = tab
         removed.map(Tab::space).distinct().forEach { space -> reselect(space, before, remaining) }
+        if (tab != previous) tab?.touch()
         wakeSelected()
     }
 
@@ -481,7 +508,7 @@ class Browser(private val context: Context) {
     }
 
     private fun savedTabs(): SavedTabs =
-        SavedTabs(space.id.takeIf { space.profile is Profile.Named }, spaces.saved.map(::savedSpace))
+        SavedTabs(space.id.takeIf { space.ordinary }, spaces.saved.map(::savedSpace), if (settings.privacy.clearOnExit) emptyList() else archive.items)
 
     private fun savedSpace(space: Space): SavedSpace {
         val kept = tabs.filter { it.space == space && it.saveable }
@@ -491,11 +518,15 @@ class Browser(private val context: Context) {
 
     private fun restoreTabs() {
         val saved = tabStore.restore() ?: return
+        if (settings.privacy.clearOnExit) return
+        archive.load(saved.archive, spaces.saved)
         saved.spaces.forEach(::restoreSpace)
+        space = spaces.saved.find { it.id == saved.space } ?: space
+        archiveInactive()
         val keep = tabs.filter { it.retention == Retention.Disk }.mapTo(mutableSetOf(), Tab::key)
         scope.launch(Dispatchers.IO) { thumbnails.prune(keep) }
         tabs.forEach { tab -> scope.launch { tab.loadPreview() } }
-        switch(spaces.saved.find { it.id == saved.space } ?: space)
+        switch(space)
     }
 
     private fun merge(backedUp: Space) {

@@ -22,8 +22,8 @@ import app.magpie.browser.media.videoRatio
 import app.magpie.browser.password.Submission
 import app.magpie.browser.permission.Requests
 import app.magpie.browser.prompt.Prompts
-import app.magpie.browser.space.Profile
 import app.magpie.browser.space.Space
+import app.magpie.browser.space.ordinary
 import app.magpie.browser.storage.Retention
 import app.magpie.browser.theme.bare
 import java.util.UUID
@@ -65,6 +65,7 @@ class Tab(
     val origin: TabOrigin = TabOrigin.User,
 ) :
     StripTab,
+    SwitcherTab,
     GeckoSession.NavigationDelegate,
     GeckoSession.ProgressDelegate,
     GeckoSession.ContentDelegate,
@@ -76,9 +77,10 @@ class Tab(
     internal var failure by mutableStateOf<LoadFailure?>(null); private set
     private var exceptionPage: GeckoResult<String>? = null
     override var space by mutableStateOf(space)
+    private var lastActiveAt by mutableStateOf(System.currentTimeMillis())
     override var pinned by mutableStateOf(false)
-    var url by mutableStateOf(""); private set
-    var title by mutableStateOf(""); private set
+    override var url by mutableStateOf(""); private set
+    override var title by mutableStateOf(""); private set
     private var connectionSecure by mutableStateOf(false)
     val secure get() = failure == null && connectionSecure
     var progress by mutableIntStateOf(PROGRESS_DONE); private set
@@ -105,7 +107,7 @@ class Tab(
     private val location = TabLocation()
     private val revival = Revival()
 
-    val retention = if (space.profile == Profile.Private) Retention.Memory else Retention.Disk
+    val retention = if (space.ordinary) Retention.Disk else Retention.Memory
     private val remembered = retention == Retention.Disk
     private val zooms = if (remembered) browser.zooms else browser.privateZooms
     private val hidden = if (remembered) browser.hidden else browser.privateHidden
@@ -132,7 +134,11 @@ class Tab(
     val orientation: Int
         get() = if (fullScreen && video.width >= video.height) SCREEN_ORIENTATION_USER_LANDSCAPE else SCREEN_ORIENTATION_UNSPECIFIED
 
-    val saved: SavedTab get() = SavedTab(url, title, pinned, key)
+    val saved: SavedTab get() = SavedTab(url, title, pinned, key, lastActiveAt)
+
+    fun touch() {
+        lastActiveAt = System.currentTimeMillis()
+    }
 
     private val shown: Boolean get() = browser.tab == this && browser.foreground
 
@@ -181,6 +187,7 @@ class Tab(
         syncUrl()
         title = saved.title
         pinned = saved.pinned
+        if (saved.lastActiveAt > 0) lastActiveAt = saved.lastActiveAt
         dormant = true
     }
 

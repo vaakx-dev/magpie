@@ -13,6 +13,9 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.concurrent.atomic.AtomicReference
 
 private const val CORRUPT_SUFFIX = ".corrupt"
@@ -64,17 +67,16 @@ class JsonFile(private val path: File, scope: CoroutineScope) {
     }
 
     private fun save(text: String): Boolean {
-        val stream = try {
-            file.startWrite()
-        } catch (unwritable: IOException) {
-            return false
-        }
+        val next = File(path.parentFile, "${path.name}.new")
         return try {
-            stream.write(text.encodeToByteArray())
-            file.finishWrite(stream)
+            next.outputStream().use { stream ->
+                stream.write(text.encodeToByteArray())
+                stream.fd.sync()
+            }
+            Files.move(next.toPath(), path.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
             true
         } catch (failed: IOException) {
-            file.failWrite(stream)
+            next.delete()
             false
         }
     }

@@ -216,7 +216,7 @@ fun BrowserScreen(
         }
     }
     if (hero.shown) {
-        TabSwitcher(browser, hero, notices = { Notices(browser, swipe, Modifier.matchParentSize()) }) {
+        TabSwitcher(browser, hero, visibleChrome, notices = { Notices(browser, swipe, Modifier.matchParentSize()) }) {
             hero.hide()
             panel = Panel.Settings
         }
@@ -321,7 +321,12 @@ private fun BrowserBar(
                 }
             }
             else -> Box(
-                Modifier.graphicsLayer { alpha = hero.barAlpha; translationY = hero.barShift }
+                Modifier.graphicsLayer {
+                    if (browser.settings.switcherView == SwitcherView.Grid) {
+                        alpha = hero.barAlpha
+                        translationY = hero.barShift
+                    }
+                }
                     .background(chromeColor),
             ) {
                 val actions = Actions(onType = { onOpen(Panel.Typing) }, onSite = { onOpen(Panel.Site) }, onMenu = { onOpen(Panel.Menu) })
