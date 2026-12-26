@@ -6,10 +6,14 @@ use url::Url;
 use uuid::uuid;
 
 fn context() -> Context {
+    site_context("https://VIDEO.example:443/watch?q=a")
+}
+
+fn site_context(url: &str) -> Context {
     Context::new(
         uuid!("11111111-1111-4111-8111-111111111111"),
         Some(uuid!("22222222-2222-4222-8222-222222222222")),
-        Some(&Url::parse("https://VIDEO.example:443/watch?q=a").unwrap()),
+        Some(&Url::parse(url).unwrap()),
     )
     .unwrap()
 }
@@ -18,6 +22,105 @@ fn config(layers: Value) -> Config {
     let doc =
         json!({"kind":"magpie.config", "schema_version":1, "active_base":null, "layers":layers});
     Config::decode(&serde_json::to_vec(&doc).unwrap()).unwrap()
+}
+
+#[test]
+fn boosts_match_only_the_canonical_origin_including_nondefault_ports() {
+    let key = Key::Boost("33333333-3333-4333-8333-333333333333");
+    let rule = json!({"state":"apply","origin":"https://video.example:8443","selector":".aside","style":"hide"});
+    let mut doc = Config::default();
+    let ctx = site_context("https://VIDEO.example:8443/watch");
+    doc.set(&ctx, Layer::Global, key, rule.clone()).unwrap();
+    let disabled = json!({"state":"disable"});
+    let result = doc.resolve(&ctx, None, key, disabled.clone());
+    assert_eq!((result.layer, result.value), (Layer::Global, rule));
+    for url in [
+        "https://video.example:443",
+        "http://video.example:8443",
+        "https://www.video.example:8443",
+    ] {
+        let result = doc.resolve(&site_context(url), None, key, disabled.clone());
+        assert_eq!(result.layer, Layer::Default);
+        assert_eq!(result.value, disabled);
+    }
+}
+
+#[test]
+fn search_rejects_unsafe_templates_without_replacing_the_provider() {
+    let key = Key::Search("33333333-3333-4333-8333-333333333333");
+    let ctx = context();
+    let mut doc = Config::default();
+    let provider = json!({"state":"use","template":"https://search.example/?q={query}"});
+    doc.set(&ctx, Layer::Profile, key, provider.clone())
+        .unwrap();
+    for template in [
+        "http://search.example/?q={query}",
+        "https://search.example/",
+        "https://search.example/{query}?q={query}",
+        "https://user:pass@search.example/?q={query}",
+        "https://search.example/?q={query}#results",
+        "https://{query}.example/",
+    ] {
+        let entry = json!({"state":"use","template":template});
+        assert!(
+            matches!(
+                doc.set(&ctx, Layer::Profile, key, entry),
+                Err(Error::InvalidEntry)
+            ),
+            "{template}"
+        );
+    }
+    assert_eq!(doc.resolve(&ctx, None, key, Value::Null).value, provider);
+}
+
+#[test]
+fn invalid_higher_value_reports_why_the_lower_choice_won() {
+    let doc = config(
+        json!({"global":{"values":{"appearance.theme":"dark"}},"space:22222222-2222-4222-8222-222222222222":{"values":{"appearance.theme":"unknown"}}}),
+    );
+    let result = doc.resolve(
+        &context(),
+        None,
+        Key::Value("appearance.theme"),
+        String::from("light"),
+    );
+    assert_eq!(result.layer, Layer::Global);
+    assert_eq!(result.value, "dark");
+    assert_eq!(result.ignored, [(Layer::Space, Ignored::InvalidValue)]);
+}
+
+#[test]
+fn rejected_slot_chains_do_not_leave_dangling_aliases_or_numbering_gaps() {
+    let catalog = Catalog {
+        slots: &["menu.print"],
+        placements: &[("quick", "page.copy_url")],
+        ..Catalog::default()
+    };
+    let rejected = "11111111-1111-4111-8111-111111111111";
+    let dependent = "22222222-2222-4222-8222-222222222222";
+    let kept = "33333333-3333-4333-8333-333333333333";
+    let doc = config(json!({"global":{"slots":{
+        (rejected):{"state":"place","surface":"quick","action":"private.action","after":null},
+        (dependent):{"state":"place","surface":"quick","action":"page.copy_url","after":rejected},
+        "menu.print":{"state":"place","surface":"quick","action":"page.copy_url","after":dependent},
+        (kept):{"state":"place","surface":"quick","action":"page.copy_url","after":null}
+    }}}));
+    let bytes = Blueprint::export(&doc, &context(), Layer::Global, &catalog)
+        .unwrap()
+        .encode()
+        .unwrap();
+    let public: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        public["slots"],
+        json!({"local.1":{"state":"place","surface":"quick","action":"page.copy_url","after":null}})
+    );
+    assert_eq!(
+        Blueprint::decode(&bytes, &catalog)
+            .unwrap()
+            .encode()
+            .unwrap(),
+        bytes
+    );
 }
 
 #[test]

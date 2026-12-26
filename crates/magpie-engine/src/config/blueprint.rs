@@ -48,7 +48,54 @@ fn binding(catalog: &Catalog<'_>, id: &str, value: &Value) -> Option<Value> {
         .then(|| json!({"state":"bind", "action":action}))
 }
 
-fn slot(catalog: &Catalog<'_>, aliases: &BTreeMap<&str, String>, value: &Value) -> Option<Value> {
+fn ordinal(id: &str) -> Option<usize> {
+    id.strip_prefix("local.")?.parse().ok()
+}
+
+fn local_slot(id: &str) -> bool {
+    schema::uuid(id) || ordinal(id).is_some()
+}
+
+fn public_slots<'a>(source: &'a Value, catalog: &Catalog<'_>) -> Vec<(&'a str, Value)> {
+    let mut slots = BTreeMap::new();
+    let mut dependents: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    for (id, value) in entries(source, "slots") {
+        let id = id.as_str();
+        if !local_slot(id) && !catalog.slots.contains(&id) {
+            continue;
+        }
+        let Some(safe) = slot(catalog, id, value) else {
+            continue;
+        };
+        if let Some(anchor) = safe.get("after").and_then(Value::as_str)
+            && (local_slot(anchor) || !catalog.slots.contains(&anchor))
+        {
+            dependents.entry(anchor.to_owned()).or_default().push(id);
+        }
+        slots.insert(id, safe);
+    }
+    let mut missing: Vec<_> = dependents
+        .keys()
+        .filter(|id| !slots.contains_key(id.as_str()))
+        .cloned()
+        .collect();
+    while let Some(anchor) = missing.pop() {
+        if let Some(children) = dependents.remove(&anchor) {
+            for id in children {
+                slots.remove(id);
+                missing.push(id.to_owned());
+            }
+        }
+    }
+    let mut slots: Vec<_> = slots.into_iter().collect();
+    slots.sort_by_key(|(id, _)| ordinal(id));
+    slots
+}
+
+fn slot(catalog: &Catalog<'_>, id: &str, value: &Value) -> Option<Value> {
+    if !Key::Slot(id).valid(value, &Context::default()) {
+        return None;
+    }
     if value.get("state")? == "hide" {
         return Some(json!({"state":"hide"}));
     }
@@ -57,12 +104,7 @@ fn slot(catalog: &Catalog<'_>, aliases: &BTreeMap<&str, String>, value: &Value) 
     if !catalog.placements.contains(&(surface, action)) {
         return None;
     }
-    let after = match value.get("after")? {
-        Value::Null => None,
-        Value::String(id) if catalog.slots.contains(&id.as_str()) => Some(id.as_str()),
-        Value::String(id) => Some(aliases.get(id.as_str())?.as_str()),
-        _ => return None,
-    };
+    let after = value.get("after")?;
     Some(json!({"state":"place", "surface":surface, "action":action, "after":after}))
 }
 
@@ -120,29 +162,23 @@ impl Blueprint {
                 public["bindings"][id] = safe;
             }
         }
-        let mut slots: Vec<_> = entries(source, "slots")
-            .filter(|(id, value)| Key::Slot(id).valid(value, &Context::default()))
-            .collect();
-        let ordinal = |id: &str| {
-            id.strip_prefix("local.")
-                .and_then(|n| n.parse::<usize>().ok())
-        };
-        slots.sort_by_key(|(id, _)| ordinal(id));
+        let slots = public_slots(source, catalog);
         let mut aliases = BTreeMap::new();
-        for (id, _) in &slots {
-            if schema::uuid(id) || ordinal(id).is_some() {
-                aliases.insert(id.as_str(), format!("local.{}", aliases.len() + 1));
+        for &(id, _) in &slots {
+            if local_slot(id) {
+                aliases.insert(id, format!("local.{}", aliases.len() + 1));
             }
         }
-        for (id, value) in slots {
-            let name = match aliases.get(id.as_str()) {
-                Some(alias) => alias,
-                None if catalog.slots.contains(&id.as_str()) => id,
-                None => continue,
-            };
-            if let Some(safe) = slot(catalog, &aliases, value) {
-                public["slots"][name] = safe;
+        for (id, mut value) in slots {
+            let name = aliases.get(id).map_or(id, String::as_str);
+            if let Some(alias) = value
+                .get("after")
+                .and_then(Value::as_str)
+                .and_then(|anchor| aliases.get(anchor))
+            {
+                value["after"] = json!(alias);
             }
+            public["slots"][name] = value;
         }
         for (section, allowed) in [
             ("boost_packs", catalog.boost_packs),
