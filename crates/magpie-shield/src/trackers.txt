@@ -1,0 +1,16 @@
+||google-analytics.com^
+||googletagmanager.com^
+||scorecardresearch.com^
+||quantserve.com^
+||hotjar.com^
+||bluekai.com^
+||chartbeat.com^
+||connect.facebook.net^
+||facebook.com/tr^
+||analytics.tiktok.com^
+||bat.bing.com^
+||clarity.ms^
+||segment.io^
+||mixpanel.com^
+||app-measurement.com^
+||tiqcdn.com^

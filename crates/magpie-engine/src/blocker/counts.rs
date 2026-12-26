@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use magpie_shield::Decision;
 use serde::{Deserialize, Serialize};
@@ -6,7 +6,7 @@ use url::Url;
 
 use crate::{telemetry::BlockCategory, web_engine::OriginRelation};
 
-use super::Resource;
+use super::{Resource, origin};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockOutcome {
@@ -82,5 +82,60 @@ impl BlockedCounts {
         self.total = 0;
         self.by_category.clear();
         self.by_site.clear();
+    }
+}
+
+const MAX_ORIGINS: usize = 128;
+const MAX_RECENT: usize = 24;
+const MAX_RULE_CHARS: usize = 256;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BlockedRequest {
+    pub category: BlockCategory,
+    pub domain: String,
+    pub rule: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Breakdown {
+    pub total: u64,
+    pub by_category: BTreeMap<BlockCategory, u64>,
+    pub recent: VecDeque<BlockedRequest>,
+}
+
+#[derive(Default)]
+pub(super) struct Activity(VecDeque<(String, Breakdown)>);
+
+impl Activity {
+    pub fn for_page(&self, page: &Url) -> Option<Breakdown> {
+        let key = origin(page)?;
+        self.0
+            .iter()
+            .find(|(site, _)| *site == key)
+            .map(|(_, report)| report.clone())
+    }
+
+    pub fn record(&mut self, page: &Url, url: &Url, category: BlockCategory, rule: Option<String>) {
+        let (Some(key), Some(domain)) = (origin(page), url.host_str()) else {
+            return;
+        };
+        let mut report = self
+            .0
+            .iter()
+            .position(|(site, _)| *site == key)
+            .and_then(|index| self.0.remove(index))
+            .map(|(_, report)| report)
+            .unwrap_or_default();
+        report.total = report.total.saturating_add(1);
+        let count = report.by_category.entry(category).or_default();
+        *count = count.saturating_add(1);
+        report.recent.push_front(BlockedRequest {
+            category,
+            domain: domain.chars().take(255).collect(),
+            rule: rule.map(|text| text.chars().take(MAX_RULE_CHARS).collect()),
+        });
+        report.recent.truncate(MAX_RECENT);
+        self.0.push_front((key, report));
+        self.0.truncate(MAX_ORIGINS);
     }
 }
