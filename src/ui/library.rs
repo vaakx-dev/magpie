@@ -12,7 +12,7 @@ use super::{
     field::Field,
     icon::Icon,
     sidebar::Density,
-    surface::{CONTROL_CORNER_PX, panel, text_button},
+    surface::{CONTROL_CORNER_PX, PANEL_CORNER_PX, panel, text_button},
     tab::row_button,
     toolbar::icon_button,
 };
@@ -313,12 +313,7 @@ impl Browser {
                 cx.listener(|browser, _, window, cx| browser.dismiss_popover(window, cx)),
             ));
         let sheet = panel(colors)
-            .absolute()
-            .bottom(px(8.))
-            .w(px(440.))
-            .max_w(relative(0.96))
-            .h(px(424.))
-            .max_h(relative(0.94))
+            .size_full()
             .p_2()
             .gap_2()
             .text_sm()
@@ -331,6 +326,15 @@ impl Browser {
                 sheet.child(div().p_3().text_color(rgba(colors.muted)).child(empty))
             })
             .when(count > 0, |sheet| sheet.child(list));
-        self.on_sidebar_side(sheet, 8.)
+        let anchor = self
+            .cutouts
+            .see_through(PANEL_CORNER_PX)
+            .absolute()
+            .bottom(px(8.))
+            .w(px(440.))
+            .max_w(relative(0.96))
+            .h(px(424.))
+            .max_h(relative(0.94));
+        self.on_sidebar_side(anchor, 8.).child(sheet)
     }
 }
