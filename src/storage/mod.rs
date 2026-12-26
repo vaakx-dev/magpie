@@ -274,7 +274,11 @@ impl Store {
             .archive_space_today(&mut self.session, space, now)
     }
 
-    pub fn restore_batch(&mut self, batch: &archive::Batch, now: Epoch) -> bool {
+    pub fn restore_batch(
+        &mut self,
+        batch: &archive::Batch,
+        now: Epoch,
+    ) -> Option<session::SpaceId> {
         self.archive.restore_batch(batch, &mut self.session, now)
     }
 

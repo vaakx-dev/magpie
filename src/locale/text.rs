@@ -370,6 +370,7 @@ pub enum Text {
     ShowDownloads,
     ClearFinished,
     CopiedCurrentUrl,
+    CopiedUrl,
     ArchivedOneTab,
     ArchivedTabs,
     Undo,
@@ -3076,6 +3077,14 @@ impl Text {
                 "Aktuelle URL kopiert",
                 "現在の URL をコピーしました",
                 "已复制当前网址",
+            ],
+            Self::CopiedUrl => [
+                "Copied URL",
+                "URL copiada",
+                "URL copiée",
+                "URL kopiert",
+                "URL をコピーしました",
+                "已复制网址",
             ],
             Self::ArchivedOneTab => [
                 "Archived 1 tab",

@@ -418,7 +418,10 @@ fn clearing_today_in_one_space_archives_batch_and_undo_restores_order_and_active
             .is_none()
     );
 
-    assert!(store.restore_batch(&batch, START.after(DAY)));
+    assert_eq!(
+        store.restore_batch(&batch, START.after(DAY)),
+        Some(SpaceId(1))
+    );
     let work = store.session.space(SpaceId(1)).unwrap();
     let restored_ids: Vec<TabId> = work.today.iter().map(|tab| tab.id).collect();
     assert_eq!(restored_ids, vec![TabId(1), TabId(2), TabId(3)]);
@@ -452,8 +455,88 @@ fn clearing_today_keeps_pinned_active_tab_untouched_across_undo() {
         Some(TabId(10))
     );
 
-    assert!(store.restore_batch(&batch, START.after(DAY)));
+    assert_eq!(
+        store.restore_batch(&batch, START.after(DAY)),
+        Some(SpaceId(1))
+    );
     let work = store.session.space(SpaceId(1)).unwrap();
     assert_eq!(work.today.len(), 1);
     assert_eq!(work.active, Some(TabId(10)));
+}
+
+#[test]
+fn restoring_a_batch_after_switching_spaces_returns_original_space() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = Store::open(folder.path()).unwrap();
+
+    let mut work = Space::new(SpaceId(1), "Work", "Work");
+    work.today
+        .push(tab(1, "https://one.example.com/", "One", START));
+    work.today
+        .push(tab(2, "https://two.example.com/", "Two", START));
+    work.active = Some(TabId(1));
+
+    let mut personal = Space::new(SpaceId(2), "Personal", "Personal");
+    personal
+        .today
+        .push(tab(20, "https://personal.example.com/", "Personal", START));
+    personal.active = Some(TabId(20));
+
+    store.session.spaces.push(work);
+    store.session.spaces.push(personal);
+    store.session.active = Some(SpaceId(1));
+
+    let batch = store
+        .archive_space_today(SpaceId(1), START.after(HOUR))
+        .unwrap();
+    store.session.active = Some(SpaceId(2));
+
+    assert_eq!(
+        store.restore_batch(&batch, START.after(DAY)),
+        Some(SpaceId(1))
+    );
+    let work = store.session.space(SpaceId(1)).unwrap();
+    let restored_ids: Vec<TabId> = work.today.iter().map(|tab| tab.id).collect();
+    assert_eq!(restored_ids, vec![TabId(1), TabId(2)]);
+    assert_eq!(work.active, Some(TabId(1)));
+    assert_eq!(store.session.space(SpaceId(2)).unwrap().today.len(), 1);
+}
+
+#[test]
+fn restoring_a_batch_after_deleting_its_space_uses_the_active_space() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = Store::open(folder.path()).unwrap();
+
+    let mut work = Space::new(SpaceId(1), "Work", "Work");
+    work.today
+        .push(tab(1, "https://one.example.com/", "One", START));
+    work.today
+        .push(tab(2, "https://two.example.com/", "Two", START));
+    work.active = Some(TabId(2));
+
+    let mut personal = Space::new(SpaceId(2), "Personal", "Personal");
+    personal
+        .today
+        .push(tab(20, "https://personal.example.com/", "Personal", START));
+    personal.active = Some(TabId(20));
+
+    store.session.spaces.push(work);
+    store.session.spaces.push(personal);
+    store.session.active = Some(SpaceId(1));
+
+    let batch = store
+        .archive_space_today(SpaceId(1), START.after(HOUR))
+        .unwrap();
+    store.session.spaces.retain(|space| space.id != SpaceId(1));
+    store.session.active = Some(SpaceId(2));
+
+    assert_eq!(
+        store.restore_batch(&batch, START.after(DAY)),
+        Some(SpaceId(2))
+    );
+    let personal = store.session.space(SpaceId(2)).unwrap();
+    let restored_ids: Vec<TabId> = personal.today.iter().map(|tab| tab.id).collect();
+    assert_eq!(restored_ids, vec![TabId(20), TabId(1), TabId(2)]);
+    assert_eq!(personal.active, Some(TabId(2)));
+    assert_eq!(store.archive.list().count(), 0);
 }

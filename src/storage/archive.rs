@@ -93,10 +93,13 @@ impl Archive {
         })
     }
 
-    pub fn restore_batch(&mut self, batch: &Batch, session: &mut Session, now: Epoch) -> bool {
-        let Some(space) = session.home(batch.space) else {
-            return false;
-        };
+    pub fn restore_batch(
+        &mut self,
+        batch: &Batch,
+        session: &mut Session,
+        now: Epoch,
+    ) -> Option<SpaceId> {
+        let space = session.home(batch.space)?;
         let mut restored = Vec::with_capacity(batch.tabs.len());
         for id in &batch.tabs {
             let Some(index) = self.tabs.iter().position(|entry| entry.tab.id == *id) else {
@@ -107,15 +110,16 @@ impl Archive {
             restored.push(entry.tab);
         }
         if restored.is_empty() {
-            return false;
+            return None;
         }
+        let target = space.id;
         space.today.extend(restored);
         if let Some(active) = batch.active
             && space.tab(active).is_some()
         {
             space.active = Some(active);
         }
-        true
+        Some(target)
     }
 
     pub fn restore(&mut self, id: TabId, session: &mut Session, now: Epoch) -> Option<SpaceId> {

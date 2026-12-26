@@ -122,18 +122,23 @@ fn actions(state: State) -> &'static [Action] {
 }
 
 impl Browser {
-    fn spawn_toast_dismiss(&self, linger: Duration, cx: &mut Context<Self>) -> Task<()> {
+    fn spawn_toast_dismiss(
+        &self,
+        linger: Duration,
+        dismiss: fn(&mut Self, &mut Context<Self>),
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
         cx.spawn(async move |browser, cx| {
             cx.background_executor().timer(linger).await;
-            browser.update(cx, Self::dismiss_toast).ok();
+            browser.update(cx, dismiss).ok();
         })
     }
 
     fn show_transient_toast(&mut self, kind: ToastKind, cx: &mut Context<Self>) {
         let state = ToastState::new(kind, Instant::now());
         let linger = state.kind().linger();
-        let lingering = self.spawn_toast_dismiss(linger, cx);
-        self.toast = Some(Toast {
+        let lingering = self.spawn_toast_dismiss(linger, Self::dismiss_status_toast, cx);
+        self.status_toast = Some(Toast {
             state,
             lingering: Some(lingering),
         });
@@ -189,7 +194,7 @@ impl Browser {
         let Some(linger) = toast.state.settle(Instant::now()) else {
             return;
         };
-        let lingering = self.spawn_toast_dismiss(linger, cx);
+        let lingering = self.spawn_toast_dismiss(linger, Self::dismiss_toast, cx);
         if let Some(toast) = self.toast.as_mut() {
             toast.lingering = Some(lingering);
         }
@@ -201,6 +206,12 @@ impl Browser {
         }
     }
 
+    pub(super) fn dismiss_status_toast(&mut self, cx: &mut Context<Self>) {
+        if self.status_toast.take().is_some() {
+            cx.notify();
+        }
+    }
+
     pub(super) fn click_away_from_toast(
         &mut self,
         _: &MouseDownEvent,
@@ -208,11 +219,12 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         self.dismiss_toast(cx);
+        self.dismiss_status_toast(cx);
     }
 
     fn undo_toast_archive(&mut self, cx: &mut Context<Self>) {
         let Some(batch) = self
-            .toast
+            .status_toast
             .take()
             .and_then(|toast| toast.state.take_undo_batch())
         else {
@@ -321,7 +333,7 @@ impl Browser {
     }
 
     pub(super) fn status_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let kind = self.toast.as_ref()?.state.kind();
+        let kind = self.status_toast.as_ref()?.state.kind();
         match kind {
             ToastKind::Download(_) => None,
             ToastKind::Notice(message) => Some(

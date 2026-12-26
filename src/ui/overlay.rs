@@ -9,6 +9,7 @@ enum Dismissible {
     Find,
     Offer,
     Permission(Entity<WebView>),
+    StatusToast,
     Toast,
     Recovery,
     Update,
@@ -97,6 +98,9 @@ impl Browser {
             self.find.is_some().then_some(Dismissible::Find),
             offered.then_some(Dismissible::Offer),
             self.prompted_view(cx).map(Dismissible::Permission),
+            self.status_toast
+                .is_some()
+                .then_some(Dismissible::StatusToast),
             self.toast.is_some().then_some(Dismissible::Toast),
             self.recovery.is_some().then_some(Dismissible::Recovery),
             self.update_announced(cx).then_some(Dismissible::Update),
@@ -121,6 +125,7 @@ impl Browser {
             Dismissible::Find => self.close_find(&CloseFind, window, cx),
             Dismissible::Offer => self.dismiss_offer(cx),
             Dismissible::Permission(view) => self.dismiss_permission(&view, cx),
+            Dismissible::StatusToast => self.dismiss_status_toast(cx),
             Dismissible::Toast => self.dismiss_toast(cx),
             Dismissible::Recovery => self.dismiss_recovery(cx),
             Dismissible::Update => self.dismiss_update(cx),

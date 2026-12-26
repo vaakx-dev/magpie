@@ -831,23 +831,23 @@ impl Browser {
             1 => self.text(Text::ArchivedOneTab).to_owned(),
             _ => self.locale().fill(Text::ArchivedTabs, &count.to_string()),
         };
+        self.store.save_archive();
         self.save_session();
         self.drop_closed_panes(cx);
         self.show_undo_archive(message, batch, cx);
     }
 
     pub(super) fn undo_archive(&mut self, batch: Batch, cx: &mut Context<Self>) {
-        if !self.store.restore_batch(&batch, Epoch::now()) {
+        let Some(target) = self.store.restore_batch(&batch, Epoch::now()) else {
             return;
-        }
+        };
         self.store.save_archive();
         self.save_session();
+        if self.current().id != target {
+            self.switch_space(target, cx);
+        }
         if let Some(active) = batch.active {
             self.activate(active, cx);
-            return;
-        }
-        if self.current().id != batch.space {
-            self.switch_space(batch.space, cx);
             return;
         }
         cx.notify();
