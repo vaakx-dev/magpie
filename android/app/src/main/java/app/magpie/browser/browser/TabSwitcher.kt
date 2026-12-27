@@ -565,7 +565,8 @@ private fun SwitcherMenu(switcher: Switcher, onSettings: () -> Unit, onDismiss: 
         Item(Icons.Outlined.Add, "New tab", onClick = { openTab { browser.open(switcher.space) } })
         Item(Icons.Outlined.VisibilityOff, "New private tab", onClick = { openTab(browser::openPrivate) })
         if (browser.closed.hasClosed) {
-            Item(Icons.AutoMirrored.Outlined.Undo, "Reopen closed tab", onClick = {
+            val label = if (browser.closed.lastBatchSize > 1) "Reopen closed tabs" else "Reopen closed tab"
+            Item(Icons.AutoMirrored.Outlined.Undo, label, onClick = {
                 choose(browser::undo)
                 onDismiss()
             })

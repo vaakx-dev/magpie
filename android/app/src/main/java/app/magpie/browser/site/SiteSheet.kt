@@ -7,10 +7,8 @@ import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NoEncryption
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,8 +34,6 @@ private val KIND_ICONS = mapOf(
     Kind.Camera to Icons.Outlined.Videocam,
     Kind.Microphone to Icons.Outlined.Mic,
     Kind.Location to Icons.Outlined.LocationOn,
-    Kind.Notifications to Icons.Outlined.Notifications,
-    Kind.Storage to Icons.Outlined.Storage,
 )
 
 private fun connection(tab: Tab): Pair<ImageVector, String> =

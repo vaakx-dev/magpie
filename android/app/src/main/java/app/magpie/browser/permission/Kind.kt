@@ -5,15 +5,11 @@ import org.mozilla.geckoview.GeckoSession.PermissionDelegate
 enum class Kind(val label: String, val purpose: String) {
     Camera("Camera", "use your camera"),
     Microphone("Microphone", "use your microphone"),
-    Location("Location", "know your location"),
-    Notifications("Notifications", "send you notifications"),
-    Storage("Storage", "keep its data on this device");
+    Location("Location", "know your location");
 
     companion object {
         fun of(permission: Int): Kind? = when (permission) {
             PermissionDelegate.PERMISSION_GEOLOCATION -> Location
-            PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> Notifications
-            PermissionDelegate.PERMISSION_PERSISTENT_STORAGE -> Storage
             else -> null
         }
     }

@@ -16,7 +16,7 @@ import app.magpie.browser.theme.ToggleEntry
 
 @Composable
 fun SitePrompt(request: Request) = key(request) {
-    var remembered by remember { mutableStateOf(false) }
+    var remembered by remember { mutableStateOf(request.rememberable) }
     val decide = { decision: Decision -> if (remembered) request.remember(decision) else request.answer(decision) }
     Dialog(
         title = "Allow ${request.origin.address} to ${purpose(request.kinds)}?",

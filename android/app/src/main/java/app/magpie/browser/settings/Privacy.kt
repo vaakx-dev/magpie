@@ -203,7 +203,7 @@ private fun BrowsingData(browser: Browser) {
                     "Clear browsing data on exit",
                     checked = privacy.clearOnExit,
                     onChange = { settings.privacy = privacy.copy(clearOnExit = it) },
-                    detail = "Deletes it each time Magpie starts again. Open tabs are kept.",
+                    detail = "Deletes browsing data when you exit or restart Magpie. Open tabs are kept.",
                 )
             },
         ),

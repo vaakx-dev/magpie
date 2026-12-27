@@ -10,10 +10,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import app.magpie.browser.context.image
-import app.magpie.browser.external.Handoff
+import app.magpie.browser.external.HandoffAction
 import app.magpie.browser.external.Navigation
+import app.magpie.browser.external.PendingAppLink
+import app.magpie.browser.external.decideHandoff
 import app.magpie.browser.external.fallback
-import app.magpie.browser.external.handoff
 import app.magpie.browser.external.leavesBrowser
 import app.magpie.browser.media.Media
 import app.magpie.browser.password.Submission
@@ -53,7 +54,13 @@ private fun worthRemembering(flags: Int): Boolean = flags and TOP_LEVEL != 0 && 
 
 private fun strings(array: JSONArray): List<String> = (0 until array.length()).map(array::getString)
 
-class Tab(val id: Long, space: Space, val session: GeckoSession, private val browser: Browser) :
+class Tab(
+    val id: Long,
+    space: Space,
+    val session: GeckoSession,
+    private val browser: Browser,
+    val origin: TabOrigin = TabOrigin.User,
+) :
     GeckoSession.NavigationDelegate,
     GeckoSession.ProgressDelegate,
     GeckoSession.ContentDelegate,
@@ -79,7 +86,7 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     var pageLoadId by mutableIntStateOf(0); private set
     var held by mutableStateOf<ContextElement?>(null); private set
     var dormant by mutableStateOf(false); private set
-    var appLink by mutableStateOf<String?>(null); private set
+    var appLink by mutableStateOf<PendingAppLink?>(null); private set
     var loginField by mutableStateOf(false); private set
     var key: String = UUID.randomUUID().toString(); private set
     var adopted: Boolean = false; private set
@@ -220,9 +227,9 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     }
 
     fun openAppLink() {
-        val uri = appLink ?: return
+        val pending = appLink ?: return
         appLink = null
-        leave(uri)
+        leave(pending.uri, pending.app.packageName)
     }
 
     fun dismissAppLink() {
@@ -253,17 +260,20 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     }
 
 
-    private fun leave(uri: String) {
-        if (browser.apps.open(uri)) return
+    private fun leave(uri: String, packageName: String? = null) {
+        if (browser.apps.open(uri, packageName)) return
         val web = fallback(uri) ?: return browser.apps.unavailable()
         session.loadUri(browser.clean(web))
     }
 
     private fun handOff(request: LoadRequest) {
         val navigation = Navigation(userGesture = request.hasUserGesture, typed = request.isDirectNavigation)
-        when (handoff(navigation)) {
-            Handoff.Open -> leave(request.uri)
-            Handoff.Confirm -> if (shown) appLink = appLink ?: request.uri
+        val handler = browser.apps.resolve(request.uri)
+        when (val action = decideHandoff(request.uri, navigation, handler, shown)) {
+            is HandoffAction.Open -> leave(action.uri, action.packageName)
+            is HandoffAction.Confirm -> appLink = appLink ?: action.link
+            is HandoffAction.Fallback -> session.loadUri(browser.clean(action.url))
+            HandoffAction.Ignore -> Unit
         }
     }
 
@@ -324,7 +334,7 @@ class Tab(val id: Long, space: Space, val session: GeckoSession, private val bro
     }
 
     override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? =
-        if (browser.blocksPopup(uri, url, retention)) null else GeckoResult.fromValue(browser.adopt(space, uri).session)
+        if (browser.blocksPopup(uri, url, retention)) null else GeckoResult.fromValue(browser.adopt(space, uri, openerTabId = id).session)
 
     override fun onPageStart(session: GeckoSession, url: String) {
         inReaderMode = false

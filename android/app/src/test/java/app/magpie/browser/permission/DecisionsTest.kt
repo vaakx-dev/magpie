@@ -32,8 +32,8 @@ class DecisionsTest {
 
     @Test
     fun laterDecisionReplacesEarlierOne() {
-        val changed = Decisions().with(site, setOf(Kind.Notifications), Decision.Block).with(site, setOf(Kind.Notifications), Decision.Allow)
-        assertEquals(Decision.Allow, reloaded(changed).decision(site, setOf(Kind.Notifications)))
+        val changed = Decisions().with(site, setOf(Kind.Location), Decision.Block).with(site, setOf(Kind.Location), Decision.Allow)
+        assertEquals(Decision.Allow, reloaded(changed).decision(site, setOf(Kind.Location)))
     }
 
     @Test
@@ -62,5 +62,16 @@ class DecisionsTest {
         assertEquals(mapOf(Kind.Camera to Decision.Allow), stored.site(site))
         assertEquals(emptyMap<Kind, Decision>(), stored.site(other))
         assertEquals(Decision.Allow, reloaded(stored).decision(site, setOf(Kind.Camera)))
+    }
+
+    @Test
+    fun ignoresLegacyStorageAndNotificationsEntriesWithoutDroppingOtherPermissions() {
+        val stored = Decisions.stored(
+            """{"https://meet.example.com":{"Storage":"Allow","Notifications":"Block","Location":"Allow"},"https://example.org":{"Storage":"Allow","Notifications":"Allow"}}""",
+        )
+        assertEquals(listOf(site), stored.origins)
+        assertEquals(mapOf(Kind.Location to Decision.Allow), stored.site(site))
+        assertEquals(emptyMap<Kind, Decision>(), stored.site(other))
+        assertEquals(Decision.Allow, reloaded(stored).decision(site, setOf(Kind.Location)))
     }
 }

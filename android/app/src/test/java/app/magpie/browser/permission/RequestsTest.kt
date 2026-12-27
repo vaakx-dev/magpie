@@ -56,6 +56,32 @@ class RequestsTest {
     }
 
     @Test
+    fun allowsPersistentStorageInNormalSpaceAndDeniesInPrivateWithoutPrompting() {
+        val normal = Requests(Permissions(MemoryPreferences()))
+        var normalDecision: Int? = null
+        assertTrue(normal.resolveContent(PermissionDelegate.PERMISSION_PERSISTENT_STORAGE, maps) { normalDecision = it })
+        assertEquals(ContentPermission.VALUE_ALLOW, normalDecision)
+        assertNull(normal.site)
+
+        val privateTab = Requests(null)
+        var privateDecision: Int? = null
+        assertTrue(privateTab.resolveContent(PermissionDelegate.PERMISSION_PERSISTENT_STORAGE, maps) { privateDecision = it })
+        assertEquals(ContentPermission.VALUE_DENY, privateDecision)
+        assertNull(privateTab.site)
+    }
+
+    @Test
+    fun deniesDesktopNotificationsSilentlyWithoutPrompting() {
+        for (memory in listOf(Permissions(MemoryPreferences()), null)) {
+            val requests = Requests(memory)
+            var decision: Int? = null
+            assertTrue(requests.resolveContent(PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION, maps) { decision = it })
+            assertEquals(ContentPermission.VALUE_DENY, decision)
+            assertNull(requests.site)
+        }
+    }
+
+    @Test
     fun leavesUnsupportedContentPermissionsUnhandled() {
         val requests = Requests(Permissions(MemoryPreferences()))
         var decision: Int? = null

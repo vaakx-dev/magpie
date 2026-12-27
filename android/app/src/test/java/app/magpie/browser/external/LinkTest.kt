@@ -8,6 +8,15 @@ import org.junit.Test
 
 class LinkTest {
     @Test
+    fun identifiesWebUrls() {
+        assertTrue(isWebUrl("https://www.youtube.com/watch?v=1"))
+        assertTrue(isWebUrl("http://example.com"))
+        assertFalse(isWebUrl("mailto:someone@example.com"))
+        assertFalse(isWebUrl("about:blank"))
+        assertFalse(isWebUrl("intent://open/#Intent;end"))
+    }
+
+    @Test
     fun handsAppLinksToAndroid() {
         listOf(
             "mailto:someone@example.com",
