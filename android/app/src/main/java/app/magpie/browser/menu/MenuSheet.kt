@@ -21,12 +21,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.magpie.browser.address.ToolbarIcon
+import app.magpie.browser.browser.Browser
 import app.magpie.browser.browser.LockRequest
 import app.magpie.browser.browser.Panel
 import app.magpie.browser.browser.Step
@@ -85,8 +89,21 @@ private fun Stepper(page: Tab?, editing: Boolean) {
     }
 }
 
+internal fun menuHeaderHost(pageUrl: String?, ordinary: Boolean): String = when {
+    !ordinary -> "Private"
+    else -> pageUrl?.let(Site::of)?.name ?: "New tab"
+}
+
 @Composable
-internal fun Tile(action: Command, label: String, modifier: Modifier, compact: Boolean = false, controller: Controller? = null) {
+internal fun Tile(
+    browser: Browser,
+    action: Command,
+    label: String,
+    modifier: Modifier,
+    compact: Boolean = false,
+    controller: Controller? = null,
+    subtitle: String? = null,
+) {
     val colors = MaterialTheme.colorScheme
     val enabled = controller?.enabled(action) != false
     val checked = controller?.checked(action)
@@ -94,12 +111,32 @@ internal fun Tile(action: Command, label: String, modifier: Modifier, compact: B
     val input = if (controller == null) Modifier else Modifier.semantics {
         if (checked != null) toggleableState = ToggleableState(checked)
     }.clickable(enabled = enabled) { controller.run(action) }
-    Column(modifier.clip(CONTROL_SHAPE).background(if (checked == true) colors.onSurface else Color.Transparent)
-        .then(input).heightIn(min = if (compact) ROW_HEIGHT else 76.dp).padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Icon(controller?.icon(action) ?: action.icon, if (compact) label else null, Modifier.size(22.dp), tint)
-        if (!compact) Text(label, Modifier.padding(top = 6.dp), color = tint, style = MaterialTheme.typography.labelMedium,
-            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    val padding = if (compact) Modifier.padding(vertical = 4.dp) else Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+    val description = if (compact && action == Tabs) Modifier.semantics(mergeDescendants = true) { contentDescription = label } else Modifier
+    Column(
+        modifier.clip(CONTROL_SHAPE).background(if (checked == true) colors.onSurface else Color.Transparent)
+            .then(input).then(description).heightIn(min = if (compact) ROW_HEIGHT else 76.dp).then(padding),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (action == Tabs) ToolbarIcon(browser, action, tint = tint)
+        else Icon(controller?.icon(action) ?: action.icon, if (compact) label else null, Modifier.size(22.dp), tint)
+        if (!compact) {
+            Text(
+                label,
+                Modifier.padding(top = 6.dp),
+                color = tint,
+                fontSize = 11.5.sp,
+                lineHeight = 14.sp,
+                letterSpacing = 0.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            subtitle?.let {
+                Text(it, Modifier.padding(top = 2.dp), color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 13.sp)
+            }
+        }
     }
 }
 
@@ -109,7 +146,7 @@ private fun Action(controller: Controller, action: Command, label: String, recei
     val input = if (editing) Modifier else Modifier.clickable(enabled = run != null, onClick = run ?: {})
     val colors = MaterialTheme.colorScheme
     val tint = if (editing || run != null) colors.onSurface else colors.outline
-    Line({ Glyph(action.icon, tint) }, label, input, tint) {
+    Line({ if (action == Tabs) ToolbarIcon(controller.browser, action, tint = tint) else Glyph(action.icon, tint) }, label, input, tint) {
         if (action == AddPage && receipt.isNotEmpty()) Text(receipt, style = MaterialTheme.typography.labelMedium)
         controller.checked(action)?.let { checked ->
             if (editing) Glyph(if (checked) Icons.Outlined.ToggleOn else Icons.Outlined.ToggleOff)
@@ -131,7 +168,7 @@ private fun Strip(
                 if (action == TextSize) Stepper(controller.page, editor != null)
                 else {
                     val label = if (action == OpenApp && app != null) "Open in $app" else if (editor != null) action.label else controller.label(action)
-                    Tile(action, label, if (grid) Modifier.fillMaxWidth() else Modifier.size(ROW_HEIGHT), !grid,
+                    Tile(controller.browser, action, label, if (grid) Modifier.fillMaxWidth() else Modifier.size(ROW_HEIGHT), !grid,
                         controller.takeIf { editor == null })
                 }
             }
@@ -247,11 +284,7 @@ internal fun MenuCard(
                     IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                     Text(utility.label)
                 } else {
-                    val host = when {
-                        editor != null -> "docs.example.com"
-                        !controller.browser.space.ordinary -> "Private"
-                        else -> page?.url?.let(Site::of)?.name ?: "New tab"
-                    }
+                    val host = menuHeaderHost(page?.url, controller.browser.space.ordinary)
                     Text(host, Modifier.align(Alignment.CenterStart).fillMaxWidth(.42f),
                         style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     IconButton(onClick = { expand(!expanded) }) {
@@ -296,11 +329,13 @@ fun MenuSheet(controller: Controller, width: Int, onDismiss: () -> Unit) {
         return
     }
     BackHandler(onBack = back)
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize()) {
         if (!picking) Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.scrim)
             .clickable(interactionSource = null, indication = null, onClick = onDismiss))
-        val cap = when { expanded -> maxHeight - 24.dp; maxHeight < 480.dp -> maxHeight - 16.dp; else -> maxHeight * .52f }
-        Box(Modifier.padding(horizontal = if (width < 336) 8.dp else 12.dp).padding(bottom = 8.dp)
-            .widthIn(max = 440.dp).heightIn(max = cap.coerceAtLeast(ROW_HEIGHT))) { card() }
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
+            val cap = when { expanded -> maxHeight - 24.dp; maxHeight < 480.dp -> maxHeight - 16.dp; else -> maxHeight * .52f }
+            Box(Modifier.padding(horizontal = if (width < 336) 8.dp else 12.dp).padding(bottom = 8.dp)
+                .widthIn(max = 440.dp).heightIn(max = cap.coerceAtLeast(ROW_HEIGHT))) { card() }
+        }
     }
 }

@@ -31,10 +31,12 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +60,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.magpie.browser.browser.Browser
@@ -93,7 +96,13 @@ private const val PRIVATE_BORDER_ALPHA = 0.45f
 private val FIELD_DASH = floatArrayOf(10f, 6f)
 val BAR_HEIGHT = 58.dp
 val FLOATING_GAP = 8.dp
+internal val FLOATING_CORNER = 20.dp
+internal val FLOATING_INSET = 6.dp
+private val FLOATING_FIELD_HEIGHT = 46.dp
 private val HINT_MAX_WIDTH = 250.dp
+
+internal fun fieldCorner(floating: Boolean, inset: Dp = FLOATING_INSET): Dp =
+    if (floating) (FLOATING_CORNER - inset).coerceAtLeast(CONTROL_CORNER) else CONTROL_CORNER
 
 internal data class DotWindow(val indices: IntRange, val fadeStart: Boolean, val fadeEnd: Boolean)
 
@@ -123,9 +132,9 @@ private fun List<Tab>.destination(index: Int, target: PullTarget): Tab? = when (
     PullTarget.New -> null
 }
 
-private fun Modifier.fieldBorder(color: Color, dashed: Boolean): Modifier =
+private fun Modifier.fieldBorder(color: Color, dashed: Boolean, corner: Dp): Modifier =
     if (!dashed) {
-        border(HAIRLINE, color, CONTROL_SHAPE)
+        border(HAIRLINE, color, RoundedCornerShape(corner))
     } else {
         drawWithContent {
             drawContent()
@@ -134,7 +143,7 @@ private fun Modifier.fieldBorder(color: Color, dashed: Boolean): Modifier =
                 color = color,
                 topLeft = Offset(stroke / 2, stroke / 2),
                 size = Size(size.width - stroke, size.height - stroke),
-                cornerRadius = CornerRadius(CONTROL_CORNER.toPx()),
+                cornerRadius = CornerRadius(corner.toPx()),
                 style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(FIELD_DASH)),
             )
         }
@@ -265,13 +274,16 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, controller: Con
     val shift = follow(if (browser.across(swipe)) swipe.offset.x * follows else 0f, swipe)
     val borderColor = if (privateMode) colors.onSurface.copy(alpha = PRIVATE_BORDER_ALPHA) else colors.outlineVariant
     val notify: (String) -> Unit = { browser.toast.show(it) }
+    val floating = browser.settings.floatingBar
+    val corner = fieldCorner(floating)
+    val fieldShape = RoundedCornerShape(corner)
     Box(modifier.height(TARGET.dp), contentAlignment = Alignment.Center) {
         Row(
             Modifier.fillMaxWidth()
-                .height(if (browser.settings.floatingBar) 44.dp else TARGET.dp)
-                .clip(CONTROL_SHAPE)
+                .height(if (floating) FLOATING_FIELD_HEIGHT else TARGET.dp)
+                .clip(fieldShape)
                 .background(colors.surfaceVariant)
-                .fieldBorder(borderColor, dashed = privateMode)
+                .fieldBorder(borderColor, dashed = privateMode, corner = corner)
                 .padding(end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -349,7 +361,9 @@ private fun Tool(controller: Controller, button: Button, menu: @Composable () ->
 @Composable
 internal fun ToolbarIcon(browser: Browser, tap: Command, icon: ImageVector = tap.icon, tint: Color = MaterialTheme.colorScheme.onSurface) {
     if (tap == Command.Tabs) {
-        Count(browser.spaceTabs.size, if (browser.space.ordinary) Outline.Solid else Outline.Dashed)
+        CompositionLocalProvider(LocalContentColor provides tint) {
+            Count(browser.spaceTabs.size, if (browser.space.ordinary) Outline.Solid else Outline.Dashed)
+        }
     } else Icon(icon, null, Modifier.size(22.dp), tint)
 }
 
@@ -364,7 +378,7 @@ internal fun ToolbarFrame(
     val floating = layout.floatingBar
     val top = !lower && layout.placement.edge == Edge.Top
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(FLOATING_CORNER)
     val frame = if (!floating) Modifier.fillMaxWidth() else Modifier
         .padding(horizontal = 12.dp).padding(top = if (top) FLOATING_GAP else 0.dp, bottom = if (top) 0.dp else FLOATING_GAP)
         .widthIn(max = 720.dp).fillMaxWidth().clip(shape).background(colors.surface)
@@ -383,7 +397,7 @@ internal fun ToolbarFrame(
 @Composable
 private fun ToolbarRow(buttons: List<Button>, floating: Boolean, gap: (@Composable () -> Unit)?, slot: @Composable (Button, Modifier) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = if (floating) TARGET.dp else BAR_HEIGHT).padding(horizontal = if (floating) 6.dp else 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = if (floating) TARGET.dp else BAR_HEIGHT).padding(horizontal = if (floating) FLOATING_INSET else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {

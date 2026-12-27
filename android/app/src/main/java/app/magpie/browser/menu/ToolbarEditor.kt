@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
@@ -17,6 +18,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import app.magpie.browser.address.PLACEHOLDER
 import app.magpie.browser.address.ToolbarFrame
 import app.magpie.browser.address.ToolbarIcon
+import app.magpie.browser.address.fieldCorner
 import app.magpie.browser.address.security
 import app.magpie.browser.browser.Browser
 import app.magpie.browser.space.ordinary
@@ -163,11 +166,16 @@ private fun Preview(
     val eligible = room || moving in layout.taps
     val gap: (@Composable () -> Unit)? = if (!room) null else {
         {
-            val expanded = insert || moving != null && moving !in layout.taps
-            val color = if (insert || expanded && drag.position in drag.gap) colors.primary else colors.outline
-            Box(Modifier.size(if (expanded) TARGET.dp else 12.dp, TARGET.dp)
-                .onGloballyPositioned { drag.gap = it.boundsInRoot() }
-                .clickable(onClickLabel = "Insert here") { tapGap() }.slot(color, null))
+            DisposableEffect(Unit) { onDispose { drag.gap = Rect.Zero } }
+            val active = insert || moving != null && moving !in layout.taps && drag.position in drag.gap
+            val color = if (active) colors.primary else colors.outline
+            Box(
+                Modifier.size(TARGET.dp)
+                    .onGloballyPositioned { drag.gap = it.boundsInRoot() }
+                    .clickable(onClickLabel = "Insert here") { tapGap() }
+                    .padding(3.dp)
+                    .slot(color, null),
+            )
         }
     }
     val slot = @Composable { button: Button, modifier: Modifier ->
@@ -206,8 +214,9 @@ private fun Preview(
 private fun PreviewAddress(browser: Browser, layout: Layout) {
     val tab = browser.tab?.takeUnless { it.blank }
     val (icon, label) = if (!browser.space.ordinary) Icons.Outlined.VisibilityOff to "Private" else security(tab)
+    val shape = RoundedCornerShape(fieldCorner(layout.floatingBar, 9.dp))
     Row(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant, CONTROL_SHAPE).padding(horizontal = 10.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant, shape).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -228,20 +237,31 @@ private fun ToolbarPalette(browser: Browser, layout: Layout, drag: ToolbarDrag, 
                         key(action) {
                             Column(
                                 Modifier.weight(1f).fillMaxHeight().heightIn(min = 76.dp).dragCell(drag, action)
-                                    .alpha(if (drag.source == action) 0.35f else 1f).clickable { tap(action) },
+                                    .alpha(if (drag.source == action) 0.35f else 1f).clickable { tap(action) }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
                                 ToolbarIcon(browser, action)
                                 Spacer(Modifier.height(6.dp))
-                                Text(action.label, fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
+                                Text(
+                                    action.label,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 14.sp,
+                                    letterSpacing = 0.sp,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                                 val location = when (action) {
                                     in layout.quick -> "Quick"
                                     in layout.tools -> "Tools"
                                     in layout.body -> "Menu"
                                     else -> null
                                 }
-                                location?.let { Text(it, fontSize = 11.sp, color = colors.onSurfaceVariant) }
+                                location?.let {
+                                    Text(it, Modifier.padding(top = 2.dp), fontSize = 11.sp, lineHeight = 13.sp, color = colors.onSurfaceVariant)
+                                }
                             }
                         }
                     }

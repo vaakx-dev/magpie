@@ -92,6 +92,7 @@ private val DARK = Palette(
 )
 
 val LocalUiTokens = staticCompositionLocalOf { DARK.tokens }
+val LocalDarkTheme = staticCompositionLocalOf { true }
 
 private val OPTICAL_PLATFORM_STYLE = PlatformTextStyle(includeFontPadding = false)
 private val OPTICAL_LINE_HEIGHT_STYLE = LineHeightStyle(
@@ -192,6 +193,7 @@ fun MagpieTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         CompositionLocalProvider(
             LocalContentColor provides palette.text,
             LocalUiTokens provides palette.tokens,
+            LocalDarkTheme provides dark,
             LocalRippleConfiguration provides ripple,
             content = content,
         )

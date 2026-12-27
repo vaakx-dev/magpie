@@ -271,4 +271,30 @@ class LayoutTest {
         assertEquals(original, Favorites(preferences).list.toList())
         assertTrue(settings.forceDark.on(site, Retention.Disk))
     }
+
+    @Test
+    fun matchingPresetTracksActiveLayoutRegardlessOfFloatingBar() {
+        for (candidate in Preset.entries) {
+            assertEquals(candidate, preset(candidate).matchingPreset())
+            assertEquals(candidate, preset(candidate).copy(floatingBar = true).matchingPreset())
+        }
+        assertNull(standard.copy(presentation = Presentation.Grid).matchingPreset())
+        assertNull(requireNotNull(standard.move(Reader, Surface.QuickBar, 0, 400)).matchingPreset())
+        assertNull(requireNotNull(standard.remove(Reader)).matchingPreset())
+    }
+
+    @Test
+    fun everyCommandUsesDistinctIcon() {
+        val grouped = Command.entries.groupBy(Command::icon)
+        val duplicates = grouped.filterValues { it.size > 1 }.values.toList()
+        assertEquals(emptyList<List<Command>>(), duplicates)
+    }
+
+    @Test
+    fun menuHeaderHostUsesActiveSiteOrCleanFallback() {
+        assertEquals("example.com", menuHeaderHost("https://www.example.com/guide", ordinary = true))
+        assertEquals("New tab", menuHeaderHost(null, ordinary = true))
+        assertEquals("New tab", menuHeaderHost("about:blank", ordinary = true))
+        assertEquals("Private", menuHeaderHost("https://example.com", ordinary = false))
+    }
 }

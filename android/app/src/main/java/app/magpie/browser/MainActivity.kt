@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -170,6 +171,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        paintWindow(browser.settings.theme.dark(systemDark(newConfig)))
         browser.engine.runtime.configurationChanged(newConfig)
     }
 
@@ -183,12 +185,15 @@ class MainActivity : ComponentActivity() {
         openLink(intent)
     }
 
-    private fun systemDark(): Boolean =
-        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    private fun systemDark(config: Configuration = resources.configuration): Boolean =
+        config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     private fun paintWindow(dark: Boolean) {
         val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.isAppearanceLightStatusBars = !dark
+        bars.isAppearanceLightNavigationBars = !dark
         window.setBackgroundDrawable(ColorDrawable(frame(dark).toArgb()))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isStatusBarContrastEnforced = false
@@ -205,7 +210,10 @@ class MainActivity : ComponentActivity() {
     private fun SystemBars() {
         val mode = browser.settings.theme
         val dark = mode.dark()
-        LaunchedEffect(dark) { paintWindow(dark) }
+        DisposableEffect(dark) {
+            paintWindow(dark)
+            onDispose {}
+        }
         LaunchedEffect(mode) { startInTheme(mode) }
     }
 

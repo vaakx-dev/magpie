@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.magpie.browser.address.ToolbarIcon
 import app.magpie.browser.browser.Browser
 import app.magpie.browser.favorite.EditHome
 import app.magpie.browser.settings.MenuStyle
@@ -47,6 +48,7 @@ import app.magpie.browser.settings.decodeLayout
 import app.magpie.browser.settings.encode
 import app.magpie.browser.space.ordinary
 import app.magpie.browser.theme.CONTROL_SHAPE
+import app.magpie.browser.theme.SyncDialogSystemBars
 import kotlin.math.roundToInt
 
 private data class Slot(val action: Command, val section: Surface?)
@@ -196,7 +198,7 @@ private fun Modifier.dashed(): Modifier {
 }
 
 @Composable
-private fun Palette(editor: MenuEditor) {
+private fun Palette(browser: Browser, editor: MenuEditor) {
     val layout = editor.layout
     Column(Modifier.fillMaxWidth().onGloballyPositioned { editor.palette = it.boundsInRoot() }.padding(top = 12.dp)) {
         Text("Available Actions", Modifier.padding(start = 4.dp, bottom = 12.dp), style = MaterialTheme.typography.titleMedium)
@@ -204,12 +206,15 @@ private fun Palette(editor: MenuEditor) {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (layout.palette.isEmpty()) Text("All actions placed")
             layout.palette.chunked(4).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     row.forEach { action ->
-                        Column(with(editor) { Modifier.weight(1f).target(action, null) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                            Tile(action, action.label, Modifier.fillMaxWidth())
-                            if (action in layout.taps) Text("Toolbar", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                        }
+                        Tile(
+                            browser = browser,
+                            action = action,
+                            label = action.label,
+                            modifier = with(editor) { Modifier.weight(1f).fillMaxHeight().target(action, null) },
+                            subtitle = if (action in layout.taps) "Toolbar" else null,
+                        )
                     }
                     repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -290,10 +295,10 @@ private fun MenuBody(controller: Controller, editor: MenuEditor, width: Int) {
             MenuCard(controller, width, layout, editor.expanded, { editor.expanded = it }, editor, { editor.expanded = false })
         }
         editor.selected?.let { Selection(editor, it) }
-        Palette(editor)
+        Palette(controller.browser, editor)
         Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
             Heading("Layout presets")
-            Options(Preset.entries, null, Preset::name) { editor.change(preset(it).copy(floatingBar = layout.floatingBar)) }
+            Options(Preset.entries, layout.matchingPreset(), Preset::name) { editor.change(preset(it).copy(floatingBar = layout.floatingBar)) }
         }
         if (controller.browser.space.ordinary) NewTabOptions(controller.browser.settings)
     }
@@ -396,13 +401,16 @@ private fun CustomizeContent(
                         }.size(50.dp),
                         shape = CONTROL_SHAPE,
                         shadowElevation = 4.dp,
-                    ) { Icon(action.icon, action.label, Modifier.padding(12.dp)) }
+                    ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ToolbarIcon(controller.browser, action) } }
                 }
             }
         }
     }
     if (inDialog) {
-        Dialog(onBack, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { body() }
+        Dialog(onBack, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            SyncDialogSystemBars()
+            body()
+        }
     } else {
         BackHandler(onBack = onBack)
         body()

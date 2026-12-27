@@ -186,7 +186,7 @@ private fun HomeRow(row: List<HomeTile>, browser: Browser, onOpen: (Panel) -> Un
 @Composable
 fun Home(browser: Browser, modifier: Modifier, onOpen: (Panel) -> Unit) {
     val settings = browser.settings
-    Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(modifier), contentAlignment = Alignment.BottomCenter) {
         if (!browser.space.ordinary || settings.blankHome) return@Box
         val rows = homeRows(browser.space, settings, browser.favorites)
         val visits = if (settings.homeRecent) browser.history.visits.take(3) else emptyList()

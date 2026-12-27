@@ -124,6 +124,20 @@ private fun Modifier.aboveNavigationBar(): Modifier = windowInsetsPadding(Window
 private fun Modifier.aboveKeyboard() = windowInsetsPadding(WindowInsets.imeAnimationTarget)
 
 @Composable
+private fun Modifier.browserFrame(fullScreen: Boolean, floating: Boolean): Modifier = when {
+    fullScreen -> background(MaterialTheme.colorScheme.background)
+    floating -> background(LocalUiTokens.current.page).statusBarsPadding().clipToBounds()
+    else -> background(LocalUiTokens.current.page).statusBarsPadding().aboveNavigationBar().clipToBounds()
+}
+
+@Composable
+private fun Modifier.noticesInset(floating: Boolean, bottom: Dp, navBottom: Dp): Modifier = if (floating) {
+    padding(bottom = maxOf(bottom, navBottom))
+} else {
+    aboveNavigationBar().padding(bottom = bottom)
+}
+
+@Composable
 private fun HandleRequest(browser: Browser, hero: Hero, close: () -> Unit, open: (Panel) -> Unit) {
     LaunchedEffect(browser.request) {
         val request = browser.request ?: return@LaunchedEffect
@@ -197,21 +211,18 @@ fun BrowserScreen(
         if (!canHideToolbar) toolbar.reveal()
     }
     LaunchedEffect(tab?.id) { toolbar.reveal() }
+    val floating = !locked && browser.settings.floatingBar && !fullScreen && panel != Panel.Find
+    val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
     val visibleChrome = with(density) { toolbar.visiblePx.toDp() }
     val topChrome = if (edge == Edge.Top) visibleChrome else 0.dp
     val bottomChrome = if (edge == Edge.Bottom && !barCoveredByIme) visibleChrome else 0.dp
-    val frame = if (fullScreen) {
-        Modifier.background(MaterialTheme.colorScheme.background)
-    } else {
-        Modifier.background(LocalUiTokens.current.page).statusBarsPadding().aboveNavigationBar().clipToBounds()
-    }
     val keyboard = if (fullScreen || panel in COVERS_PAGE) Modifier else Modifier.aboveKeyboard()
     val split = !locked && browser.settings.layout.placement == Placement.Split && !fullScreen && panel != Panel.Find
-    val lowerHeight = if (split && !imeVisible) BAR_HEIGHT + (if (browser.settings.floatingBar) FLOATING_GAP else HAIRLINE) else 0.dp
+    val lowerHeight = if (split && !imeVisible) BAR_HEIGHT + (if (floating) FLOATING_GAP + navBottom else HAIRLINE) else 0.dp
     val bar = @Composable { lower: Boolean -> Chrome(controller, panel, passwords, swipe, hero, toolbar, width, lower, findQuery, close) }
     BrowserBack(browser, tab, onLeaveApp)
     BackHandler(enabled = fullScreen) { tab?.session?.exitFullScreen() }
-    Box(Modifier.fillMaxSize().then(frame)) {
+    Box(Modifier.fillMaxSize().browserFrame(fullScreen, floating)) {
         Box(Modifier.fillMaxSize().then(keyboard).padding(bottom = lowerHeight).onGloballyPositioned { hero.page = it.bounds() }) {
             val pullable = panel == null && !hero.shown && !fullScreen && tab?.blank == false
             tab?.let {
@@ -229,7 +240,8 @@ fun BrowserScreen(
                 )
             }
             if (!fullScreen) {
-                PageOverlay(browser, topChrome, bottomChrome, panel, openPasswords, open)
+                val overlayBottom = if (floating) maxOf(bottomChrome, navBottom) else bottomChrome
+                PageOverlay(browser, topChrome, overlayBottom, panel, openPasswords, open)
             }
         }
         val sheet = panel == Panel.Menu && (browser.settings.menuStyle == MenuStyle.Sheet || tab?.selecting == true)
@@ -246,13 +258,14 @@ fun BrowserScreen(
     }
     if (locked) return tab?.let { PagePrompts(browser, it) } ?: Unit
     if (hero.shown) {
-        val chrome = PaddingValues(top = topChrome, bottom = bottomChrome + lowerHeight)
+        val switcherBottom = if (floating) (bottomChrome + lowerHeight - navBottom).coerceAtLeast(0.dp) else bottomChrome + lowerHeight
+        val chrome = PaddingValues(top = topChrome, bottom = switcherBottom)
         TabSwitcher(browser, hero, chrome, notices = { Notices(browser, swipe, Modifier.matchParentSize()) }) {
             hero.hide()
             open(Panel.Settings)
         }
     }
-    if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().aboveNavigationBar().padding(bottom = bottomChrome + lowerHeight))
+    if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().noticesInset(floating, bottomChrome + lowerHeight, navBottom))
     val returnToPage = { if (fromMenu) open(Panel.Menu) else close() }
     BrowserPanels(controller, panel, passwords, width, returnToPage) { findQuery = it; open(Panel.Find) }
     ToastHost()
@@ -361,7 +374,8 @@ private fun Chrome(
     val tab = browser.tab
     val measured = if (lower) Modifier else Modifier.onSizeChanged { toolbar.maxHeightPx = it.height }
     val floating = browser.settings.floatingBar && !browser.locked && panel != Panel.Find
-    Column(if (floating) measured else measured.background(LocalUiTokens.current.page)) {
+    val bottomInset = if (floating && edge == Edge.Bottom) Modifier.aboveNavigationBar() else Modifier
+    Column(if (floating) measured.then(bottomInset) else measured.background(LocalUiTokens.current.page)) {
         if (!floating && edge == Edge.Bottom) HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
         if (browser.locked) {
             LockedBar(controller)

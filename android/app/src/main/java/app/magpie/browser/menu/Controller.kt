@@ -33,7 +33,7 @@ val Command.icon: ImageVector
     get() = when (this) {
         Address -> Icons.Outlined.Language
         Menu -> Icons.Outlined.MoreHoriz
-        Hide -> Icons.Outlined.VisibilityOff
+        Hide -> Icons.Outlined.LayersClear
         TextSize -> Icons.Outlined.FormatSize
         Lock -> Icons.Outlined.Lock
         AddPage -> Icons.Outlined.AddToPhotos

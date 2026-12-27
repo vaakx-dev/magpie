@@ -161,6 +161,10 @@ data class Layout(
         )
     }
 
+    fun matchingPreset(): Preset? = Preset.entries.find { candidate ->
+        preset(candidate).copy(floatingBar = floatingBar) == this
+    }
+
     fun bind(tap: Command, key: Binding, action: Command?): Layout? {
         val button = bar.find { it.tap == tap } ?: return null
         if (tap == Address || action == Address || button.conflict(key, action) != null) return null
