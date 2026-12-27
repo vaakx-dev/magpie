@@ -77,6 +77,11 @@ pub enum Message {
     UnpauseChannel {
         channel: String,
     },
+    RefreshShield,
+    SiteShield {
+        origin: String,
+        preset: Option<magpie_engine::blocker::Preset>,
+    },
     UnpauseSite {
         site: String,
     },

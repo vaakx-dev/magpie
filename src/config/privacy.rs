@@ -1,6 +1,20 @@
 use std::borrow::Cow;
 
 use super::{Choosable, Switch};
+use magpie_engine::blocker::Preset;
+
+impl Choosable for Preset {
+    const ALL: &'static [Self] = &[Self::Off, Self::Light, Self::Strong, Self::Aggressive];
+
+    fn label(self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
+            Self::Off => "Off",
+            Self::Light => "Light",
+            Self::Strong => "Strong",
+            Self::Aggressive => "Aggressive",
+        })
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TrackingPrevention {
@@ -12,7 +26,7 @@ pub enum TrackingPrevention {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Privacy {
-    pub shield: Switch,
+    pub shield: Preset,
     pub tracking: TrackingPrevention,
     pub do_not_track: Switch,
     pub https_only: Switch,
@@ -35,10 +49,16 @@ impl Choosable for TrackingPrevention {
     }
 }
 
+impl Privacy {
+    pub fn apply_shield(self, shield: &magpie_engine::blocker::Shield) {
+        shield.set_preset(self.shield);
+    }
+}
+
 impl Default for Privacy {
     fn default() -> Self {
         Self {
-            shield: Switch::On,
+            shield: Preset::default(),
             tracking: TrackingPrevention::default(),
             do_not_track: Switch::On,
             https_only: Switch::Off,

@@ -16,8 +16,9 @@ pub mod thumbnail;
 pub mod writer;
 pub mod zapper;
 
+use magpie_engine::blocker::{Protection, Shield};
 use std::cell::{Ref, RefCell, RefMut};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -35,6 +36,7 @@ use serde::Serialize;
 use session::{Session, TabId};
 use writer::Writer;
 
+const SHIELD_FILE: &str = "shield-origins.json";
 const APP_FOLDER: &str = "Magpie";
 const SESSION_FILE: &str = "session.json";
 const SESSION_BACKUP_FILE: &str = "session.backup.json";
@@ -246,6 +248,22 @@ impl Store {
         self.save_history();
         self.save_archive();
         self.flush()
+    }
+
+    pub fn load_shield_overrides(&self, shield: &Shield) -> io::Result<()> {
+        let sites: BTreeMap<String, Protection> = file::load(&self.folder.join(SHIELD_FILE))?;
+        for (site, protection) in sites {
+            if let Ok(url) = url::Url::parse(&site) {
+                shield.set_override(&url, Some(protection));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn save_shield_overrides(&self, shield: &Shield) {
+        if !self.role.private() {
+            self.save_json(SHIELD_FILE, shield.overrides());
+        }
     }
 
     pub fn paused_sites(&self) -> io::Result<BTreeSet<String>> {

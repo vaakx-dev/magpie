@@ -13,6 +13,7 @@ use super::{
     toolbar::icon_button,
 };
 use crate::{
+    config::blueprint::Draft,
     download::{Download, State},
     internal::Page,
     locale::Text,
@@ -29,6 +30,7 @@ const WIDTH_PX: f32 = 360.0;
 pub enum ToastKind {
     Download(DownloadId),
     Notice(String),
+    UndoCustomization(Box<Draft>),
     UndoArchive { message: String, batch: Batch },
 }
 
@@ -56,7 +58,7 @@ impl ToastKind {
         match self {
             Self::Download(_) => DOWNLOAD_LINGER,
             Self::Notice(_) => NOTICE_LINGER,
-            Self::UndoArchive { .. } => ACTION_LINGER,
+            Self::UndoArchive { .. } | Self::UndoCustomization(_) => ACTION_LINGER,
         }
     }
 
@@ -97,7 +99,7 @@ impl ToastState {
     pub fn take_undo_batch(self) -> Option<Batch> {
         match self.kind {
             ToastKind::UndoArchive { batch, .. } => Some(batch),
-            ToastKind::Download(_) | ToastKind::Notice(_) => None,
+            _ => None,
         }
     }
 }
@@ -222,15 +224,21 @@ impl Browser {
         self.dismiss_status_toast(cx);
     }
 
-    fn undo_toast_archive(&mut self, cx: &mut Context<Self>) {
-        let Some(batch) = self
-            .status_toast
-            .take()
-            .and_then(|toast| toast.state.take_undo_batch())
-        else {
+    pub(super) fn show_undo_customization(&mut self, previous: Draft, cx: &mut Context<Self>) {
+        self.show_transient_toast(ToastKind::UndoCustomization(Box::new(previous)), cx);
+    }
+
+    fn undo_status(&mut self, cx: &mut Context<Self>) {
+        let Some(toast) = self.status_toast.take() else {
             return;
         };
-        self.undo_archive(batch, cx);
+        match toast.state.kind {
+            ToastKind::UndoCustomization(previous) => {
+                self.change_settings(|settings| previous.apply(settings), cx)
+            }
+            ToastKind::UndoArchive { batch, .. } => self.undo_archive(batch, cx),
+            _ => {}
+        }
     }
 
     fn act_on_toast(&mut self, id: DownloadId, action: Action, cx: &mut Context<Self>) {
@@ -340,26 +348,27 @@ impl Browser {
                 self.pill_toast(Icon::Check, message, None)
                     .into_any_element(),
             ),
-            ToastKind::UndoArchive { message, .. } => {
+            ToastKind::UndoArchive { .. } | ToastKind::UndoCustomization(_) => {
+                let (icon, message) = match kind {
+                    ToastKind::UndoArchive { message, .. } => (Icon::Archive, message.as_str()),
+                    _ => (Icon::Check, "Customization applied"),
+                };
                 let on_text = self.colors().on_text;
-                let undo =
-                    div()
-                        .id("toast-undo-archive")
-                        .px_2()
-                        .py_0p5()
-                        .ml_1()
-                        .rounded(px(CONTROL_CORNER_PX))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .cursor_pointer()
-                        .hover(move |button| button.bg(tint(on_text, 0x26)))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(|browser, _: &ClickEvent, _, cx| {
-                            browser.undo_toast_archive(cx)
-                        }))
-                        .child(self.text(Text::Undo))
-                        .into_any_element();
+                let undo = div()
+                    .id("toast-undo")
+                    .px_2()
+                    .py_0p5()
+                    .ml_1()
+                    .rounded(px(CONTROL_CORNER_PX))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .cursor_pointer()
+                    .hover(move |button| button.bg(tint(on_text, 0x26)))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|browser, _: &ClickEvent, _, cx| browser.undo_status(cx)))
+                    .child(self.text(Text::Undo))
+                    .into_any_element();
                 Some(
-                    self.pill_toast(Icon::Archive, message, Some(undo))
+                    self.pill_toast(icon, message, Some(undo))
                         .into_any_element(),
                 )
             }

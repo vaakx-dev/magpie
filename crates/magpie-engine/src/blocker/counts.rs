@@ -107,6 +107,10 @@ pub struct Breakdown {
 pub(super) struct Activity(VecDeque<(String, Breakdown)>);
 
 impl Activity {
+    pub fn summaries(&self) -> impl Iterator<Item = (&String, &Breakdown)> {
+        self.0.iter().map(|(origin, report)| (origin, report))
+    }
+
     pub fn for_page(&self, page: &Url) -> Option<Breakdown> {
         let key = origin(page)?;
         self.0

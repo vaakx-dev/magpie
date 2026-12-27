@@ -662,6 +662,12 @@ impl WebView {
         }
     }
 
+    pub fn refresh_shield(&self) {
+        if let Some(native) = &self.native {
+            cosmetic::refresh(native, self.runtime.shield());
+        }
+    }
+
     pub fn apply_settings(&mut self) {
         self.apply_zoom();
         if let Some(native) = &self.native {

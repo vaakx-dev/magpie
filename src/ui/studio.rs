@@ -5,10 +5,13 @@ use super::{
     surface::panel,
 };
 use crate::config::{
-    Layout,
+    Choosable, Layout,
+    blueprint::Draft,
     desktop::{Block, Chrome, Desktop, Input, Shift},
 };
 use gpui::{Context, Div, Keystroke, Stateful, Subscription, Window, div, prelude::*, px, rgba};
+use magpie_engine::{config::Blueprint, file};
+use std::{fs::File, io::Read};
 
 const KEYS: &[(&str, &str)] = &[
     ("ctrl-t", "New tab"),
@@ -53,17 +56,12 @@ pub(super) fn conflict(input: &Input, source: &str, target: &str) -> bool {
             .any(|binding| binding.match_keystrokes(std::slice::from_ref(&key)) == Some(false))
 }
 
-#[derive(Clone, PartialEq)]
-struct Draft {
-    layout: Layout,
-    desktop: Desktop,
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum Section {
     Layout,
     Menus,
     Input,
+    Blueprints,
 }
 
 pub struct Studio {
@@ -76,6 +74,32 @@ pub struct Studio {
 }
 
 impl Studio {
+    fn new(current: Draft) -> Self {
+        Self {
+            current,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            section: Section::Layout,
+            capture: None,
+            message: "",
+        }
+    }
+
+    fn preview_blueprint(&mut self, bytes: Option<&[u8]>) {
+        self.section = Section::Blueprints;
+        self.message = match bytes.and_then(|bytes| self.current.preview(bytes).ok()) {
+            None => "Invalid or unreadable Blueprint (1 MB max)",
+            Some(next) if next == self.current => "No supported changes",
+            Some(next) => {
+                self.edit(|draft| *draft = next);
+                "Preview only. Apply to save or Undo to revert."
+            }
+        };
+    }
+
+    pub fn theme(&self) -> crate::config::Theme {
+        self.current.theme
+    }
     pub fn layout(&self) -> Layout {
         self.current.layout
     }
@@ -102,6 +126,7 @@ impl Studio {
         };
         if let Some(next) = from.pop() {
             to.push(std::mem::replace(&mut self.current, next));
+            self.message = "";
         }
     }
 }
@@ -127,18 +152,9 @@ impl Browser {
     }
     pub(super) fn customize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window);
-        let current = Draft {
-            layout: self.settings().layout,
-            desktop: self.settings().desktop.clone(),
-        };
-        self.popover = Some(Popover::Studio(Box::new(Studio {
-            current,
-            undo: Vec::new(),
-            redo: Vec::new(),
-            section: Section::Layout,
-            capture: None,
-            message: "",
-        })));
+        self.popover = Some(Popover::Studio(Box::new(Studio::new(Draft::new(
+            self.settings(),
+        )))));
         cx.notify();
     }
 
@@ -147,13 +163,11 @@ impl Browser {
             return;
         };
         self.focus.focus(window);
-        self.change_settings(
-            |settings| {
-                settings.layout = studio.current.layout;
-                settings.desktop = studio.current.desktop;
-            },
-            cx,
-        );
+        let previous = Draft::new(self.settings());
+        if studio.current != previous {
+            self.change_settings(|settings| studio.current.apply(settings), cx);
+            self.show_undo_customization(previous, cx);
+        }
     }
 
     fn control(
@@ -442,12 +456,131 @@ impl Browser {
         body
     }
 
+    fn export_blueprint(&mut self, cx: &mut Context<Self>) {
+        let Some(Popover::Studio(studio)) = &self.popover else {
+            return;
+        };
+        let Ok(bytes) = studio.current.export() else {
+            self.show_notice("Could not create Blueprint".into(), cx);
+            return;
+        };
+        let folder =
+            crate::webview::default_downloads().unwrap_or_else(|| self.store.folder().to_owned());
+        let file_name = format!("Magpie{}", Blueprint::EXTENSION);
+        let chosen = cx.prompt_for_new_path(&folder, Some(&file_name));
+        cx.spawn(async move |browser, cx| {
+            let Some(path) = chosen.await.ok().and_then(Result::ok).flatten() else {
+                return;
+            };
+            let message = cx
+                .background_executor()
+                .spawn(async move {
+                    if !path
+                        .to_string_lossy()
+                        .to_ascii_lowercase()
+                        .ends_with(Blueprint::EXTENSION)
+                    {
+                        return "Use a .magpie-blueprint.json filename";
+                    }
+                    match file::replace(&path, &bytes) {
+                        Ok(()) => "Blueprint saved",
+                        Err(_) => "Could not save Blueprint",
+                    }
+                })
+                .await;
+            let _ = browser.update(cx, |browser, cx| browser.show_notice(message.into(), cx));
+        })
+        .detach();
+    }
+
+    fn import_blueprint(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |browser, cx| {
+            let paths = picked.await.ok().and_then(Result::ok).flatten();
+            let Some(path) = paths.and_then(|paths| paths.into_iter().next()) else {
+                return;
+            };
+            let bytes = cx
+                .background_executor()
+                .spawn(async move {
+                    const LIMIT: u64 = 1024 * 1024;
+                    let mut bytes = Vec::new();
+                    File::open(path)
+                        .ok()?
+                        .take(LIMIT + 1)
+                        .read_to_end(&mut bytes)
+                        .ok()?;
+                    (bytes.len() <= LIMIT as usize).then_some(bytes)
+                })
+                .await;
+            let _ = browser.update(cx, |browser, cx| {
+                let Some(Popover::Studio(studio)) = &mut browser.popover else {
+                    return;
+                };
+                studio.preview_blueprint(bytes.as_deref());
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn blueprint_controls(&self, studio: &Studio, cx: &mut Context<Self>) -> Div {
+        let mut body = div()
+            .text_xs()
+            .px_1()
+            .child("Share the theme, sidebar side and supported menu and toolbar actions.")
+            .child(
+                row("")
+                    .child(
+                        self.control("export-blueprint", "Export", false)
+                            .on_click(cx.listener(|b, _, _, cx| b.export_blueprint(cx))),
+                    )
+                    .child(
+                        self.control("import-blueprint", "Import", true)
+                            .on_click(cx.listener(|b, _, _, cx| b.import_blueprint(cx))),
+                    ),
+            );
+        let saved = self.settings();
+        let draft = &studio.current;
+        if draft.theme != saved.theme {
+            body = body.child(row(format!(
+                "Theme: {} to {}",
+                saved.theme.label(),
+                draft.theme.label()
+            )));
+        }
+        if draft.layout.sidebar_side != saved.layout.sidebar_side {
+            body = body.child(row(format!(
+                "Sidebar: {} to {}",
+                saved.layout.sidebar_side.label(),
+                draft.layout.sidebar_side.label()
+            )));
+        }
+        if draft.desktop.actions != saved.desktop.actions {
+            body = body.child(heading("New action order", self.colors()));
+            for (item, toolbar) in draft.desktop.actions.entries() {
+                body = body.child(row(self.action_name(item)).child(if toolbar {
+                    "Toolbar"
+                } else {
+                    "Menu"
+                }));
+            }
+        }
+        body
+    }
+
     pub(super) fn studio(&self, studio: &Studio, cx: &mut Context<Self>) -> Div {
         let mut sections = div().flex().gap_1();
         for (section, label) in [
             (Section::Layout, "Layout"),
             (Section::Menus, "Menus"),
             (Section::Input, "Input"),
+            (Section::Blueprints, "Blueprints"),
         ] {
             sections = sections.child(self.edit_button(
                 label,
@@ -461,6 +594,7 @@ impl Browser {
             Section::Layout => self.layout_controls(cx),
             Section::Menus => self.menu_controls(cx),
             Section::Input => self.input_controls(studio, cx),
+            Section::Blueprints => self.blueprint_controls(studio, cx),
         };
         panel(self.colors())
             .w(px(320.))
@@ -503,6 +637,24 @@ impl Browser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn blueprint_preview_undo_preserves_unapplied_edits_and_failed_imports() {
+        let mut studio = Studio::new(Draft::new(&crate::config::Settings::default()));
+        studio.edit(|draft| draft.desktop.geometry(13, 4));
+        let before = studio.current.clone();
+        let mut incoming = before.clone();
+        incoming.layout.sidebar_side = crate::config::Side::Right;
+        incoming.theme = crate::config::Theme::Dark;
+        studio.preview_blueprint(Some(&incoming.export().unwrap()));
+        assert_eq!(studio.current, incoming);
+        studio.preview_blueprint(Some(b"not a blueprint"));
+        assert_eq!(studio.current, incoming);
+        studio.history(false);
+        assert_eq!(studio.current, before);
+        studio.history(true);
+        assert_eq!(studio.current, incoming);
+    }
+
     #[test]
     fn desktop_conflicts_include_reserved_and_overridden_shortcuts() {
         let mut input = Input::default();

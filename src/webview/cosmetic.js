@@ -2,11 +2,13 @@
   const bridge = window.chrome?.webview;
   if (!bridge) return;
   let pageKnown = false;
+  const sheets = new Set();
 
   const appendCss = (css) => {
     if (!css) return;
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(css);
+    sheets.add(sheet);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   };
 
@@ -14,6 +16,10 @@
 
   const learnPage = (page) => {
     pageKnown = true;
+    if (sheets.size) {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => !sheets.has(sheet));
+      sheets.clear();
+    }
     appendCss(page.css);
     hide.learn(page);
   };

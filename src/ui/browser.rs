@@ -313,7 +313,11 @@ impl Browser {
     }
 
     pub(super) fn scheme(&self) -> Scheme {
-        self.settings().theme.resolve(self.system_scheme)
+        match &self.popover {
+            Some(Popover::Studio(studio)) => studio.theme(),
+            _ => self.settings().theme,
+        }
+        .resolve(self.system_scheme)
     }
 
     pub(super) fn locale(&self) -> Locale {
@@ -654,9 +658,15 @@ impl Browser {
     fn apply_settings(&mut self, cx: &mut Context<Self>) {
         self.runtime
             .shortcuts(super::page_bindings(&self.settings().desktop.input));
+        let shield_changed = self.runtime.privacy().shield != self.settings().privacy.shield;
         self.runtime.configure(self.settings());
         for pane in self.live.values().flatten() {
-            pane.view.update(cx, |view, _| view.apply_settings());
+            pane.view.update(cx, |view, _| {
+                view.apply_settings();
+                if shield_changed {
+                    view.refresh_shield();
+                }
+            });
         }
         self.paint_backdrops(cx);
         self.refresh_pages(&PAGES, cx);

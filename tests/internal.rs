@@ -55,6 +55,7 @@ fn state(settings: &Settings, scheme: Scheme, default_downloads: Option<PathBuf>
     let snapshot = Snapshot {
         settings,
         scheme,
+        shield_sites: Default::default(),
         paused_sites: BTreeSet::from(["ads.example".to_owned()]),
         zooms: BTreeMap::from([("example.com".to_owned(), Zoom(110))]),
         permissions: &permissions,
@@ -313,7 +314,7 @@ fn state_reflects_settings_changed_by_the_page() {
     assert_eq!(state["type"], "state");
     assert_eq!(state["settings"]["theme"], "Dark");
     assert_eq!(state["settings"].get("accent"), None);
-    assert_eq!(state["settings"]["shield"], "On");
+    assert_eq!(state["settings"]["shield"], "Strong");
     assert_eq!(state["settings"].get("not_a_setting"), None);
     assert_eq!(state["scheme"], "dark");
     assert_eq!(state["custom_search_valid"], true);

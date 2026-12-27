@@ -28,7 +28,7 @@ use crate::{
     },
     webview::{Disposition, Event, Opening, Visit, WebView},
 };
-use magpie_engine::blocker::site;
+use magpie_engine::blocker::{Preset, site};
 
 const NEW_TAB_TITLE: &str = "New Tab";
 const FOLDER_NAME: &str = "Folder";
@@ -750,6 +750,7 @@ impl Browser {
 
     pub(super) fn clear_history(&mut self, cx: &mut Context<Self>) {
         self.store.clear_history();
+        self.runtime.shield().clear_activity();
         history_changed(cx);
     }
 
@@ -758,6 +759,7 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> impl Future<Output = windows::core::Result<()>> + use<> {
         report(self.store.clear_browsing_data());
+        self.runtime.shield().clear_activity();
         history_changed(cx);
         window::each_browser(cx, |browser, cx| {
             browser.favicons.update(cx, Favicons::forget)
@@ -788,18 +790,51 @@ impl Browser {
     }
 
     pub(super) fn toggle_shield(&mut self, url: &Url, cx: &mut Context<Self>) {
-        let Some(site) = site(url) else {
-            return;
-        };
         let shield = self.runtime.shield();
-        match shield.paused_on(url) {
-            true => shield.resume(&site),
-            false => shield.pause(&site),
+        if shield.paused_on(url) {
+            if let Some(site) = site(url) {
+                self.resume_site(&site, cx);
+            }
+        } else {
+            let preset = match (shield.active_on(url), self.settings().privacy.shield) {
+                (true, _) => Some(Preset::Off),
+                (false, Preset::Off) => Some(Preset::Strong),
+                _ => None,
+            };
+            self.set_site_shield(url, preset, cx);
         }
-        self.paused_sites_changed(cx);
-        if let Some(view) = self.active_view().cloned() {
-            view.update(cx, WebView::reload);
+    }
+
+    pub(super) fn set_site_shield(
+        &mut self,
+        page: &Url,
+        preset: Option<Preset>,
+        cx: &mut Context<Self>,
+    ) {
+        let shield = self.runtime.shield();
+        if !shield.set_override(page, preset.map(Preset::protection)) {
+            return;
         }
+        self.store.save_shield_overrides(shield);
+        let origin = page.origin();
+        let shared = shield.clone();
+        window::each_browser(cx, move |browser, cx| {
+            if !std::sync::Arc::ptr_eq(&shared, browser.runtime.shield()) {
+                return;
+            }
+            for pane in browser.live.values().flatten() {
+                if pane
+                    .view
+                    .read(cx)
+                    .url()
+                    .is_some_and(|url| url.origin() == origin)
+                {
+                    pane.view.read(cx).refresh_shield();
+                }
+            }
+            browser.refresh_pages(&[Page::Settings], cx);
+            cx.notify();
+        });
     }
 
     pub(super) fn resume_site(&mut self, site: &str, cx: &mut Context<Self>) {

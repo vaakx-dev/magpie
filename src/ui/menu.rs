@@ -463,7 +463,7 @@ impl Browser {
             (false, _) => item.child(shortcut(self.text(Text::Off), self.colors())),
             (true, None) => item,
             (true, Some(page)) => {
-                let blocking = Switch::from(!shield.paused_on(&page));
+                let blocking = Switch::from(shield.active_on(&page));
                 item.child(self.toggle(
                     "menu-ad-blocker-site",
                     blocking,

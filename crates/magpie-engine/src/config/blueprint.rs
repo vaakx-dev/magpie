@@ -199,6 +199,10 @@ impl Blueprint {
         Self { public }
     }
 
+    pub fn entry(&self, key: Key<'_>) -> Option<&Value> {
+        self.public.get(key.section())?.get(key.name())
+    }
+
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
         Ok(serde_json::to_vec_pretty(&self.public)?)
     }

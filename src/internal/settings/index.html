@@ -288,13 +288,17 @@
       <div class="group">
         <h2 data-text="AdBlocker">Magpie Shield</h2>
         <div class="card">
-          <label class="row">
-            <span class="label">
-              <span class="title" data-text="AdTrackerBlocker">Ad &amp; tracker blocker</span>
-              <span class="description" data-text="AdTrackerBlockerHint">Magpie Shield blocks ads and trackers on every site</span>
-            </span>
-            <input class="switch" type="checkbox" role="switch" data-setting="shield">
-          </label>
+          <div class="row">
+            <div class="label">
+              <div class="title">Default protection</div>
+              <div class="description" id="shield-description"></div>
+            </div>
+            <div class="choice" data-setting="shield"></div>
+          </div>
+          <details id="shield-activity">
+            <summary>Site exceptions and blocks this session</summary>
+            <div class="list" id="shield-sites"></div>
+          </details>
           <div class="list" id="paused-sites"></div>
         </div>
       </div>

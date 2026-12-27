@@ -493,8 +493,14 @@ impl Browser {
             .child(self.protection(
                 "onboarding-shield",
                 "Ad & tracker blocker",
-                settings.privacy.shield,
-                |settings, switch| settings.privacy.shield = switch,
+                Switch::from(settings.privacy.shield != magpie_engine::blocker::Preset::Off),
+                |settings, switch| {
+                    settings.privacy.shield = if switch.on() {
+                        Default::default()
+                    } else {
+                        magpie_engine::blocker::Preset::Off
+                    }
+                },
                 cx,
             ))
             .child(self.protection(
