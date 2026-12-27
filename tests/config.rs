@@ -42,6 +42,7 @@ fn custom_settings() -> Settings {
     };
     settings.general.startup = Startup::HomePage;
     settings.general.home_page = "https://home.example/start?from=magpie".to_owned();
+    settings.general.quick_window = Switch::On;
     settings.general.auto_pip = Switch::On;
     settings.general.archive_after = ArchiveAfter::OneWeek;
     settings.general.downloads.folder = Some(PathBuf::from(r"D:\Saved Files"));
@@ -101,6 +102,7 @@ fn fresh_settings_use_the_defaults() {
     let settings = Config::load(folder.path()).settings;
 
     assert_eq!(settings.theme, Theme::System);
+    assert_eq!(settings.general.quick_window, Switch::Off);
     assert_eq!(settings.classic_scrollbars, Switch::Off);
     assert_eq!(settings.general.language, Language::System);
     assert_eq!(settings.default_zoom, Zoom(80));

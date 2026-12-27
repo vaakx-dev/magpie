@@ -37,6 +37,10 @@ impl Browser {
                     self.live.remove(&id).and_then(|mut panes| panes.pop()),
                 )
             }
+            Partner::Preview => {
+                let (stored, live) = self.take_preview(cx)?;
+                (stored, Some(live))
+            }
             Partner::Page(stored) => (stored, None),
         };
         let pane = match live {
@@ -115,6 +119,7 @@ impl Browser {
             url: url.to_string(),
             title: String::new(),
         };
+        self.preview = None;
         self.split_with(Partner::Page(page), cx);
     }
 

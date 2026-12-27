@@ -47,7 +47,6 @@ use crate::{
     backdrop::{Backdrop, Backdrops, Surfaces},
     config::{Language, Privacy, Settings, Switch},
     darkmode, reader,
-    role::Role,
     storage::{
         permissions::{Kind, Origin, Permissions, State},
         profile::ProfileId,
@@ -69,6 +68,7 @@ type Launch = Shared<LocalBoxFuture<'static, Result<ICoreWebView2Environment10>>
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Partition {
     Private,
+    Quick,
     Profile(ProfileId),
 }
 
@@ -116,14 +116,14 @@ pub struct Setup {
     pub zooms: Rc<RefCell<Zooms>>,
     pub permissions: Rc<RefCell<Permissions>>,
     pub backdrops: Rc<RefCell<Backdrops>>,
-    pub role: Role,
+    pub browsing: Browsing,
 }
 
 pub struct Runtime {
     parent: HWND,
     window: AnyWindowHandle,
     environment: Environment,
-    role: Role,
+    browsing: Browsing,
     profiles: RefCell<Profiles>,
     settings: Rc<RefCell<Settings>>,
     dark_overrides: RefCell<darkmode::Overrides>,
@@ -174,10 +174,28 @@ pub fn window_handle(window: &Window) -> Result<HWND> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Browsing {
+    Shared,
+    Private,
+    Quick,
+}
+
+impl Browsing {
+    fn partition(self, profile: &ProfileId) -> Partition {
+        match self {
+            Self::Private => Partition::Private,
+            Self::Quick => Partition::Quick,
+            Self::Shared => Partition::Profile(profile.clone()),
+        }
+    }
+}
+
 impl Partition {
     fn profile_name(&self) -> Option<&str> {
         match self {
             Self::Private => None,
+            Self::Quick => Some("MagpieQuickWindow"),
             Self::Profile(profile) => profile.webview_name(),
         }
     }
@@ -291,7 +309,7 @@ fn controller_options(
     partition: &Partition,
 ) -> Result<ICoreWebView2ControllerOptions> {
     let options = unsafe { environment.CreateCoreWebView2ControllerOptions() }?;
-    unsafe { options.SetIsInPrivateModeEnabled(*partition == Partition::Private) }?;
+    unsafe { options.SetIsInPrivateModeEnabled(!matches!(partition, Partition::Profile(_))) }?;
     if let Some(name) = partition.profile_name() {
         unsafe { options.SetProfileName(&HSTRING::from(name)) }?;
     }
@@ -365,7 +383,7 @@ impl Runtime {
             window: window.window_handle(),
             profiles: RefCell::default(),
             environment: setup.environment,
-            role: setup.role,
+            browsing: setup.browsing,
             settings: Rc::new(RefCell::new(settings.clone())),
             dark_overrides: RefCell::default(),
             shield: setup.shield,
@@ -405,13 +423,6 @@ impl Runtime {
         }
     }
 
-    fn partition(&self, profile: &ProfileId) -> Partition {
-        match self.role.private() {
-            true => Partition::Private,
-            false => Partition::Profile(profile.clone()),
-        }
-    }
-
     fn anchor(&self, partition: Partition) -> SharedProfile {
         let page = native(self.parent, self.environment.clone(), partition);
         let settings = Rc::clone(&self.settings);
@@ -440,7 +451,12 @@ impl Runtime {
     }
 
     fn uses(&self, partition: &Partition) -> bool {
-        self.role.private() == (*partition == Partition::Private)
+        matches!(
+            (self.browsing, partition),
+            (Browsing::Private, Partition::Private)
+                | (Browsing::Quick, Partition::Quick)
+                | (Browsing::Shared, Partition::Profile(_))
+        )
     }
 
     fn clearable(&self, partition: Partition) -> SharedProfile {
@@ -570,9 +586,10 @@ impl Runtime {
         &self,
         profiles: &[ProfileId],
     ) -> impl Future<Output = Result<()>> + use<> {
-        let partitions = match self.role.private() {
-            true => vec![Partition::Private],
-            false => profiles.iter().cloned().map(Partition::Profile).collect(),
+        let partitions = match self.browsing {
+            Browsing::Private => vec![Partition::Private],
+            Browsing::Quick => vec![Partition::Quick],
+            Browsing::Shared => profiles.iter().cloned().map(Partition::Profile).collect(),
         };
         let anchors: Vec<SharedProfile> = partitions
             .into_iter()
@@ -608,7 +625,7 @@ impl Runtime {
     }
 
     pub(super) async fn native(&self, profile: &ProfileId) -> Result<Created> {
-        let partition = self.partition(profile);
+        let partition = self.browsing.partition(profile);
         let created = native(self.parent, self.environment.clone(), partition.clone()).await?;
         report(self.adopt_profile(partition, &created));
         Ok(created)
@@ -646,5 +663,23 @@ impl Runtime {
                 .update(cx, |_, window, cx| window.dispatch_keystroke(keystroke, cx))
                 .ok();
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::profile::Profiles;
+
+    #[test]
+    fn private_peek_and_quick_window_never_use_a_space_partition() {
+        let id = Profiles::default().create("Work").unwrap();
+        assert!(Browsing::Shared.partition(&id) == Partition::Profile(id.clone()));
+        assert!(Browsing::Private.partition(&id) == Partition::Private);
+        assert!(Browsing::Quick.partition(&id) == Partition::Quick);
+        assert_ne!(
+            Partition::Private.profile_name(),
+            Partition::Quick.profile_name()
+        );
     }
 }

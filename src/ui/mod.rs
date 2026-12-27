@@ -29,6 +29,7 @@ mod peek;
 mod permission;
 mod pill;
 mod profile;
+mod quick_window;
 mod recovery;
 mod resize;
 mod screen;

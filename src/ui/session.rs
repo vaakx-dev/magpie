@@ -26,7 +26,7 @@ use crate::{
         search::{OpenTab, SearchResult},
         session::{self, Direction, Folder, Link, PaneSide, Pinned, Section, SpaceId, Tab, TabId},
     },
-    webview::{Disposition, Event, Opening, Visit, WebView},
+    webview::{Event, Opening, Visit, WebView},
 };
 use magpie_engine::blocker::{Preset, site};
 
@@ -41,6 +41,7 @@ pub struct Pane {
 #[derive(Clone)]
 pub enum Partner {
     Tab(TabId),
+    Preview,
     Page(session::Pane),
 }
 
@@ -129,9 +130,7 @@ impl Browser {
             Event::Zapper(origin, edit) => self.edit_selectors(view, origin, edit.clone(), cx),
             Event::Link(url, shift, middle) => self.link_click(view, url, *shift, *middle, cx),
             Event::Updated(visit) => self.updated(view, visit, cx),
-            Event::Opened(url, Disposition::Foreground) => self.open_in_new_tab(url.clone(), cx),
-            Event::Opened(url, Disposition::Background) => self.open_in_background(url.clone(), cx),
-            Event::Opened(url, Disposition::Split) => self.open_in_split(url, cx),
+            Event::Opened(url, action) => self.open_link(view, url, *action, cx),
             Event::Favicon { page, png } => self
                 .favicons
                 .update(cx, |favicons, cx| favicons.store(page, png.clone(), cx)),
