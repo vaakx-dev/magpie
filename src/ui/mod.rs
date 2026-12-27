@@ -39,7 +39,7 @@ mod surface;
 mod switch;
 mod tab;
 mod thumbnail;
-mod toast;
+pub mod toast;
 mod toolbar;
 mod top_bar;
 mod update;
@@ -69,6 +69,7 @@ use crate::{
     zoom::Zooms,
 };
 use browser::Browser;
+pub use downloads::DownloadId;
 pub use icon::Assets;
 use magpie_engine::blocker::{Shield, snapshot};
 use password::Keyring;

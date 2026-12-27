@@ -340,6 +340,9 @@ impl Browser {
                 kind,
                 state,
             } => self.set_permission(&origin, kind, state, cx),
+            settings::Message::ResetPermission { origin, kind } => {
+                self.set_permission(&origin, kind, kind.default_state(), cx)
+            }
             settings::Message::ChooseDownloadFolder => self.choose_download_folder(cx),
             settings::Message::ClearBrowsingData => self.clear_browsing_data(view, cx),
             settings::Message::OpenDataFolder => open_file(self.store.folder()),

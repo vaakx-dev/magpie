@@ -25,7 +25,7 @@ mod preload;
 mod profile;
 mod reader;
 pub mod revival;
-mod runtime;
+pub mod runtime;
 mod scheme;
 pub mod script;
 mod scrollbar;

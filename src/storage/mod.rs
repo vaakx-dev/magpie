@@ -265,6 +265,23 @@ impl Store {
         self.sweep(now, Duration::ZERO)
     }
 
+    pub fn archive_space_today(
+        &mut self,
+        space: session::SpaceId,
+        now: Epoch,
+    ) -> Option<archive::Batch> {
+        self.archive
+            .archive_space_today(&mut self.session, space, now)
+    }
+
+    pub fn restore_batch(
+        &mut self,
+        batch: &archive::Batch,
+        now: Epoch,
+    ) -> Option<session::SpaceId> {
+        self.archive.restore_batch(batch, &mut self.session, now)
+    }
+
     pub fn search(&self, query: &str, open_tabs: &[OpenTab], now: Epoch) -> Vec<SearchResult> {
         let history = self.history();
         let sources = Sources {

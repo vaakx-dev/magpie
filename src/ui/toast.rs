@@ -1,25 +1,45 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    ClickEvent, Context, Div, MouseButton, MouseDownEvent, Stateful, Task, Window, div, prelude::*,
-    px, rgba,
+    AnyElement, ClickEvent, Context, Div, FontWeight, MouseButton, MouseDownEvent, Stateful, Task,
+    Window, div, prelude::*, px, rgba,
 };
 
 use super::{
     browser::Browser,
     downloads::{Control, DownloadId, open_file, progress_bar, show_in_folder},
     icon::Icon,
-    surface::{PANEL_CORNER_PX, surface, text_button},
+    surface::{CONTROL_CORNER_PX, PANEL_CORNER_PX, surface, text_button, tint},
     toolbar::icon_button,
 };
 use crate::{
     download::{Download, State},
     internal::Page,
     locale::Text,
+    storage::archive::Batch,
 };
 
+pub const DOWNLOAD_LINGER: Duration = Duration::from_secs(6);
+pub const NOTICE_LINGER: Duration = Duration::from_millis(2400);
+pub const ACTION_LINGER: Duration = Duration::from_secs(6);
+
+const WIDTH_PX: f32 = 360.0;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToastKind {
+    Download(DownloadId),
+    Notice(String),
+    UndoArchive { message: String, batch: Batch },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToastState {
+    kind: ToastKind,
+    expires_at: Option<Instant>,
+}
+
 pub struct Toast {
-    id: DownloadId,
+    state: ToastState,
     lingering: Option<Task<()>>,
 }
 
@@ -31,8 +51,56 @@ enum Action {
     Open,
 }
 
-const WIDTH_PX: f32 = 360.0;
-const LINGER: Duration = Duration::from_secs(6);
+impl ToastKind {
+    pub fn linger(&self) -> Duration {
+        match self {
+            Self::Download(_) => DOWNLOAD_LINGER,
+            Self::Notice(_) => NOTICE_LINGER,
+            Self::UndoArchive { .. } => ACTION_LINGER,
+        }
+    }
+
+    pub fn auto_dismisses_immediately(&self) -> bool {
+        !matches!(self, Self::Download(_))
+    }
+}
+
+impl ToastState {
+    pub fn new(kind: ToastKind, now: Instant) -> Self {
+        let expires_at = kind
+            .auto_dismisses_immediately()
+            .then(|| now + kind.linger());
+        Self { kind, expires_at }
+    }
+
+    pub fn kind(&self) -> &ToastKind {
+        &self.kind
+    }
+
+    pub fn expires_at(&self) -> Option<Instant> {
+        self.expires_at
+    }
+
+    pub fn settle(&mut self, now: Instant) -> Option<Duration> {
+        if self.expires_at.is_some() {
+            return None;
+        }
+        let linger = self.kind.linger();
+        self.expires_at = Some(now + linger);
+        Some(linger)
+    }
+
+    pub fn is_expired(&self, now: Instant) -> bool {
+        self.expires_at.is_some_and(|deadline| now >= deadline)
+    }
+
+    pub fn take_undo_batch(self) -> Option<Batch> {
+        match self.kind {
+            ToastKind::UndoArchive { batch, .. } => Some(batch),
+            ToastKind::Download(_) | ToastKind::Notice(_) => None,
+        }
+    }
+}
 
 impl Action {
     fn look(self) -> (&'static str, Text) {
@@ -54,23 +122,61 @@ fn actions(state: State) -> &'static [Action] {
 }
 
 impl Browser {
+    fn spawn_toast_dismiss(
+        &self,
+        linger: Duration,
+        dismiss: fn(&mut Self, &mut Context<Self>),
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        cx.spawn(async move |browser, cx| {
+            cx.background_executor().timer(linger).await;
+            browser.update(cx, dismiss).ok();
+        })
+    }
+
+    fn show_transient_toast(&mut self, kind: ToastKind, cx: &mut Context<Self>) {
+        let state = ToastState::new(kind, Instant::now());
+        let linger = state.kind().linger();
+        let lingering = self.spawn_toast_dismiss(linger, Self::dismiss_status_toast, cx);
+        self.status_toast = Some(Toast {
+            state,
+            lingering: Some(lingering),
+        });
+        cx.notify();
+    }
+
     pub(super) fn announce(&mut self, id: Option<DownloadId>, cx: &mut Context<Self>) {
         let Some(id) = id else {
             return;
         };
         self.toast = Some(Toast {
-            id,
+            state: ToastState::new(ToastKind::Download(id), Instant::now()),
             lingering: None,
         });
         cx.notify();
+    }
+
+    pub(super) fn show_notice(&mut self, message: String, cx: &mut Context<Self>) {
+        self.show_transient_toast(ToastKind::Notice(message), cx);
+    }
+
+    pub(super) fn show_undo_archive(
+        &mut self,
+        message: String,
+        batch: Batch,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_transient_toast(ToastKind::UndoArchive { message, batch }, cx);
     }
 
     pub(super) fn settle_toast(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self
             .toast
             .as_ref()
-            .filter(|toast| toast.lingering.is_none())
-            .map(|toast| toast.id)
+            .and_then(|toast| match toast.state.kind() {
+                ToastKind::Download(id) if toast.lingering.is_none() => Some(*id),
+                _ => None,
+            })
         else {
             return;
         };
@@ -82,18 +188,26 @@ impl Browser {
         {
             return;
         }
-        let lingering = cx.spawn(async move |browser, cx| {
-            cx.background_executor().timer(LINGER).await;
-            browser.update(cx, Self::dismiss_toast).ok();
-        });
-        self.toast = Some(Toast {
-            id,
-            lingering: Some(lingering),
-        });
+        let Some(toast) = self.toast.as_mut() else {
+            return;
+        };
+        let Some(linger) = toast.state.settle(Instant::now()) else {
+            return;
+        };
+        let lingering = self.spawn_toast_dismiss(linger, Self::dismiss_toast, cx);
+        if let Some(toast) = self.toast.as_mut() {
+            toast.lingering = Some(lingering);
+        }
     }
 
     pub(super) fn dismiss_toast(&mut self, cx: &mut Context<Self>) {
         if self.toast.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn dismiss_status_toast(&mut self, cx: &mut Context<Self>) {
+        if self.status_toast.take().is_some() {
             cx.notify();
         }
     }
@@ -105,6 +219,18 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         self.dismiss_toast(cx);
+        self.dismiss_status_toast(cx);
+    }
+
+    fn undo_toast_archive(&mut self, cx: &mut Context<Self>) {
+        let Some(batch) = self
+            .status_toast
+            .take()
+            .and_then(|toast| toast.state.take_undo_batch())
+        else {
+            return;
+        };
+        self.undo_archive(batch, cx);
     }
 
     fn act_on_toast(&mut self, id: DownloadId, action: Action, cx: &mut Context<Self>) {
@@ -149,7 +275,10 @@ impl Browser {
     }
 
     pub(super) fn download_toast(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let id = self.toast.as_ref()?.id;
+        let ToastKind::Download(id) = self.toast.as_ref()?.state.kind() else {
+            return None;
+        };
+        let id = *id;
         let download = self.downloads.read(cx).download(id)?.clone();
         let colors = self.colors();
         let progress = download.progress().filter(|_| download.active());
@@ -176,5 +305,64 @@ impl Browser {
             )
             .child(div().flex().justify_end().gap_2().children(buttons));
         Some(self.cutouts.see_through(PANEL_CORNER_PX).child(card))
+    }
+
+    fn pill_toast(
+        &self,
+        icon: Icon,
+        message: &str,
+        action: Option<AnyElement>,
+    ) -> impl IntoElement {
+        let colors = self.colors();
+        let pill = div()
+            .px_3p5()
+            .py_2()
+            .flex()
+            .items_center()
+            .gap_2()
+            .rounded(px(CONTROL_CORNER_PX))
+            .bg(rgba(colors.text))
+            .text_color(rgba(colors.on_text))
+            .text_xs()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(icon.tinted(rgba(colors.on_text)))
+            .child(message.to_owned())
+            .children(action);
+        self.cutouts.see_through(CONTROL_CORNER_PX).child(pill)
+    }
+
+    pub(super) fn status_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let kind = self.status_toast.as_ref()?.state.kind();
+        match kind {
+            ToastKind::Download(_) => None,
+            ToastKind::Notice(message) => Some(
+                self.pill_toast(Icon::Check, message, None)
+                    .into_any_element(),
+            ),
+            ToastKind::UndoArchive { message, .. } => {
+                let on_text = self.colors().on_text;
+                let undo =
+                    div()
+                        .id("toast-undo-archive")
+                        .px_2()
+                        .py_0p5()
+                        .ml_1()
+                        .rounded(px(CONTROL_CORNER_PX))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .cursor_pointer()
+                        .hover(move |button| button.bg(tint(on_text, 0x26)))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(|browser, _: &ClickEvent, _, cx| {
+                            browser.undo_toast_archive(cx)
+                        }))
+                        .child(self.text(Text::Undo))
+                        .into_any_element();
+                Some(
+                    self.pill_toast(Icon::Archive, message, Some(undo))
+                        .into_any_element(),
+                )
+            }
+        }
     }
 }

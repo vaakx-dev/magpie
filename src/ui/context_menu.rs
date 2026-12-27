@@ -872,8 +872,19 @@ impl Browser {
                 self.new_tab(&NewTab, window, cx);
             }
             Action::NewSpace => self.new_space(cx),
-            Action::ArchiveToday => self.archive_today(cx),
-            Action::Copy(url) => cx.write_to_clipboard(ClipboardItem::new_string(url)),
+            Action::ArchiveToday => self.clear_today(cx),
+            Action::Copy(url) => {
+                let current = self
+                    .active_view()
+                    .and_then(|view| view.read(cx).url())
+                    .is_some_and(|active| active.as_str() == url);
+                cx.write_to_clipboard(ClipboardItem::new_string(url));
+                let label = match current {
+                    true => Text::CopiedCurrentUrl,
+                    false => Text::CopiedUrl,
+                };
+                self.show_notice(self.text(label).to_owned(), cx);
+            }
             Action::Close(id) => self.close(id, cx),
             Action::CloseOthers(id) => self.close_other_tabs(id, cx),
             Action::CloseBelow(id) => self.close_tabs_below(id, cx),

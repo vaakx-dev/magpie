@@ -1,6 +1,9 @@
+use std::time::Duration;
+
 use gpui::{
-    AnyElement, Context, Div, ElementId, Entity, Focusable, KeyBinding, MouseButton, Stateful,
-    Subscription, Window, WindowControlArea, actions, div, prelude::*, px, rgba,
+    Animation, AnimationExt, AnyElement, App, Context, Div, ElementId, Entity, Focusable, Hsla,
+    KeyBinding, MouseButton, Stateful, Subscription, Transformation, Window, WindowControlArea,
+    actions, div, percentage, prelude::*, px, rgba,
 };
 
 use super::{
@@ -24,7 +27,7 @@ use crate::{
     locale::Text,
     storage::{
         arrange::{Item, Spot},
-        session::{Folder, FolderId, Pinned, Section, SpaceId, Tab},
+        session::{Folder, FolderId, Pinned, Section, SpaceId, Tab, TabId},
     },
 };
 
@@ -73,7 +76,10 @@ const FOLDER_INDENT_PX: f32 = 14.0;
 const CLOSE_ICON_PX: f32 = 14.0;
 const CHEVRON_PX: f32 = 12.0;
 const DIVIDER_PX: f32 = 9.0;
+const CLEAR_DIVIDER_PX: f32 = 18.0;
 const TAB_ROW_GROUP: &str = "tab-row";
+const DIVIDER_GROUP: &str = "pinned-today-divider";
+const SPINNER_CYCLE: Duration = Duration::from_millis(850);
 const PROFILE_LABEL_MAX_PX: f32 = 72.0;
 const PROFILE_LABEL_OPACITY: f32 = 0.7;
 
@@ -83,6 +89,17 @@ pub fn tab_title(tab: &Tab) -> String {
     }
     let titles: Vec<String> = tab.panes().iter().map(pane_label).collect();
     titles.join(TAB_TITLE_SEPARATOR)
+}
+
+fn loading_spinner(id: TabId, color: impl Into<Hsla>) -> AnyElement {
+    Icon::LoaderCircle
+        .tinted(color)
+        .with_animation(
+            ("tab-loading", id.0),
+            Animation::new(SPINNER_CYCLE).repeat(),
+            |icon, delta| icon.with_transformation(Transformation::rotate(percentage(delta))),
+        )
+        .into_any_element()
 }
 
 fn divider_space() -> Div {
@@ -165,16 +182,60 @@ impl Browser {
         self.header_height_px() + frame::GAP_PX + ADDRESS_HEIGHT_PX
     }
 
+    fn tab_loading(&self, id: TabId, cx: &App) -> bool {
+        self.live
+            .get(&id)
+            .is_some_and(|panes| panes.iter().any(|pane| pane.view.read(cx).loading()))
+    }
+
+    fn pinned_today_divider(&self, can_clear: bool, cx: &mut Context<Self>) -> Div {
+        let colors = self.colors();
+        let line = div()
+            .flex_1()
+            .h(px(1.0))
+            .bg(rgba(colors.line))
+            .window_control_area(WindowControlArea::Drag);
+        if !can_clear {
+            return separator(colors);
+        }
+        let (text, hover) = (colors.text, colors.row_hover);
+        let clear = div()
+            .id("clear-today")
+            .px_1p5()
+            .py_0p5()
+            .rounded(px(CONTROL_CORNER_PX))
+            .text_xs()
+            .text_color(rgba(colors.muted))
+            .cursor_pointer()
+            .invisible()
+            .group_hover(DIVIDER_GROUP, |button| button.visible())
+            .hover(move |button| button.text_color(rgba(text)).bg(rgba(hover)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|browser, _, _, cx| browser.clear_today(cx)))
+            .child(self.text(Text::Clear));
+        div()
+            .h(px(CLEAR_DIVIDER_PX))
+            .px_1()
+            .flex()
+            .items_center()
+            .gap_1()
+            .group(DIVIDER_GROUP)
+            .child(line)
+            .child(clear)
+    }
+
     fn pinned_end(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let has_pinned = !self.current().pinned.is_empty();
-        match (has_pinned, cx.has_active_drag()) {
-            (true, _) => Some(separator(self.colors())),
-            (false, true) => Some(self.drop_zone(
+        let space = self.current();
+        let has_pinned = !space.pinned.is_empty();
+        let can_clear = !space.today.is_empty() && self.density() == Density::Roomy;
+        match (has_pinned, can_clear, cx.has_active_drag()) {
+            (false, _, true) => Some(self.drop_zone(
                 divider_space(),
                 Zones::whole(Spot::Top(Section::Pinned)),
                 cx,
             )),
-            (false, false) => None,
+            (true, _, _) | (false, true, false) => Some(self.pinned_today_divider(can_clear, cx)),
+            (false, false, false) => None,
         }
     }
 
@@ -183,7 +244,10 @@ impl Browser {
         let active = self.current().active == Some(id);
         let title = tab_title(tab);
         let colors = self.colors();
-        let favicon = site_icon(&self.favicons, tab.url(), rgba(colors.muted), cx);
+        let favicon = match self.tab_loading(id, cx) {
+            true => loading_spinner(id, rgba(colors.muted)),
+            false => site_icon(&self.favicons, tab.url(), rgba(colors.muted), cx),
+        };
         let (row_active, row_hover) = (colors.row_active, colors.row_hover);
         let zones = Zones {
             upper: Spot::Before(Item::Tab(id)),

@@ -14,7 +14,9 @@ use super::{
 };
 use crate::{
     internal::Page,
+    locale::Text,
     storage::{
+        archive::Batch,
         arrange::{Item, Spot},
         clock::Epoch,
         closed::Closed,
@@ -817,6 +819,38 @@ impl Browser {
     pub(super) fn archive_today(&mut self, cx: &mut Context<Self>) {
         self.store.archive_today(Epoch::now());
         self.drop_closed_panes(cx);
+    }
+
+    pub(super) fn clear_today(&mut self, cx: &mut Context<Self>) {
+        let space = self.current().id;
+        let Some(batch) = self.store.archive_space_today(space, Epoch::now()) else {
+            return;
+        };
+        let count = batch.tabs.len();
+        let message = match count {
+            1 => self.text(Text::ArchivedOneTab).to_owned(),
+            _ => self.locale().fill(Text::ArchivedTabs, &count.to_string()),
+        };
+        self.store.save_archive();
+        self.save_session();
+        self.drop_closed_panes(cx);
+        self.show_undo_archive(message, batch, cx);
+    }
+
+    pub(super) fn undo_archive(&mut self, batch: Batch, cx: &mut Context<Self>) {
+        let Some(target) = self.store.restore_batch(&batch, Epoch::now()) else {
+            return;
+        };
+        self.store.save_archive();
+        self.save_session();
+        if self.current().id != target {
+            self.switch_space(target, cx);
+        }
+        if let Some(active) = batch.active {
+            self.activate(active, cx);
+            return;
+        }
+        cx.notify();
     }
 
     pub(super) fn resume(&mut self, cx: &mut Context<Self>) {

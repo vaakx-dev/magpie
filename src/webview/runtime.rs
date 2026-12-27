@@ -183,6 +183,24 @@ impl Partition {
     }
 }
 
+pub const AUTOPLAY_POLICY_ARGUMENT: &str = "--autoplay-policy=document-user-activation-required";
+
+pub fn additional_browser_arguments() -> &'static str {
+    AUTOPLAY_POLICY_ARGUMENT
+}
+
+pub fn environment_options(language: Language) -> ICoreWebView2EnvironmentOptions {
+    let options = CoreWebView2EnvironmentOptions::default();
+    unsafe {
+        options.set_additional_browser_arguments(additional_browser_arguments().to_owned());
+    }
+    if let Some(locale) = language.chosen() {
+        unsafe { options.set_language(locale.tag().to_owned()) };
+    }
+    unsafe { options.set_scheme_registrations(vec![Some(scheme::registration())]) };
+    options.into()
+}
+
 fn launch(folder: &Path, language: Language) -> Launch {
     let (sender, receiver) = oneshot::channel();
     let completed = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(
@@ -192,12 +210,7 @@ fn launch(folder: &Path, language: Language) -> Launch {
             Ok(())
         },
     ));
-    let options = CoreWebView2EnvironmentOptions::default();
-    if let Some(locale) = language.chosen() {
-        unsafe { options.set_language(locale.tag().to_owned()) };
-    }
-    unsafe { options.set_scheme_registrations(vec![Some(scheme::registration())]) };
-    let options: ICoreWebView2EnvironmentOptions = options.into();
+    let options = environment_options(language);
     let started = unsafe {
         CreateCoreWebView2EnvironmentWithOptions(
             PCWSTR::null(),

@@ -278,7 +278,7 @@ function sitePermissionRows(permissions) {
     return [emptyRow(phrase("NoSitePermissions", "title"), phrase("NoSitePermissionsHint", "description"))]
   }
   return permissions.map(permission => {
-    const remove = button({ variant: "Remove", onclick: () => setPermission(permission.origin, permission.kind, "ask") })
+    const remove = button({ variant: "Remove", onclick: () => post({ type: "reset_permission", origin: permission.origin, kind: permission.kind }) })
     const controls = node("div", { className: "actions" }, [permissionChoice(permission), remove])
     return row({ title: plain(permission.origin, "title"), description: plain(permission.label, "description"), controls: [controls] })
   })

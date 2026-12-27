@@ -209,7 +209,7 @@ impl Browser {
         layout.top_bar.on() || roomy_sidebar
     }
 
-    fn current_address(&self, cx: &Context<Self>) -> String {
+    pub(super) fn current_address(&self, cx: &Context<Self>) -> String {
         self.active_view()
             .and_then(|view| view.read(cx).url().map(Url::to_string))
             .unwrap_or_default()
