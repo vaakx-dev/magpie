@@ -5,7 +5,7 @@ import app.magpie.browser.site.Site
 import app.magpie.browser.storage.Retention
 import org.json.JSONObject
 
-data class ForceDark(val enabled: Boolean = false, val sites: Choices<Boolean> = Choices()) {
+data class ForceDark(val enabled: Boolean = false, val sites: Choices<Site, Boolean> = Choices()) {
     fun on(site: Site?, retention: Retention): Boolean = site?.let { sites.of(it, retention) } ?: enabled
 
     fun chosen(site: Site, retention: Retention): Boolean = sites.of(site, retention) != null

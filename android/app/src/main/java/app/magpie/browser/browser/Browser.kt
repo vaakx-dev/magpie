@@ -371,6 +371,7 @@ class Browser(private val context: Context) {
         permissions.clear()
         hidden.clear()
         privateHidden.clear()
+        settings.privacy = settings.privacy.copy(bannerOverrides = app.magpie.browser.site.Choices())
         tabs.forEach(Tab::refreshHidden)
         forgetPreviews()
         scope.launch(Dispatchers.IO) { thumbnails.clear() }
@@ -630,7 +631,10 @@ class Browser(private val context: Context) {
             var previousRules = settings.privacy.customRules
             snapshotFlow { settings.privacy }.drop(1).collect { privacy ->
                 engine.protect(privacy)
-                tabs.forEach { it.session.settings.useTrackingProtection = privacy.trackingProtection }
+                tabs.forEach {
+                    it.session.settings.useTrackingProtection = privacy.trackingProtection
+                    it.refreshCosmetics()
+                }
                 if (privacy.customRules != previousRules) {
                     previousRules = privacy.customRules
                     engine.rebuildFilters(privacy)

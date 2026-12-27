@@ -4,10 +4,12 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.core.content.edit
 import app.magpie.browser.browser.AutoArchive
 import app.magpie.browser.browser.SwitcherView
 import app.magpie.browser.dark.ForceDark
+import app.magpie.browser.favicon.Origin
 import app.magpie.browser.focus.Distraction
 import app.magpie.browser.focus.Focus
 import app.magpie.browser.onboarding.ONBOARDING_DONE
@@ -19,6 +21,7 @@ import app.magpie.browser.password.Service
 import app.magpie.browser.password.WORD_COUNTS
 import app.magpie.browser.privacy.Privacy
 import app.magpie.browser.privacy.ReferrerPolicy
+import app.magpie.browser.privacy.ShieldPreset
 import app.magpie.browser.privacy.TrackingProtection
 import app.magpie.browser.site.Choices
 import app.magpie.browser.site.Site
@@ -93,6 +96,8 @@ private const val LOCAL_FIRST = "local_first"
 private const val HOME_FAVORITES = "home_favorites"
 private const val HOME_RECENT = "home_recent"
 private const val HOME_ACTIONS = "home_actions"
+private const val COOKIE_BANNERS = "cookie_banners"
+private const val BANNER_OVERRIDES = "banner_overrides"
 private const val AD_BLOCK = "ad_block"
 private const val STRIP_TRACKING = "strip_tracking"
 private const val TRACKING_PROTECTION = "tracking_protection"
@@ -140,6 +145,8 @@ private val KEYS = setOf(
     HOME_RECENT,
     HOME_ACTIONS,
     AD_BLOCK,
+    COOKIE_BANNERS,
+    BANNER_OVERRIDES,
     STRIP_TRACKING,
     TRACKING_PROTECTION,
     TRACKING_PROTECTION_LEVEL,
@@ -255,6 +262,8 @@ class Settings(private val preferences: SharedPreferences) {
 
     var privacy: Privacy by stored(::storedPrivacy) {
         putBoolean(AD_BLOCK, it.adBlock)
+        putBoolean(COOKIE_BANNERS, it.cookieBanners)
+        putStringSet(BANNER_OVERRIDES, it.bannerOverrides.disk.map { (origin, hide) -> "$hide ${origin.value}" }.toSet())
         putBoolean(STRIP_TRACKING, it.stripTracking)
         putBoolean(TRACKING_PROTECTION, it.trackingProtection)
         putString(TRACKING_PROTECTION_LEVEL, it.trackingLevel.name)
@@ -334,8 +343,25 @@ class Settings(private val preferences: SharedPreferences) {
         if (!preferences.contains(ONBOARDING_DONE)) preferences.edit { putBoolean(ONBOARDING_DONE, onboardingDone) }
     }
 
+    private var batch: SharedPreferences.Editor? = null
+
+    internal fun updateTogether(change: () -> Unit) {
+        check(batch == null)
+        preferences.edit {
+            batch = this
+            try {
+                Snapshot.withMutableSnapshot(change)
+            } finally {
+                batch = null
+            }
+        }
+    }
+
     private fun <T> stored(read: () -> T, write: SharedPreferences.Editor.(T) -> Unit): ReadWriteProperty<Any?, T> =
-        Stored(read) { value -> preferences.edit { write(value) } }.also { properties += it }
+        Stored(read) { value ->
+            val editor = batch
+            if (editor == null) preferences.edit { write(value) } else editor.write(value)
+        }.also { properties += it }
 
     private inline fun <reified T : Enum<T>> enumValue(key: String, default: T): T =
         enumValues<T>().find { it.name == preferences.getString(key, null) } ?: default
@@ -381,10 +407,19 @@ class Settings(private val preferences: SharedPreferences) {
 
     private fun storedPrivacy(): Privacy {
         val defaults = Privacy()
+        val ads = preferences.getBoolean(AD_BLOCK, defaults.adBlock)
+        val tracking = storedTrackingLevel()
+        val overrides = preferences.getStringSet(BANNER_OVERRIDES, null).orEmpty().mapNotNull { rule ->
+            val origin = Origin.of(rule.substringAfter(' ')) ?: return@mapNotNull null
+            val enabled = rule.substringBefore(' ').toBooleanStrictOrNull() ?: return@mapNotNull null
+            origin to enabled
+        }
         return Privacy(
-            adBlock = preferences.getBoolean(AD_BLOCK, defaults.adBlock),
+            adBlock = ads,
+            cookieBanners = preferences.getBoolean(COOKIE_BANNERS, ShieldPreset.matching(ads, tracking)?.hidesCosmetics == true),
+            bannerOverrides = Choices(overrides.toMap()),
             stripTracking = preferences.getBoolean(STRIP_TRACKING, defaults.stripTracking),
-            trackingLevel = storedTrackingLevel(),
+            trackingLevel = tracking,
             referrerPolicy = enumValue(REFERRER_POLICY, defaults.referrerPolicy),
             httpsOnly = preferences.getBoolean(HTTPS_ONLY, defaults.httpsOnly),
             globalPrivacyControl = preferences.getBoolean(GLOBAL_PRIVACY_CONTROL, defaults.globalPrivacyControl),

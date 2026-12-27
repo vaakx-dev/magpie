@@ -42,6 +42,7 @@ private fun Appearance(settings: Settings) {
     Choices(MenuSide.entries, settings.menuSide, MenuSide::label) { settings.menuSide = it }
     Section("Address bar")
     Choices(Edge.entries, settings.addressBar, Edge::label) { settings.addressBar = it }
+    Blueprints(settings)
 }
 
 @Composable

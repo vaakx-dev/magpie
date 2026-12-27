@@ -395,13 +395,28 @@
     addEventListener("click", pick, true);
   };
 
+  const cosmeticSheet = new CSSStyleSheet();
+  let cosmeticRules = {};
+
+  const applyCosmetics = (categories) => {
+    cosmeticRules = Object.fromEntries(Object.entries(protection).filter(([name]) => categories.includes(name)));
+    const selectors = Object.values(cosmeticRules).join(",");
+    cosmeticSheet.replaceSync(selectors ? selectors + "{display:none!important}" : "");
+    if (selectors && !document.adoptedStyleSheets.includes(cosmeticSheet)) document.adoptedStyleSheets.push(cosmeticSheet);
+  };
+
   const reportBreakdown = async (destination) => {
     const counts = await browser.runtime.sendMessage({ kind: "breakdown" });
-    if (destination === port) destination.postMessage({ kind: "breakdown", ...counts });
+    if (destination !== port) return;
+    const hiddenCounts = Object.entries(cosmeticRules).map(([name, selectors]) => [name, document.querySelectorAll(selectors).length]);
+    destination.postMessage({ kind: "breakdown", ...counts, ...Object.fromEntries(hiddenCounts) });
   };
 
   const receive = (message) => {
     switch (message.kind) {
+      case "cosmetics":
+        applyCosmetics(message.categories);
+        return;
       case "breakdown":
         reportBreakdown(port);
         return;

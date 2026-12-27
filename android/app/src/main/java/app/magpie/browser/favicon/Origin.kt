@@ -19,7 +19,8 @@ value class Origin(val value: String) {
             val uri = runCatching { URI(url) }.getOrNull() ?: return null
             val scheme = uri.scheme?.lowercase()?.takeIf { it in WEB_SCHEMES } ?: return null
             val host = uri.host?.lowercase() ?: return null
-            val port = if (uri.port == NO_PORT) "" else ":${uri.port}"
+            val defaultPort = if (scheme == "https") 443 else 80
+            val port = if (uri.port == NO_PORT || uri.port == defaultPort) "" else ":${uri.port}"
             return Origin("$scheme://$host$port")
         }
     }
