@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, Div, Font, FontFallbacks, Stateful, Window, WindowControlArea, div, font,
-    prelude::*, px, rgba, transparent_black,
+    AnyElement, Background, Div, Font, FontFallbacks, Stateful, Window, WindowControlArea, div,
+    font, linear_color_stop, linear_gradient, prelude::*, px, rgba, transparent_black,
 };
 
 use super::surface::{CONTROL_CORNER_PX, Colors};
@@ -184,4 +184,15 @@ pub fn bar(placement: Side, controls: Div, content: Vec<AnyElement>) -> Div {
     };
     let items = left.into_iter().chain(content).chain(right);
     div().flex().items_center().children(spaced(items))
+}
+
+pub fn background(start: u32, end: Option<u32>) -> Background {
+    match end {
+        Some(end) => linear_gradient(
+            180.0,
+            linear_color_stop(rgba(start), 0.0),
+            linear_color_stop(rgba(end), 1.0),
+        ),
+        None => rgba(start).into(),
+    }
 }

@@ -97,11 +97,28 @@ pub enum Pinned {
     Folder(Folder),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpaceTheme {
+    #[default]
+    Monochrome,
+    Solid([u8; 3]),
+    Gradient([u8; 3], [u8; 3]),
+}
+
+impl SpaceTheme {
+    fn monochrome(&self) -> bool {
+        *self == Self::Monochrome
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Space {
     pub id: SpaceId,
     pub name: String,
     pub theme: String,
+    #[serde(default, skip_serializing_if = "SpaceTheme::monochrome")]
+    pub color_theme: SpaceTheme,
     #[serde(default, skip_serializing_if = "ProfileId::built_in")]
     pub profile: ProfileId,
     pub favorites: Vec<Link>,
@@ -330,6 +347,7 @@ impl Space {
             id,
             name: name.into(),
             theme: theme.into(),
+            color_theme: SpaceTheme::default(),
             profile: ProfileId::default(),
             favorites: Vec::new(),
             pinned: Vec::new(),
@@ -610,5 +628,28 @@ impl Session {
             .max()
             .unwrap_or(0);
         FolderId(largest + 1)
+    }
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::*;
+
+    #[test]
+    fn space_theme_round_trips_without_changing_legacy_icons_or_default_json() {
+        let legacy = serde_json::json!({"spaces": [{"id": 7, "name": "Notes", "theme": "Work", "favorites": [], "pinned": [], "today": [], "active": null}], "active": 7});
+        let mut session: Session = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(session.spaces[0].color_theme, SpaceTheme::Monochrome);
+        assert_eq!(serde_json::to_value(&session).unwrap(), legacy);
+        for theme in [
+            SpaceTheme::Solid([28, 0, 255]),
+            SpaceTheme::Gradient([0, 70, 98], [255, 88, 0]),
+        ] {
+            session.spaces[0].color_theme = theme;
+            let json = serde_json::to_string(&session).unwrap();
+            let restored: Session = serde_json::from_str(&json).unwrap();
+            assert_eq!(restored, session);
+            assert_eq!(restored.spaces[0].theme, "Work");
+        }
     }
 }
