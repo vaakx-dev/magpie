@@ -4,6 +4,7 @@ use super::{Dismiss, browser::Browser, find::CloseFind};
 use crate::webview::{Escape, WebView};
 
 enum Dismissible {
+    Preview,
     Popover,
     Dropdown,
     Find,
@@ -96,6 +97,7 @@ impl Browser {
             self.popover.is_some().then_some(Dismissible::Popover),
             self.inline.is_some().then_some(Dismissible::Dropdown),
             self.find.is_some().then_some(Dismissible::Find),
+            self.preview.is_some().then_some(Dismissible::Preview),
             offered.then_some(Dismissible::Offer),
             self.prompted_view(cx).map(Dismissible::Permission),
             self.status_toast
@@ -120,6 +122,7 @@ impl Browser {
             return;
         };
         match topmost {
+            Dismissible::Preview => self.dismiss_preview(cx),
             Dismissible::Popover => self.step_back(window, cx),
             Dismissible::Dropdown => self.dismiss_dropdown(window, cx),
             Dismissible::Find => self.close_find(&CloseFind, window, cx),

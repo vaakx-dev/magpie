@@ -4,9 +4,8 @@ use webview2_com::WebMessageReceivedEventHandler;
 use windows::core::Result;
 
 use super::{
-    Disposition,
     native::Native,
-    signal::{Signal, Signals},
+    signal::{self, Signal, Signals},
     token::Token,
 };
 
@@ -16,12 +15,20 @@ const WEB_SCHEMES: [&str; 2] = ["http", "https"];
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum Message {
-    Background { url: String },
+    Link {
+        url: String,
+        shift: bool,
+        middle: bool,
+    },
 }
 
-fn background(json: &str) -> Option<Url> {
-    let Message::Background { url } = serde_json::from_str(json).ok()?;
-    Url::parse(&url).ok().filter(web)
+fn clicked(json: &str) -> Option<Signal> {
+    let Message::Link { url, shift, middle } = serde_json::from_str(json).ok()?;
+    Some(Signal::Link(
+        Url::parse(&url).ok().filter(web)?,
+        shift,
+        middle,
+    ))
 }
 
 pub fn web(url: &Url) -> bool {
@@ -31,11 +38,15 @@ pub fn web(url: &Url) -> bool {
 pub fn wire(native: &Native, token: Token, signals: Signals) -> Result<()> {
     native.install(&token.script(SCRIPT))?;
     let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
-        let opened = args
-            .and_then(|args| token.open(&args))
-            .and_then(|json| background(&json));
-        if let Some(url) = opened {
-            signals.send(Signal::Opened(url, Disposition::Background));
+        let Some(args) = args else {
+            return Ok(());
+        };
+        let Some(event) = token.open(&args).and_then(|json| clicked(&json)) else {
+            return Ok(());
+        };
+        let source = signal::address(|value| unsafe { args.Source(value) })?;
+        if source.as_ref().is_some_and(web) {
+            signals.send(event);
         }
         Ok(())
     }));

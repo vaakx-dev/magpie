@@ -48,6 +48,7 @@ pub enum Mode {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Command {
+    Customize,
     ToggleSidebar,
     Settings,
     SplitView,
@@ -248,6 +249,7 @@ fn command_items(query: &str, locale: Locale) -> impl Iterator<Item = Item> {
     COMMANDS
         .iter()
         .map(move |&(name, command, icon)| (locale.text(name), command, icon))
+        .chain([("Customize Magpie", Command::Customize, Icon::Settings)])
         .filter(move |(name, _, _)| matches(name, query))
         .map(move |(name, command, icon)| Item {
             mark: Mark::Icon(icon),

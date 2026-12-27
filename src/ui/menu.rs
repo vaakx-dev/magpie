@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     address::display,
-    config::Switch,
+    config::{Switch, desktop::Action as DesktopAction},
     darkmode::Mode,
     internal::{Page, settings::Section},
     locale::Text,
@@ -395,6 +395,22 @@ impl Browser {
             .child(chevron(self.colors()))
     }
 
+    fn shortcut_hint(&self, keys: &'static str) -> Div {
+        let source = keys.to_ascii_lowercase().replace('+', "-");
+        let input = &self.settings().desktop.input;
+        let Some(target) = input
+            .keys
+            .get(&source)
+            .filter(|target| !super::studio::conflict(input, &source, target))
+        else {
+            return shortcut(keys, self.colors());
+        };
+        div()
+            .text_xs()
+            .text_color(rgba(self.colors().muted))
+            .child(target.replace('-', "+").to_uppercase())
+    }
+
     fn item(&self, item: Item, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = self.colors();
         let row = line(item.icon, self.text(item.label), colors).id(item.id);
@@ -404,7 +420,7 @@ impl Browser {
                 shortcut: keys,
             } => self
                 .pick(row, run, cx)
-                .when(!keys.is_empty(), |row| row.child(shortcut(keys, colors))),
+                .when(!keys.is_empty(), |row| row.child(self.shortcut_hint(keys))),
             Action::Enter(layer) => self.drill(row, layer, cx),
         }
     }
@@ -507,32 +523,134 @@ impl Browser {
             .child(self.fullscreen_button(cx))
     }
 
+    fn action_item(action: DesktopAction) -> Option<Item> {
+        use DesktopAction::*;
+        Some(match action {
+            NewTab => NEW_TAB,
+            NewWindow => NEW_WINDOW,
+            Private => NEW_PRIVATE_WINDOW,
+            History => HISTORY,
+            Bookmarks => BOOKMARKS,
+            Closed => Item {
+                id: "menu-reopen",
+                icon: Icon::RotateCw,
+                label: Text::ReopenClosedTab,
+                action: Action::Run {
+                    run: |browser, _, cx| browser.reopen_closed(0, cx),
+                    shortcut: REOPEN_CLOSED_TAB_SHORTCUT,
+                },
+            },
+            Downloads => DOWNLOADS,
+            Passwords => PASSWORDS,
+            Split => SPLIT_VIEW,
+            Find => FIND_IN_PAGE,
+            Reader => READER_MODE,
+            Print => PRINT,
+            Save => SAVE_PAGE,
+            Tools => DEVELOPER_TOOLS,
+            Shield => AD_BLOCKER,
+            Dark => FORCE_DARK_MODE,
+            Zapper => return None,
+            Clear => CLEAR_BROWSING_DATA,
+            Settings => SETTINGS,
+        })
+    }
+
+    pub(super) fn action_name(&self, action: DesktopAction) -> &'static str {
+        Self::action_item(action)
+            .map(|item| self.text(item.label))
+            .unwrap_or("Element Zapper")
+    }
+
+    fn burger_row(&self, action: DesktopAction, cx: &mut Context<Self>) -> Stateful<Div> {
+        match action {
+            DesktopAction::Shield => self.blocker_item(cx),
+            DesktopAction::Dark => self.dark_mode_item(cx),
+            DesktopAction::Split => self.split_item(cx),
+            _ => match Self::action_item(action) {
+                Some(item) => self.item(item, cx),
+                None => self.pick(
+                    line(Icon::X, "Element Zapper", self.colors()).id("menu-zapper"),
+                    |browser, _, cx| browser.start_zapper(cx),
+                    cx,
+                ),
+            },
+        }
+    }
+
+    fn run_quick(&mut self, action: DesktopAction, window: &mut Window, cx: &mut Context<Self>) {
+        if action == DesktopAction::Dark {
+            self.toggle_dark_mode(cx);
+            return;
+        }
+        if action == DesktopAction::Shield
+            && let Some(page) = self.active_page(cx).filter(|url| site(url).is_some())
+        {
+            self.toggle_shield(&page, cx);
+            return;
+        }
+        match Self::action_item(action).map(|item| item.action) {
+            Some(Action::Run { run, .. }) => run(self, window, cx),
+            Some(Action::Enter(layer)) => {
+                self.show_menu(cx);
+                self.enter(layer, cx);
+            }
+            None => self.start_zapper(cx),
+        }
+    }
+
+    pub(super) fn quick_actions(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let buttons = self
+            .desktop()
+            .actions
+            .entries()
+            .filter(|(_, quick)| *quick)
+            .map(|(action, _)| {
+                if action == DesktopAction::Downloads
+                    && let Some(button) = self.downloads_button(cx)
+                {
+                    return button;
+                }
+                let (id, icon) = Self::action_item(action)
+                    .map(|item| (item.id, item.icon))
+                    .unwrap_or(("quick-zapper", Icon::X));
+                icon_button(id, icon, self.colors()).flex_none().on_click(
+                    cx.listener(move |browser, _, window, cx| {
+                        browser.run_quick(action, window, cx)
+                    }),
+                )
+            })
+            .collect::<Vec<_>>();
+        (!buttons.is_empty()).then(|| {
+            div()
+                .id("quick-actions")
+                .flex()
+                .min_w_0()
+                .flex_shrink()
+                .overflow_x_scroll()
+                .children(buttons)
+        })
+    }
+
     fn root_view(&self, cx: &mut Context<Self>) -> Div {
         let colors = self.colors();
+        let rows = self
+            .desktop()
+            .actions
+            .entries()
+            .filter(|(_, quick)| !quick)
+            .map(|(action, _)| self.burger_row(action, cx))
+            .collect::<Vec<_>>();
         panel(colors)
-            .child(self.item(NEW_TAB, cx))
-            .child(self.item(NEW_WINDOW, cx))
-            .child(self.item(NEW_PRIVATE_WINDOW, cx))
-            .child(divider(colors))
-            .child(self.item(HISTORY, cx))
-            .child(self.item(BOOKMARKS, cx))
-            .child(self.item(DOWNLOADS, cx))
-            .child(self.item(PASSWORDS, cx))
-            .child(self.split_item(cx))
-            .child(divider(colors))
             .child(self.zoom_item(cx))
             .child(divider(colors))
-            .child(self.item(FIND_IN_PAGE, cx))
-            .child(self.item(READER_MODE, cx))
-            .child(self.item(PRINT, cx))
-            .child(self.item(SAVE_PAGE, cx))
-            .child(self.item(DEVELOPER_TOOLS, cx))
+            .children(rows)
             .child(divider(colors))
-            .child(self.blocker_item(cx))
-            .child(self.dark_mode_item(cx))
-            .child(self.item(CLEAR_BROWSING_DATA, cx))
-            .child(divider(colors))
-            .child(self.item(SETTINGS, cx))
+            .child(self.pick(
+                line(Icon::Settings, "Customize Magpie", colors).id("customize"),
+                |browser, window, cx| browser.customize(window, cx),
+                cx,
+            ))
     }
 
     fn closed_tabs_item(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -592,7 +710,6 @@ impl Browser {
     }
 
     fn closed_tab_row(&self, index: usize, tab: &Tab, cx: &mut Context<Self>) -> Stateful<Div> {
-        let colors = self.colors();
         let row = entry(self.favicon(tab.url(), cx), tab_title(tab)).id(("menu-closed-tab", index));
         self.pick(
             row,
@@ -600,7 +717,7 @@ impl Browser {
             cx,
         )
         .when(index == 0, |row| {
-            row.child(shortcut(REOPEN_CLOSED_TAB_SHORTCUT, colors))
+            row.child(self.shortcut_hint(REOPEN_CLOSED_TAB_SHORTCUT))
         })
     }
 

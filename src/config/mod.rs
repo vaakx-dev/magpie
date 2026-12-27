@@ -1,3 +1,4 @@
+pub mod desktop;
 mod general;
 mod language;
 mod layout;
@@ -72,6 +73,7 @@ pub struct Settings {
     pub background_play: Switch,
     pub default_zoom: Zoom,
     pub layout: Layout,
+    pub desktop: desktop::Desktop,
     pub general: General,
     pub privacy: Privacy,
     pub sponsorblock: sponsorblock::Config,
@@ -181,6 +183,7 @@ impl Settings {
             background_play,
             default_zoom,
             layout,
+            desktop,
             general,
             privacy,
             sponsorblock: _,
@@ -195,6 +198,7 @@ impl Settings {
             "classic_scrollbars" => choose(classic_scrollbars, value),
             "background_play" => choose(background_play, value),
             "default_zoom" => choose(default_zoom, value),
+            "desktop" => desktop.parse(value),
             "top_bar" => choose(&mut layout.top_bar, value),
             "sidebar" => choose(&mut layout.sidebar, value),
             "sidebar_side" => choose(&mut layout.sidebar_side, value),
@@ -259,6 +263,7 @@ impl Settings {
             background_play,
             default_zoom,
             layout,
+            desktop,
             general,
             privacy,
             sponsorblock: _,
@@ -276,6 +281,10 @@ impl Settings {
             ),
             ("background_play", background_play.label().into_owned()),
             ("default_zoom", default_zoom.label().into_owned()),
+            (
+                "desktop",
+                serde_json::to_string(desktop).unwrap_or_default(),
+            ),
             ("top_bar", layout.top_bar.label().into_owned()),
             ("sidebar", layout.sidebar.label().into_owned()),
             ("sidebar_side", layout.sidebar_side.label().into_owned()),

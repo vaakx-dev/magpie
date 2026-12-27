@@ -7,16 +7,34 @@ const POPOVER_OFFSET_PX: f32 = TOP_BAR_HEIGHT_PX + POPOVER_SPACING_PX;
 
 use crate::ui::{frame, surface};
 
+use crate::config::desktop::Chrome;
 impl Browser {
+    fn frame_inset(&self) -> f32 {
+        if self.layout().chrome() == Chrome::Zen {
+            0.0
+        } else {
+            self.desktop().inset() as f32
+        }
+    }
+    fn page_radius(&self) -> f32 {
+        if self.layout().chrome() == Chrome::Zen {
+            0.0
+        } else {
+            self.desktop().radius() as f32
+        }
+    }
     fn panes(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let colors = self.colors();
+        if let Some(card) = self.preview_card(cx) {
+            return vec![card.into_any_element()];
+        }
         let mut banners = self.banners(cx);
         let Some((tab, panes)) = self
             .current()
             .active_tab()
             .and_then(|tab| Some((tab, self.live.get(&tab.id)?)))
         else {
-            let welcome = welcome(colors, self.text(Text::WelcomeHint))
+            let welcome = welcome(colors, self.text(Text::WelcomeHint), self.page_radius())
                 .relative()
                 .child(self.top_overlays(banners, None, cx));
             return vec![welcome.into_any_element()];
@@ -26,7 +44,7 @@ impl Browser {
         let fullscreen = self.fullscreen.active();
         let corner_px = match fullscreen {
             true => 0.0,
-            false => PAGE_CORNER_PX,
+            false => self.page_radius(),
         };
         let visible: Vec<(usize, &Pane)> = panes
             .iter()
@@ -78,7 +96,7 @@ impl Browser {
     fn sliding_row_width_px(&self, window: &Window) -> Option<f32> {
         let sliding = self.slide.moving() && !self.fullscreen.active();
         let window_width_px = f32::from(window.viewport_size().width);
-        sliding.then_some(window_width_px - 2.0 * INSET_PX)
+        sliding.then_some(window_width_px - 2.0 * self.frame_inset())
     }
 
     fn pane_row(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -126,7 +144,7 @@ impl Browser {
             .flex_1()
             .h_full()
             .min_w_0()
-            .p(px(INSET_PX))
+            .p(px(self.frame_inset()))
             .when(docked && side == Side::Left, |viewport| viewport.pl_0())
             .when(docked && side == Side::Right, |viewport| viewport.pr_0())
             .when(layout.top_bar.on(), |viewport| viewport.pt_0())
@@ -142,7 +160,8 @@ impl Browser {
         if self.fullscreen.active() || openness == 0.0 {
             return None;
         }
-        Some(INSET_PX + (self.sidebar_width_px() - INSET_PX) * openness)
+        let inset = self.frame_inset();
+        Some(inset + (self.sidebar_width_px() - inset) * openness)
     }
 
     fn docked_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -272,6 +291,9 @@ impl Browser {
         );
         Some(match self.popover.as_ref()? {
             Popover::Library(drawer) => overlay.child(self.library_panel(drawer, cx)),
+            Popover::Studio(studio) => {
+                overlay.child(self.popover_anchor().child(self.studio(studio, cx)))
+            }
             Popover::Menu(layers) => {
                 overlay.child(self.popover_anchor().child(self.menu(layers, cx)))
             }
@@ -321,11 +343,11 @@ impl Browser {
     }
 }
 
-fn welcome(colors: &Colors, hint: &'static str) -> Div {
+fn welcome(colors: &Colors, hint: &'static str, radius: f32) -> Div {
     div()
         .flex_1()
         .h_full()
-        .rounded(px(PAGE_CORNER_PX))
+        .rounded(px(radius))
         .bg(rgba(colors.surface))
         .shadow_sm()
         .flex()
@@ -380,6 +402,7 @@ impl Render for Browser {
                 MouseButton::Navigate(NavigationDirection::Forward),
                 cx.listener(|browser, _, window, cx| browser.forward(&Forward, window, cx)),
             )
+            .on_action(cx.listener(Self::customize_action))
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(Self::new_tab))
             .on_action(cx.listener(Self::new_window))
@@ -429,6 +452,9 @@ impl Render for Browser {
             .text_color(rgba(colors.text))
             .when(chrome && self.layout().top_bar.on(), |root| {
                 root.child(self.top_bar(window, cx))
+            })
+            .when(chrome && self.layout().chrome() == Chrome::Top, |root| {
+                root.child(self.top_tabs(cx))
             })
             .child(self.body(window, cx))
             .when(chrome, |root| {

@@ -486,15 +486,6 @@ impl Browser {
             .collect()
     }
 
-    fn settings_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let colors = self.colors();
-        let row_hover = colors.row_hover;
-        square_button("sidebar-settings")
-            .hover(move |button| button.bg(rgba(row_hover)))
-            .on_click(cx.listener(|browser, _, window, cx| browser.toggle_settings(window, cx)))
-            .child(Icon::Settings.tinted(rgba(colors.muted)))
-    }
-
     fn profile_label(&self) -> Option<Div> {
         let profiles = self.store.profiles();
         let name = profiles.custom_name(&self.current().profile)?;
@@ -540,15 +531,12 @@ impl Browser {
     }
 
     fn spaces_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let switcher = div().flex().gap_1().pt_2().child(self.library_button(cx));
+        let switcher = div().flex().gap_1().pt_2();
         let switcher = match self.density() {
             Density::Compact => switcher.flex_col().items_center(),
             Density::Roomy => switcher.child(self.space_name(cx)),
         };
-        switcher
-            .children(self.space_buttons(cx))
-            .children(self.downloads_button(cx))
-            .child(self.settings_button(cx))
+        switcher.children(self.space_buttons(cx))
     }
 
     fn header_bar(&self, content: Vec<AnyElement>, window: &Window) -> AnyElement {
@@ -591,7 +579,6 @@ impl Browser {
             .items_center()
             .gap(px(frame::GAP_PX))
             .child(self.address_bar(cx).flex_1().min_w_0())
-            .child(self.passwords_button(cx))
             .child(self.menu_button(cx))
     }
 
@@ -604,7 +591,6 @@ impl Browser {
             .gap_1()
             .child(controls)
             .child(self.sidebar_button(cx))
-            .child(self.passwords_button(cx))
             .child(self.menu_button(cx))
     }
 
@@ -639,10 +625,29 @@ impl Browser {
     }
 
     pub(super) fn sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let space = self.current();
-        let pinned = self.pinned_rows(&space.pinned, 0, cx);
-        let today: Vec<AnyElement> = space.today.iter().map(|tab| self.row(tab, 0, cx)).collect();
+        use crate::config::desktop::Block;
         let chrome = !self.layout().top_bar.on();
+        let mut blocks = Vec::new();
+        for (block, hidden) in self.desktop().blocks.entries() {
+            if hidden {
+                continue;
+            }
+            let space = self.current();
+            match block {
+                Block::Favorites => blocks.push(self.favorites_grid(cx).into_any_element()),
+                Block::Pinned => {
+                    blocks.extend(self.pinned_rows(&space.pinned, 0, cx));
+                    blocks.extend(self.pinned_end(cx).map(IntoElement::into_any_element));
+                }
+                Block::Today => {
+                    blocks.push(self.new_tab_row(cx).into_any_element());
+                    blocks.extend(space.today.iter().map(|tab| self.row(tab, 0, cx)));
+                    blocks.push(frame::drag().into_any_element());
+                }
+                Block::Player => blocks.extend(self.player(cx)),
+                Block::Library => blocks.push(self.library_button(cx).into_any_element()),
+            }
+        }
         div()
             .id("sidebar")
             .on_hover(cx.listener(|browser, hovered: &bool, _, cx| {
@@ -663,11 +668,12 @@ impl Browser {
             .pb(px(INSET_PX))
             .when(!chrome, |sidebar| sidebar.pt(px(INSET_PX)))
             .gap(px(frame::GAP_PX))
-            .when(chrome, |sidebar| sidebar.children(self.chrome(window, cx)))
+            .when(chrome, |sidebar| {
+                sidebar
+                    .children(self.chrome(window, cx))
+                    .children(self.quick_actions(cx))
+            })
             .children(self.badge())
-            .child(self.favorites_grid(cx))
-            .children(pinned)
-            .children(self.pinned_end(cx))
             .child(
                 div()
                     .id("tabs")
@@ -677,11 +683,8 @@ impl Browser {
                     .flex()
                     .flex_col()
                     .gap_0p5()
-                    .child(self.new_tab_row(cx))
-                    .children(today)
-                    .child(frame::drag()),
+                    .children(blocks),
             )
-            .children(self.player(cx))
             .child(self.spaces_switcher(cx))
     }
 }

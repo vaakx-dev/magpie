@@ -380,6 +380,92 @@ impl Browser {
             .child(toggle)
     }
 
+    pub(super) fn apply_selectors(&self, view: &Entity<WebView>, start: bool, cx: &Context<Self>) {
+        let page = view.read(cx);
+        let Some(origin) = page.origin() else {
+            return;
+        };
+        let rules = self.store.selectors(page.profile(), &origin);
+        page.send_selectors(&origin, &rules, start);
+    }
+
+    pub(super) fn start_zapper(&mut self, cx: &mut Context<Self>) {
+        if let Some(view) = self.active_view() {
+            self.apply_selectors(view, true, cx);
+        }
+    }
+
+    pub(super) fn edit_selectors(
+        &self,
+        view: &Entity<WebView>,
+        origin: &Origin,
+        edit: crate::storage::zapper::Edit,
+        cx: &mut Context<Self>,
+    ) {
+        let page = view.read(cx);
+        if self.active_view() != Some(view) || page.origin().as_ref() != Some(origin) {
+            return;
+        }
+        let profile = page.profile().clone();
+        if !self.store.change_selectors(&profile, origin, edit) {
+            return;
+        }
+        let origin = origin.clone();
+        super::window::each_browser(cx, move |browser, cx| {
+            for pane in browser
+                .live
+                .values()
+                .flatten()
+                .chain(browser.preview.iter())
+            {
+                let page = pane.view.read(cx);
+                if page.profile() == &profile && page.origin().as_ref() == Some(&origin) {
+                    browser.apply_selectors(&pane.view, false, cx);
+                }
+            }
+            cx.notify();
+        });
+    }
+
+    fn zapper_controls(
+        &self,
+        view: &Entity<WebView>,
+        origin: &Origin,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = self.colors();
+        let count = self.store.selectors(view.read(cx).profile(), origin).len();
+        let view = view.clone();
+        let origin = origin.clone();
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_1()
+            .child(
+                text_button("zap", "Element Zapper", colors).on_click(cx.listener(
+                    |browser, _, window, cx| {
+                        browser.dismiss_popover(window, cx);
+                        browser.start_zapper(cx);
+                    },
+                )),
+            )
+            .when(count > 0, |row| {
+                row.child(
+                    text_button("zap-reset", "Reset", colors).on_click(cx.listener(
+                        move |browser, _, _, cx| {
+                            browser.edit_selectors(
+                                &view,
+                                &origin,
+                                crate::storage::zapper::Edit::Reset,
+                                cx,
+                            )
+                        },
+                    )),
+                )
+            })
+    }
+
     pub(super) fn site_info(
         &self,
         info: &Info,
@@ -415,6 +501,7 @@ impl Browser {
                     .child(origin.host().to_owned()),
             )
             .child(self.security_row(security))
+            .child(self.zapper_controls(&view, &origin, cx))
             .when(shield_on, |card| {
                 card.child(divider(colors))
                     .child(self.shield_row(&url, blocked, cx))

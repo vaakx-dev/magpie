@@ -93,7 +93,7 @@ impl Browser {
         self.store.session.space_mut(space)?.tab_mut(id)
     }
 
-    fn pane(
+    pub(super) fn pane(
         &self,
         stored: &session::Pane,
         profile: &ProfileId,
@@ -120,7 +120,12 @@ impl Browser {
 
     fn react(&mut self, view: &Entity<WebView>, event: &Event, cx: &mut Context<Self>) {
         match event {
-            Event::Visited(visit) => self.visited(view, visit, cx),
+            Event::Visited(visit) => {
+                self.apply_selectors(view, false, cx);
+                self.visited(view, visit, cx);
+            }
+            Event::Zapper(origin, edit) => self.edit_selectors(view, origin, edit.clone(), cx),
+            Event::Link(url, shift, middle) => self.link_click(view, url, *shift, *middle, cx),
             Event::Updated(visit) => self.updated(view, visit, cx),
             Event::Opened(url, Disposition::Foreground) => self.open_in_new_tab(url.clone(), cx),
             Event::Opened(url, Disposition::Background) => self.open_in_background(url.clone(), cx),
@@ -241,6 +246,7 @@ impl Browser {
             return;
         };
         self.store.session.active = Some(space);
+        self.preview = None;
         self.popover = None;
         self.stop_editing_address(cx);
         self.close_current_tab_palette(cx);
@@ -289,7 +295,7 @@ impl Browser {
         self.activate(id, cx);
     }
 
-    fn open_in_background(&mut self, url: Url, cx: &mut Context<Self>) {
+    pub(super) fn open_in_background(&mut self, url: Url, cx: &mut Context<Self>) {
         let id = self.add_tab(url);
         self.wake(id, cx);
         self.save_session();
@@ -305,6 +311,7 @@ impl Browser {
     }
 
     pub(super) fn show_active(&mut self, cx: &mut Context<Self>) {
+        self.preview = None;
         match self.current().active {
             Some(tab) => self.activate(tab, cx),
             None => {
@@ -699,7 +706,7 @@ impl Browser {
         cx.notify();
     }
 
-    fn open_in_split(&mut self, url: &Url, cx: &mut Context<Self>) {
+    pub(super) fn open_in_split(&mut self, url: &Url, cx: &mut Context<Self>) {
         let page = session::Pane {
             url: url.to_string(),
             title: String::new(),
