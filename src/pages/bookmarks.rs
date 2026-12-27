@@ -49,17 +49,21 @@ fn pinned(items: &[Pinned]) -> Vec<PinnedEntry<'_>> {
         .collect()
 }
 
-fn space_entry(space: &Space) -> SpaceEntry<'_> {
+fn space_entry<'a>(session: &'a Session, space: &'a Space) -> SpaceEntry<'a> {
     SpaceEntry {
         id: space.id,
         name: &space.name,
-        favorites: shortcuts(&space.favorites),
+        favorites: shortcuts(session.favorites_for(space)),
         pinned: pinned(&space.pinned),
     }
 }
 
 pub fn bookmarks_payload(session: &Session) -> Value {
-    let spaces: Vec<SpaceEntry> = session.spaces.iter().map(space_entry).collect();
+    let spaces: Vec<SpaceEntry> = session
+        .spaces
+        .iter()
+        .map(|space| space_entry(session, space))
+        .collect();
     json!({
         "active": session.active,
         "spaces": spaces,

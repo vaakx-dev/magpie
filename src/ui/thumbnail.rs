@@ -8,10 +8,7 @@ use gpui::{App, Context, Image, ImageFormat};
 use url::Url;
 
 use super::browser::Browser;
-use crate::storage::{
-    session::{Space, Tab},
-    thumbnail::Cache,
-};
+use crate::storage::{session::Tab, thumbnail::Cache};
 
 const FRESH_FOR: Duration = Duration::from_secs(10);
 
@@ -126,9 +123,7 @@ impl Browser {
         let open = self
             .store
             .session
-            .spaces
-            .iter()
-            .flat_map(Space::tabs)
+            .tabs()
             .flat_map(Tab::panes)
             .map(|pane| pane.url.clone())
             .collect();

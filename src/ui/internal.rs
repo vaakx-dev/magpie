@@ -89,9 +89,7 @@ impl Browser {
     fn tab_showing(&self, page: Page) -> Option<TabId> {
         self.store
             .session
-            .spaces
-            .iter()
-            .flat_map(Space::tabs)
+            .tabs()
             .find(|tab| shows(page, tab.url()))
             .map(|tab| tab.id)
     }
@@ -144,7 +142,9 @@ impl Browser {
             Page::History => history_state(&self.store.shared_history(), scheme),
             Page::Bookmarks => pages::update(scheme, bookmarks_payload(&self.store.session)),
             Page::Downloads => pages::update(scheme, self.downloads.read(cx).payload()),
-            Page::NewTab => pages::update(scheme, newtab_payload(self.current())),
+            Page::NewTab => {
+                pages::update(scheme, newtab_payload(&self.store.session, self.current()))
+            }
         }
     }
 

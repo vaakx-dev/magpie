@@ -76,25 +76,29 @@ fn open_tabs<'a>(sources: &Sources<'a>) -> impl Iterator<Item = Candidate<'a>> {
 }
 
 fn saved<'a>(sources: &Sources<'a>) -> impl Iterator<Item = Candidate<'a>> {
-    sources.session.spaces.iter().flat_map(|space| {
-        let favorites = space.favorites.iter().map(|link| Candidate {
+    let favorites = sources
+        .session
+        .active_favorites()
+        .iter()
+        .map(|tab| Candidate {
             source: Source::Favorite,
-            title: &link.title,
-            url: &link.url,
-            tab: None,
-            space: Some(space.id),
+            title: tab.title(),
+            url: tab.root_url(),
+            tab: Some(tab.id),
+            space: sources.session.active,
             boost: 0.0,
         });
-        let pinned = space.pinned_tabs().into_iter().map(|tab| Candidate {
+    let pinned = sources.session.spaces.iter().flat_map(|space| {
+        space.pinned_tabs().into_iter().map(move |tab| Candidate {
             source: Source::Pinned,
             title: tab.title(),
             url: tab.url(),
             tab: Some(tab.id),
             space: Some(space.id),
             boost: 0.0,
-        });
-        favorites.chain(pinned)
-    })
+        })
+    });
+    favorites.chain(pinned)
 }
 
 fn visited<'a>(sources: &Sources<'a>) -> impl Iterator<Item = Candidate<'a>> {

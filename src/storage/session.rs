@@ -1,3 +1,5 @@
+mod favorites;
+mod migration;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -130,16 +132,16 @@ pub struct Space {
     pub color_theme: SpaceTheme,
     #[serde(default, skip_serializing_if = "ProfileId::built_in")]
     pub profile: ProfileId,
-    pub favorites: Vec<Link>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub favorite_tabs: BTreeMap<String, Tab>,
     pub pinned: Vec<Pinned>,
     pub today: Vec<Tab>,
     pub active: Option<TabId>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(from = "migration::StoredSession")]
 pub struct Session {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub favorites: BTreeMap<ProfileId, Vec<Tab>>,
     pub spaces: Vec<Space>,
     pub active: Option<SpaceId>,
 }
@@ -213,6 +215,15 @@ impl PaneSide {
 }
 
 impl Tab {
+    fn detached(parent: Option<&Tab>, id: TabId, pane: Pane, now: Epoch) -> Self {
+        let mut tab = Tab::new(id, pane, now);
+        if let Some(parent) = parent {
+            tab.set_volume(parent.volume());
+            tab.keep_loaded = parent.keep_loaded;
+        }
+        tab
+    }
+
     pub fn new(id: TabId, pane: Pane, last_active: Epoch) -> Self {
         Self {
             id,
@@ -236,6 +247,10 @@ impl Tab {
 
     pub fn pinned_url(&self) -> Option<&str> {
         self.pinned_url.as_deref()
+    }
+
+    pub fn root_url(&self) -> &str {
+        self.pinned_url().unwrap_or_else(|| self.url())
     }
 
     pub fn return_url(&self) -> Option<&str> {
@@ -423,7 +438,7 @@ impl TabId {
 impl Space {
     fn shift_tab_ids(&mut self, offset: u64) {
         shift_pinned_ids(&mut self.pinned, offset);
-        for tab in self.today.iter_mut().chain(self.favorite_tabs.values_mut()) {
+        for tab in &mut self.today {
             tab.id = tab.id.shifted(offset);
         }
         self.active = self.active.map(|id| id.shifted(offset));
@@ -436,8 +451,6 @@ impl Space {
             theme: theme.into(),
             color_theme: SpaceTheme::default(),
             profile: ProfileId::default(),
-            favorites: Vec::new(),
-            favorite_tabs: BTreeMap::new(),
             pinned: Vec::new(),
             today: Vec::new(),
             active: None,
@@ -451,11 +464,7 @@ impl Space {
     }
 
     pub fn tabs(&self) -> impl Iterator<Item = &Tab> {
-        self.favorites
-            .iter()
-            .filter_map(|link| self.favorite_tabs.get(&link.url))
-            .chain(self.pinned_tabs())
-            .chain(&self.today)
+        self.pinned_tabs().into_iter().chain(&self.today)
     }
 
     pub fn tab(&self, id: TabId) -> Option<&Tab> {
@@ -467,7 +476,15 @@ impl Space {
     }
 
     pub fn cycled(&self, direction: Direction) -> Option<TabId> {
-        let ids: Vec<TabId> = self.tabs().map(|tab| tab.id).collect();
+        self.cycle(self.tabs(), direction)
+    }
+
+    fn cycle<'a>(
+        &self,
+        tabs: impl Iterator<Item = &'a Tab>,
+        direction: Direction,
+    ) -> Option<TabId> {
+        let ids: Vec<TabId> = tabs.map(|tab| tab.id).collect();
         let last = ids.len().checked_sub(1)?;
         let current = ids.iter().position(|id| Some(*id) == self.active);
         let next = match (direction, current) {
@@ -481,9 +498,13 @@ impl Space {
     }
 
     pub fn tab_at(&self, position: Position) -> Option<TabId> {
+        Self::at(self.tabs(), position)
+    }
+
+    fn at<'a>(mut tabs: impl Iterator<Item = &'a Tab>, position: Position) -> Option<TabId> {
         let tab = match position {
-            Position::Index(index) => self.tabs().nth(index),
-            Position::Last => self.tabs().last(),
+            Position::Index(index) => tabs.nth(index),
+            Position::Last => tabs.last(),
         };
         tab.map(|tab| tab.id)
     }
@@ -514,8 +535,7 @@ impl Space {
     pub fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
         match self.today.iter_mut().find(|tab| tab.id == id) {
             Some(tab) => Some(tab),
-            None => find_tab(&mut self.pinned, id)
-                .or_else(|| self.favorite_tabs.values_mut().find(|tab| tab.id == id)),
+            None => find_tab(&mut self.pinned, id),
         }
     }
 
@@ -530,11 +550,7 @@ impl Space {
     }
 
     pub fn close(&mut self, id: TabId) -> Option<Close> {
-        let Some(section) = self.section(id) else {
-            self.tab(id)?;
-            self.leave(id);
-            return Some(Close::Leave);
-        };
+        let section = self.section(id)?;
         if section == Section::Pinned
             && let Some(url) = self.tab_mut(id)?.reset_to_pin()
         {
@@ -563,12 +579,7 @@ impl Space {
     }
 
     pub fn detached_tab(&self, id: TabId, pane: Pane, now: Epoch) -> Tab {
-        let mut tab = Tab::new(id, pane, now);
-        if let Some(parent) = self.active_tab() {
-            tab.set_volume(parent.volume());
-            tab.keep_loaded = parent.keep_loaded;
-        }
-        tab
+        Tab::detached(self.active_tab(), id, pane, now)
     }
 
     pub fn remove_pane(&mut self, index: usize, id: TabId, now: Epoch) -> Option<Tab> {
@@ -624,36 +635,53 @@ impl Session {
         self.space_mut(id)
     }
 
-    pub fn space_of(&self, tab: TabId) -> Option<SpaceId> {
-        self.spaces
-            .iter()
-            .find(|space| space.tab(tab).is_some())
-            .map(|space| space.id)
-    }
-
-    pub fn profile_of(&self, tab: TabId) -> Option<&ProfileId> {
-        self.spaces
-            .iter()
-            .find(|space| space.tab(tab).is_some())
-            .map(|space| &space.profile)
-    }
-
     pub fn assign_profile(&mut self, space: SpaceId, profile: &ProfileId) -> bool {
-        self.space_mut(space)
+        let Some(space) = self
+            .space_mut(space)
             .filter(|space| &space.profile != profile)
-            .map(|space| space.profile = profile.clone())
-            .is_some()
+        else {
+            return false;
+        };
+        space.profile = profile.clone();
+        space.settle_active();
+        true
     }
 
     pub fn keep_profiles(&mut self, profiles: &Profiles) -> bool {
-        let orphaned = self
-            .spaces
-            .iter_mut()
-            .filter(|space| !profiles.contains(&space.profile));
-        orphaned
-            .map(|space| space.profile = ProfileId::default())
-            .count()
-            > 0
+        let mut changed = false;
+        for space in &mut self.spaces {
+            if !profiles.contains(&space.profile) {
+                space.profile = ProfileId::default();
+                space.settle_active();
+                changed = true;
+            }
+        }
+        let missing: Vec<_> = self
+            .favorites
+            .keys()
+            .filter(|id| !profiles.contains(id))
+            .cloned()
+            .collect();
+        for id in missing {
+            changed = true;
+            let tabs = self.favorites.remove(&id).unwrap_or_default();
+            for tab in tabs {
+                let favorites = self.favorites.entry(ProfileId::default()).or_default();
+                if favorites
+                    .iter()
+                    .any(|saved| saved.root_url() == tab.root_url())
+                    && let Some(space) = self
+                        .spaces
+                        .iter_mut()
+                        .find(|space| space.profile.built_in())
+                {
+                    space.pinned.push(Pinned::tab(tab));
+                    continue;
+                }
+                favorites.push(tab);
+            }
+        }
+        changed
     }
 
     pub fn next_space_id(&self) -> SpaceId {
@@ -661,31 +689,8 @@ impl Session {
         SpaceId(largest.map_or(1, |id| id + 1))
     }
 
-    pub fn edit_favorite(&mut self, space: SpaceId, url: &str, edited: Link) -> bool {
-        let Some(space) = self.space_mut(space) else {
-            return false;
-        };
-        let taken = edited.url != url && space.favorites.iter().any(|link| link.url == edited.url);
-        let Some(link) = space.favorites.iter_mut().find(|link| link.url == url) else {
-            return false;
-        };
-        if taken {
-            return false;
-        }
-        let renamed = rename(&mut link.title, &edited.title);
-        let moved = link.url != edited.url;
-        link.url = edited.url;
-        if moved && let Some(tab) = space.favorite_tabs.remove(url) {
-            space.open(tab);
-        }
-        renamed || moved
-    }
-
     pub fn rename_tab(&mut self, id: TabId, name: &str) -> bool {
-        self.spaces
-            .iter_mut()
-            .find_map(|space| space.tab_mut(id))
-            .is_some_and(|tab| tab.rename(name))
+        self.tab_mut(id).is_some_and(|tab| tab.rename(name))
     }
 
     pub fn rename_folder(&mut self, id: FolderId, name: &str) -> bool {
@@ -754,6 +759,9 @@ impl Session {
     }
 
     pub fn shift_tab_ids(&mut self, offset: u64) {
+        for tab in self.favorites.values_mut().flatten() {
+            tab.id = tab.id.shifted(offset);
+        }
         for space in &mut self.spaces {
             space.shift_tab_ids(offset);
         }
@@ -776,7 +784,7 @@ mod theme_tests {
 
     #[test]
     fn space_theme_round_trips_without_changing_legacy_icons_or_default_json() {
-        let legacy = serde_json::json!({"spaces": [{"id": 7, "name": "Notes", "theme": "Work", "favorites": [], "pinned": [], "today": [], "active": null}], "active": 7});
+        let legacy = serde_json::json!({"spaces": [{"id": 7, "name": "Notes", "theme": "Work", "pinned": [], "today": [], "active": null}], "active": 7});
         let mut session: Session = serde_json::from_value(legacy.clone()).unwrap();
         assert_eq!(session.spaces[0].color_theme, SpaceTheme::Monochrome);
         assert_eq!(serde_json::to_value(&session).unwrap(), legacy);

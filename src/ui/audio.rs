@@ -48,9 +48,7 @@ impl Browser {
         let stored = self
             .store
             .session
-            .space_of(id)
-            .and_then(|space| self.store.session.space(space))
-            .and_then(|space| space.tab(id))
+            .tab(id)
             .map_or(crate::webview::DEFAULT_VOLUME_PERCENT, |tab| tab.volume());
         Volume::new(stored)
     }
@@ -63,13 +61,7 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         let clamped = percent.min(100);
-        if let Some(space) = self.store.session.space_of(id)
-            && let Some(tab) = self
-                .store
-                .session
-                .space_mut(space)
-                .and_then(|space| space.tab_mut(id))
-        {
+        if let Some(tab) = self.store.session.tab_mut(id) {
             tab.set_volume(clamped);
             if persist {
                 self.save_session();
@@ -94,12 +86,7 @@ impl Browser {
                 });
             }
             if let Some(level) = next_effective
-                && let Some(space) = self.store.session.space_of(id)
-                && let Some(tab) = self
-                    .store
-                    .session
-                    .space_mut(space)
-                    .and_then(|space| space.tab_mut(id))
+                && let Some(tab) = self.store.session.tab_mut(id)
             {
                 tab.set_volume(level);
                 self.save_session();

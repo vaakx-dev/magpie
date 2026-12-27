@@ -9,9 +9,9 @@ use super::{
     command,
     context_menu::Target,
     drag::Dragged,
-    favicon::site_icon,
     field::{Changed, Field},
     frame::INSET_PX,
+    sidebar::tab_title,
     surface::{CONTROL_CORNER_PX, PANEL_CORNER_PX, ROW_HEIGHT_PX, surface},
 };
 use crate::{
@@ -19,7 +19,7 @@ use crate::{
     config::FavoritesSize,
     storage::{
         arrange::Item,
-        session::{Link, SpaceId},
+        session::{Link, SpaceId, Tab},
     },
 };
 
@@ -70,8 +70,10 @@ pub fn bindings() -> Vec<KeyBinding> {
 }
 
 impl Tiles {
-    fn editing(&self, link: &Link) -> bool {
-        self.edit.as_ref().is_some_and(|edit| edit.url == link.url)
+    fn editing(&self, tab: &Tab) -> bool {
+        self.edit
+            .as_ref()
+            .is_some_and(|edit| edit.url == tab.root_url())
     }
 }
 
@@ -93,11 +95,11 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         let space = self.current().id;
-        let Some(link) = self.current().favorites.get(index).cloned() else {
+        let Some(tab) = self.store.session.active_favorites().get(index) else {
             return;
         };
-        let title = cx.new(|cx| Field::new("Name", &link.title, cx).with_all_selected());
-        let address = cx.new(|cx| Field::new("URL", &link.url, cx));
+        let title = cx.new(|cx| Field::new("Name", tab.title(), cx).with_all_selected());
+        let address = cx.new(|cx| Field::new("URL", tab.root_url(), cx));
         let focus = cx.focus_handle();
         let subscriptions = vec![
             cx.on_focus_out(&focus, window, |browser, _, _, cx| {
@@ -109,7 +111,7 @@ impl Browser {
         title.focus_handle(cx).focus(window);
         self.tiles.edit = Some(Edit {
             space,
-            url: link.url,
+            url: tab.root_url().to_owned(),
             title,
             address,
             focus,
@@ -181,9 +183,9 @@ impl Browser {
         cx.notify();
     }
 
-    fn name_shown(&self, index: usize, link: &Link, cx: &Context<Self>) -> bool {
+    fn name_shown(&self, index: usize, tab: &Tab, cx: &Context<Self>) -> bool {
         self.tiles.hovered == Some(index)
-            && !self.tiles.editing(link)
+            && !self.tiles.editing(tab)
             && self.popover.is_none()
             && !cx.has_active_drag()
     }
@@ -211,26 +213,33 @@ impl Browser {
             .child(deferred(floating))
     }
 
-    fn tile(&self, index: usize, link: &Link, cx: &mut Context<Self>) -> AnyElement {
+    fn tile(&self, index: usize, tab: &Tab, cx: &mut Context<Self>) -> AnyElement {
         let colors = self.colors();
         let (rest, hover) = (colors.surface, colors.surface_hover);
-        let active = self
-            .current()
-            .favorite_tabs
-            .get(&link.url)
-            .is_some_and(|tab| self.current().active == Some(tab.id));
-        let background = match self.tiles.editing(link) {
+        let active = self.current().active == Some(tab.id);
+        let title = tab_title(tab);
+        let sound = self.sound_badge(tab.id, cx).map(|badge| {
+            div()
+                .absolute()
+                .right_0()
+                .bottom_0()
+                .rounded(px(CONTROL_CORNER_PX))
+                .bg(rgba(colors.surface))
+                .child(badge)
+        });
+        let background = match self.tiles.editing(tab) {
             _ if active => colors.row_active,
             true => hover,
             false => rest,
         };
         let name = self
-            .name_shown(index, link, cx)
-            .then(|| self.name_label(&link.title));
-        let draggable = div().id(("favorite", index)).on_drag(
-            self.dragged(index, link.title.clone()),
-            |dragged, _, _, cx| cx.new(|_| dragged.clone()),
-        );
+            .name_shown(index, tab, cx)
+            .then(|| self.name_label(&title));
+        let draggable = div()
+            .id(("favorite", index))
+            .on_drag(self.dragged(index, title), |dragged, _, _, cx| {
+                cx.new(|_| dragged.clone())
+            });
         self.favorite_drop_slot(draggable, index, cx)
             .h(px(self.layout().favorites_size.tile_height_px()))
             .flex()
@@ -238,7 +247,13 @@ impl Browser {
             .justify_center()
             .rounded(px(CONTROL_CORNER_PX))
             .bg(rgba(background))
-            .hover(move |style| style.bg(rgba(hover)))
+            .relative()
+            .when(active, |tile| {
+                tile.border_1().border_color(rgba(colors.muted))
+            })
+            .when(!active, |tile| {
+                tile.hover(move |style| style.bg(rgba(hover)))
+            })
             .on_hover(cx.listener(move |browser, hovered: &bool, _, cx| {
                 browser.hover_favorite(index, *hovered, cx)
             }))
@@ -255,7 +270,8 @@ impl Browser {
                 MouseButton::Right,
                 self.context_menu_opener(Target::Favorite(index), cx),
             )
-            .child(site_icon(&self.favicons, &link.url, rgba(colors.muted), cx))
+            .child(self.tab_icon(tab, cx))
+            .children(sound)
             .children(name)
             .into_any_element()
     }
@@ -305,8 +321,9 @@ impl Browser {
         let layout = self.layout();
         let row_px = self.sidebar_width_px() - 2.0 * INSET_PX;
         let tiles: Vec<AnyElement> = self
-            .current()
-            .favorites
+            .store
+            .session
+            .active_favorites()
             .iter()
             .enumerate()
             .map(|(index, link)| self.tile(index, link, cx))

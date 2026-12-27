@@ -1,7 +1,6 @@
 use serde::Deserialize;
 
-use super::clock::Epoch;
-use super::session::{FolderId, Link, Pane, Pinned, Section, Session, Space, SpaceId, Tab, TabId};
+use super::session::{FolderId, Pinned, Section, Session, Space, SpaceId, Tab, TabId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", content = "id", rename_all = "snake_case")]
@@ -112,106 +111,10 @@ impl Space {
         }
     }
 
-    fn settle_active(&mut self) {
+    pub(super) fn settle_active(&mut self) {
         if self.active.is_some_and(|id| self.tab(id).is_none()) {
             self.active = self.today.first().map(|tab| tab.id);
         }
-    }
-
-    pub fn unbookmark(&mut self, index: usize) -> bool {
-        if index >= self.favorites.len() {
-            return false;
-        }
-        let link = self.favorites.remove(index);
-        if let Some(tab) = self.favorite_tabs.remove(&link.url) {
-            self.open(tab);
-        }
-        true
-    }
-
-    pub fn favorite_tab(&mut self, id: TabId, slot: usize) -> bool {
-        let Some(tab) = self.tab(id) else {
-            return false;
-        };
-        if slot > self.favorites.len() || self.favorite_tabs.contains_key(tab.url()) {
-            return false;
-        }
-        let Some(tab) = self.remove(id) else {
-            return false;
-        };
-        let url = tab.url().to_owned();
-        if let Some(index) = self.favorites.iter().position(|link| link.url == url) {
-            self.move_favorite(index, slot);
-        } else {
-            let title = if tab.title().is_empty() {
-                url.clone()
-            } else {
-                tab.title().to_owned()
-            };
-            self.favorites.insert(
-                slot,
-                Link {
-                    url: url.clone(),
-                    title,
-                },
-            );
-        }
-        self.favorite_tabs.insert(url, tab);
-        true
-    }
-
-    pub fn place_favorite(&mut self, index: usize, spot: Spot, next: TabId, now: Epoch) -> bool {
-        let Some(link) = self.favorites.get(index) else {
-            return false;
-        };
-        let mut arranged = self.clone();
-        let existing = self
-            .pinned_tabs()
-            .into_iter()
-            .chain(&self.today)
-            .find(|tab| tab.url() == link.url);
-        let tab = match arranged.favorite_tabs.remove(&link.url) {
-            Some(tab) => tab,
-            None => match existing {
-                Some(tab) => {
-                    let Some(tab) = arranged.remove(tab.id) else {
-                        return false;
-                    };
-                    tab
-                }
-                None => Tab::new(
-                    next,
-                    Pane {
-                        url: link.url.clone(),
-                        title: link.title.clone(),
-                    },
-                    now,
-                ),
-            },
-        };
-        if arranged.insert(Pinned::Tab(tab), spot).is_none() {
-            return false;
-        }
-        arranged.favorites.remove(index);
-        *self = arranged;
-        true
-    }
-
-    pub fn move_favorite(&mut self, from: usize, slot: usize) -> bool {
-        let count = self.favorites.len();
-        if from >= count || slot > count {
-            return false;
-        }
-        let to = match slot > from {
-            true => slot - 1,
-            false => slot,
-        };
-        if to == from {
-            return false;
-        }
-        let favorite = self.favorites.remove(from);
-        self.favorites.insert(to, favorite);
-        true
     }
 
     pub fn arrange(&mut self, item: Item, spot: Spot) -> bool {
@@ -228,15 +131,108 @@ impl Space {
 }
 
 impl Session {
-    pub fn move_favorite(&mut self, space: SpaceId, url: &str, slot: usize) -> bool {
-        let Some(space) = self.space_mut(space) else {
+    pub fn favorite_tab(&mut self, id: TabId, slot: usize) -> bool {
+        let Some(space) = self.active_space() else {
             return false;
         };
-        let Some(from) = space.favorites.iter().position(|link| link.url == url) else {
+        let Some(tab) = space.tab(id) else {
             return false;
         };
-        let slot = slot.min(space.favorites.len());
-        space.move_favorite(from, slot)
+        let favorites = self.favorites_for(space);
+        if slot > favorites.len()
+            || favorites
+                .iter()
+                .any(|saved| saved.root_url() == tab.root_url())
+        {
+            return false;
+        }
+        let profile = space.profile.clone();
+        let Some(mut tab) = self.active_space_mut().and_then(|space| space.remove(id)) else {
+            return false;
+        };
+        tab.set_pinned(true);
+        self.favorites.entry(profile).or_default().insert(slot, tab);
+        true
+    }
+
+    pub fn place_favorite(&mut self, index: usize, spot: Spot) -> bool {
+        let Some(space) = self.active_space() else {
+            return false;
+        };
+        let target = space.id;
+        let valid = match spot {
+            Spot::Top(_) => true,
+            Spot::Before(item) | Spot::After(item) => {
+                space.today_index(item).is_some() || space.pins(item)
+            }
+            Spot::Into(folder) => space.folder(folder).is_some(),
+        };
+        if !valid {
+            return false;
+        }
+        self.take_favorite(target, index)
+            .is_some_and(|(space, tab)| space.insert(Pinned::Tab(tab), spot).is_some())
+    }
+
+    fn take_favorite(&mut self, target: SpaceId, index: usize) -> Option<(&mut Space, Tab)> {
+        let profile = self.space(target)?.profile.clone();
+        let favorites = self.favorites.get_mut(&profile)?;
+        favorites.get(index)?;
+        let tab = favorites.remove(index);
+        if favorites.is_empty() {
+            self.favorites.remove(&profile);
+        }
+        for space in &mut self.spaces {
+            if space.id != target {
+                space.leave(tab.id);
+            }
+        }
+        Some((self.space_mut(target)?, tab))
+    }
+
+    pub fn unbookmark(&mut self, target: SpaceId, index: usize) -> bool {
+        let Some((space, tab)) = self.take_favorite(target, index) else {
+            return false;
+        };
+        space.open(tab);
+        true
+    }
+
+    pub fn reorder_favorite(&mut self, from: usize, slot: usize) -> bool {
+        let Some(id) = self.active else {
+            return false;
+        };
+        self.reorder(id, from, slot)
+    }
+
+    fn reorder(&mut self, id: SpaceId, from: usize, slot: usize) -> bool {
+        let Some(space) = self.space(id) else {
+            return false;
+        };
+        let Some(favorites) = self.favorites.get_mut(&space.profile.clone()) else {
+            return false;
+        };
+        if from >= favorites.len() || slot > favorites.len() {
+            return false;
+        }
+        let to = if slot > from { slot - 1 } else { slot };
+        if from == to {
+            return false;
+        }
+        let tab = favorites.remove(from);
+        favorites.insert(to, tab);
+        true
+    }
+
+    pub fn move_favorite(&mut self, id: SpaceId, url: &str, slot: usize) -> bool {
+        let Some(space) = self.space(id) else {
+            return false;
+        };
+        let favorites = self.favorites_for(space);
+        let Some(from) = favorites.iter().position(|tab| tab.root_url() == url) else {
+            return false;
+        };
+        self.reorder(id, from, slot.min(favorites.len()))
     }
 
     pub fn arrange_pinned(&mut self, item: Item, spot: Spot) -> bool {
@@ -257,7 +253,11 @@ impl Session {
             .filter(|(index, _)| *index != target)
             .find_map(|(_, space)| {
                 let taken = space.take(item)?;
-                space.settle_active();
+                if let Some(id) = space.active
+                    && holds(std::slice::from_ref(&taken.1), Item::Tab(id))
+                {
+                    space.settle_active();
+                }
                 Some(taken)
             });
         let Some((section, entry)) = taken else {

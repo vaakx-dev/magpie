@@ -131,7 +131,7 @@ impl Browser {
         let (Some(tab), Some(section)) = (space.tab(id), space.section(id)) else {
             return Vec::new();
         };
-        let favorited = space.favorites.iter().any(|link| link.url == tab.url());
+        let favorited = self.store.session.favorite_index(id).is_some();
         let arrange = [
             Some(MenuRow::Entry(entry(
                 Icon::RotateCw,
@@ -157,19 +157,7 @@ impl Browser {
             self.split_action(id)
                 .map(|action| MenuRow::Entry(self.split_entry(action))),
             Some(MenuRow::Volume(id)),
-            Some(MenuRow::Entry(entry(
-                if tab.keep_loaded {
-                    Icon::LockOpen
-                } else {
-                    Icon::Lock
-                },
-                if tab.keep_loaded {
-                    "Allow Tab to Sleep"
-                } else {
-                    "Keep Loaded"
-                },
-                Action::ToggleKeepLoaded(id),
-            ))),
+            Some(MenuRow::Entry(Self::keep_loaded_entry(tab))),
             self.can_sleep(id, cx).then(|| {
                 MenuRow::Entry(entry(
                     Icon::Moon,
@@ -205,23 +193,40 @@ impl Browser {
         groups
     }
 
+    fn keep_loaded_entry(tab: &session::Tab) -> Entry {
+        let (icon, label) = if tab.keep_loaded {
+            (Icon::LockOpen, "Allow Tab to Sleep")
+        } else {
+            (Icon::Lock, "Keep Loaded")
+        };
+        entry(icon, label, Action::ToggleKeepLoaded(tab.id))
+    }
+
     fn favorite_groups(&self, index: usize) -> Vec<Group> {
-        let Some(link) = self.current().favorites.get(index) else {
+        let Some(tab) = self.store.session.active_favorites().get(index) else {
             return Vec::new();
         };
         let page = session::Pane {
-            url: link.url.clone(),
-            title: link.title.clone(),
+            url: tab.root_url().to_owned(),
+            title: tab.title().to_owned(),
         };
         let primary = [
+            tab.return_url().map(|_| {
+                entry(
+                    Icon::Home,
+                    "Return to Favorite URL",
+                    Action::ReturnToPin(tab.id),
+                )
+            }),
             Some(entry(
                 Icon::SquarePlus,
                 self.text(Text::OpenInNewTab),
                 Action::OpenFavorite(index),
             )),
             Some(self.split_entry(Action::Split(Partner::Page(page)))),
-            Some(self.copy_entry(&link.url)),
-            self.clean_copy_entry(&link.url),
+            Some(Self::keep_loaded_entry(tab)),
+            Some(self.copy_entry(tab.root_url())),
+            self.clean_copy_entry(tab.root_url()),
         ];
         vec![
             group(primary.into_iter().flatten().collect()),
@@ -538,8 +543,7 @@ impl Browser {
         let extra = [
             url.as_deref().map(|url| self.copy_entry(url)),
             url.as_deref().and_then(|url| {
-                let space = self.store.session.space_of(tab)?;
-                let tab = self.store.session.space(space)?.tab(tab)?;
+                let tab = self.store.session.tab(tab)?;
                 self.play_later_entry(url, tab.title())
             }),
             (playback == Playback::Paused).then(|| {

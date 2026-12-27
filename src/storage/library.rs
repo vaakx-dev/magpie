@@ -118,10 +118,10 @@ impl Store {
                 }
             }
             Section::Bookmarks => {
+                for tab in self.session.active_favorites() {
+                    add(tab.title(), tab.root_url(), Target::Page);
+                }
                 for space in &self.session.spaces {
-                    for link in &space.favorites {
-                        add(&link.title, &link.url, Target::Page);
-                    }
                     for tab in space.pinned_tabs() {
                         add(
                             tab.title(),

@@ -180,7 +180,7 @@
       },
       detail: link.host,
       buttons: [iconButton("close", "Remove from Favorites", () => removeFavorite(space, link.url))],
-      open: () => send("open_url", { url: link.url }),
+      open: () => send("focus_tab", { tab: link.id }),
       moves: {
         back: index > 0 ? () => moveFavorite(space, link.url, index - 1) : null,
         forward: index < last ? () => moveFavorite(space, link.url, index + 2) : null,
@@ -294,7 +294,7 @@
     const favorites = space.favorites.filter((link) => matches(search.value, link.title, link.url));
     const pinned = visible(space.pinned);
     return [
-      block("Favorites", favorites.length ? [element("ul", { className: "favorites" }, favorites.map((link) => favorite(space, link)))] : [], "No Favorites in this Space."),
+      block("Favorites", favorites.length ? [element("ul", { className: "favorites" }, favorites.map((link) => favorite(space, link)))] : [], "No Favorites in this Profile."),
       block("Pinned Tabs & Folders", pinned.length ? [pinnedList(space, pinned, "list")] : [], "No pinned tabs in this Space."),
     ];
   };

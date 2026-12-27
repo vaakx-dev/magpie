@@ -2,7 +2,7 @@ use gpui::{Context, Div, div, prelude::*, px, rgba};
 
 use super::{browser::Browser, frame, icon::Icon};
 
-use crate::storage::session::{Link, Session, Space, SpaceId, SpaceTheme};
+use crate::storage::session::{Link, Session, Space, SpaceId, SpaceTheme, Tab, TabId};
 
 pub struct Theme {
     pub name: &'static str,
@@ -54,37 +54,46 @@ pub fn space(id: SpaceId, theme: &Theme) -> Space {
     Space::new(id, theme.name, theme.name)
 }
 
-fn default_favorites() -> Vec<Link> {
-    FAVORITES
-        .iter()
-        .map(|(title, url)| Link {
-            url: (*url).to_owned(),
-            title: (*title).to_owned(),
-        })
-        .collect()
-}
-
-fn seed(session: &mut Session) {
+fn seed(session: &mut Session, private: bool) {
     session.spaces = THEMES
         .iter()
         .take(SEEDED_SPACES)
         .zip(1..)
-        .map(|(theme, id)| Space {
-            favorites: default_favorites(),
-            ..space(SpaceId(id), theme)
+        .map(|(theme, id)| space(SpaceId(id), theme))
+        .collect();
+    if private || !session.favorites.is_empty() {
+        return;
+    }
+    let favorites = FAVORITES
+        .iter()
+        .zip(1..)
+        .map(|((title, url), id)| {
+            Tab::favorite(
+                TabId(id),
+                Link {
+                    url: (*url).to_owned(),
+                    title: (*title).to_owned(),
+                },
+            )
         })
         .collect();
+    session.favorites.insert(Default::default(), favorites);
 }
 
-pub fn prepare(session: &mut Session) {
+pub fn prepare(session: &mut Session, private: bool) {
     if session.spaces.is_empty() {
-        seed(session);
+        seed(session, private);
     }
     if session.active_space().is_none() {
         session.active = session.spaces.first().map(|space| space.id);
     }
     for space in &mut session.spaces {
-        if space.active_tab().is_none() {
+        if space.active_tab().is_none()
+            && !session
+                .favorites
+                .get(&space.profile)
+                .is_some_and(|tabs| tabs.iter().any(|tab| Some(tab.id) == space.active))
+        {
             space.active = space.today.first().map(|tab| tab.id);
         }
     }
@@ -142,4 +151,20 @@ impl Browser {
         });
         div().flex().justify_between().px_1().children(swatches)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn startup_keeps_shared_favorite_focus_and_leaves_private_spaces_empty() {
+    let mut regular = Session::default();
+    prepare(&mut regular, false);
+    let id = regular.active_favorites()[0].id;
+    regular.active = Some(regular.spaces[1].id);
+    regular.spaces[1].active = Some(id);
+    prepare(&mut regular, false);
+    assert_eq!(regular.active_tab().map(|tab| tab.id), Some(id));
+    let mut private = Session::default();
+    prepare(&mut private, true);
+    assert!(private.active_space().is_some());
+    assert!(private.active_favorites().is_empty());
 }

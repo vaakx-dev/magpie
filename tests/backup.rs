@@ -23,10 +23,13 @@ fn tab(id: u64, url: &str) -> Tab {
 
 fn session() -> Session {
     let mut space = Space::new(SpaceId(3), "Reading", "Reading");
-    space.favorites.push(Link {
-        url: "https://news.example.com/".to_owned(),
-        title: "News".to_owned(),
-    });
+    let favorite = Tab::favorite(
+        TabId(3),
+        Link {
+            url: "https://news.example.com/".to_owned(),
+            title: "News".to_owned(),
+        },
+    );
     let mut folder = Folder::new(FolderId(7), "Recipes");
     folder
         .items
@@ -35,6 +38,7 @@ fn session() -> Session {
     space.today.push(tab(1, "https://today.example.com/"));
     space.active = Some(TabId(1));
     Session {
+        favorites: [(Default::default(), vec![favorite])].into(),
         spaces: vec![space],
         active: Some(SpaceId(3)),
     }
@@ -111,8 +115,8 @@ fn restored_tabs_never_share_an_id_with_an_archived_tab() {
     store.replace_session(session());
 
     let space = &store.session.spaces[0];
-    let ids: Vec<TabId> = space.tabs().map(|tab| tab.id).collect();
-    assert_eq!(ids.len(), 2);
+    let ids: Vec<TabId> = store.session.tabs().map(|tab| tab.id).collect();
+    assert_eq!(ids.len(), 3);
     assert!(ids.iter().all(|id| !archived.contains(id)));
     assert_eq!(
         space.active_tab().unwrap().url(),

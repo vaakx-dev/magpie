@@ -232,16 +232,15 @@ impl Browser {
     }
 
     fn favorited(&self) -> bool {
-        let space = self.current();
-        space.active_tab().is_some_and(|tab| {
-            let url = &tab.focused().url;
-            space.favorites.iter().any(|link| &link.url == url)
-        })
+        self.current()
+            .active
+            .and_then(|id| self.store.session.favorite_index(id))
+            .is_some()
     }
 
     fn favorite_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = self.colors();
-        let open = self.current().active_tab().is_some();
+        let open = self.store.session.active_tab().is_some();
         let star: Hsla = match (open, self.favorited()) {
             (false, _) => rgba(colors.faint).into(),
             (true, true) => rgba(colors.text).into(),
@@ -337,7 +336,7 @@ impl Browser {
                 break;
             }
             let kind = match (result.source, result.tab) {
-                (Source::OpenTab, Some(id)) => SuggestionKind::OpenTab(id),
+                (Source::OpenTab | Source::Favorite, Some(id)) => SuggestionKind::OpenTab(id),
                 _ => match Url::parse(&result.url) {
                     Ok(url) => SuggestionKind::Page(url),
                     Err(_) => continue,

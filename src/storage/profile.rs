@@ -10,7 +10,7 @@ const MAX_NAME_CHARS: usize = 40;
 const ID_SYMBOLS: [char; 11] = ['#', '@', '$', '(', ')', '+', '-', '_', '~', '.', ' '];
 const ID_FORBIDDEN_ENDINGS: [char; 2] = ['.', ' '];
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ProfileId(String);
 

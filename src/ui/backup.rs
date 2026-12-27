@@ -46,6 +46,14 @@ impl Browser {
     }
 
     pub(super) fn import_backup(&self, view: WeakEntity<WebView>, cx: &mut Context<Self>) {
+        if self.store.role().private() {
+            reply(
+                &view,
+                &failed("Open a regular window to restore a backup.".into()),
+                &mut cx.to_async(),
+            );
+            return;
+        }
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,

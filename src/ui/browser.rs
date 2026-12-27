@@ -193,7 +193,8 @@ impl Browser {
         config: Config,
         cx: &mut Context<Self>,
     ) -> Self {
-        space::prepare(&mut store.session);
+        let private = store.role().private();
+        space::prepare(&mut store.session, private);
         let favicon_cache = store.favicons();
         let thumbnails = Thumbnails::new(store.thumbnails());
         let slide = Slide::new(config.settings.layout.sidebar);
@@ -380,7 +381,8 @@ impl Browser {
         self.preview
             .iter()
             .chain(
-                self.current()
+                self.store
+                    .session
                     .active_tab()
                     .filter(|_| self.preview.is_none())
                     .and_then(|tab| self.live.get(&tab.id))
@@ -394,7 +396,7 @@ impl Browser {
         if let Some(preview) = &self.preview {
             return Some(&preview.view);
         }
-        let tab = self.current().active_tab()?;
+        let tab = self.store.session.active_tab()?;
         let panes = self.live.get(&tab.id)?;
         panes.get(tab.focused_index()).map(|pane| &pane.view)
     }
@@ -424,7 +426,7 @@ impl Browser {
     fn visibility(&self, tab: TabId, index: usize, view: EntityId) -> Visibility {
         let shown =
             self.preview.is_none() && self.onboarding.is_none() && self.fullscreen.shows(view);
-        let Some(active) = self.current().active_tab().filter(|_| shown) else {
+        let Some(active) = self.store.session.active_tab().filter(|_| shown) else {
             return Visibility::Hidden;
         };
         match (tab == active.id, index == active.focused_index()) {
@@ -466,7 +468,8 @@ impl Browser {
     }
 
     pub(super) fn split_active(&self) -> bool {
-        self.current()
+        self.store
+            .session
             .active_tab()
             .is_some_and(|tab| tab.panes().len() > 1)
     }
@@ -894,10 +897,10 @@ impl Browser {
             self.dismiss_preview(cx);
             return;
         }
-        let Some(tab) = self.current().active_tab() else {
+        let Some(tab) = self.store.session.active_tab() else {
             return;
         };
-        if self.split_active() {
+        if tab.panes().len() > 1 && !self.store.session.is_favorite(tab.id) {
             self.close_pane(tab.focused_index(), cx);
             return;
         }

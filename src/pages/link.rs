@@ -1,10 +1,11 @@
 use serde::Serialize;
 use url::Url;
 
-use crate::storage::session::Link;
+use crate::storage::session::{Tab, TabId};
 
 #[derive(Serialize)]
 pub(super) struct Shortcut<'a> {
+    id: TabId,
     url: &'a str,
     title: &'a str,
     host: String,
@@ -17,13 +18,13 @@ pub(super) fn host(url: &str) -> String {
         .unwrap_or_else(|| url.to_owned())
 }
 
-pub(super) fn shortcuts(links: &[Link]) -> Vec<Shortcut<'_>> {
-    links
-        .iter()
-        .map(|link| Shortcut {
-            url: &link.url,
-            title: &link.title,
-            host: host(&link.url),
+pub(super) fn shortcuts(tabs: &[Tab]) -> Vec<Shortcut<'_>> {
+    tabs.iter()
+        .map(|tab| Shortcut {
+            id: tab.id,
+            url: tab.root_url(),
+            title: tab.title(),
+            host: host(tab.root_url()),
         })
         .collect()
 }

@@ -24,7 +24,7 @@ use crate::{
         closed::Closed,
         profile::ProfileId,
         search::{OpenTab, SearchResult},
-        session::{self, Direction, Folder, Link, PaneSide, Pinned, Section, SpaceId, Tab, TabId},
+        session::{self, Direction, Folder, PaneSide, Pinned, Section, SpaceId, Tab, TabId},
     },
     webview::{Event, Opening, Visit, WebView},
 };
@@ -84,16 +84,10 @@ impl Browser {
     }
 
     fn pinned(&self, id: TabId) -> bool {
-        let session = &self.store.session;
-        session
-            .space_of(id)
-            .and_then(|space| session.space(space))
-            .is_some_and(|space| space.section(id) == Some(Section::Pinned))
-    }
-
-    fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
-        let space = self.store.session.space_of(id)?;
-        self.store.session.space_mut(space)?.tab_mut(id)
+        self.store
+            .session
+            .tab(id)
+            .is_some_and(|tab| tab.pinned_url().is_some())
     }
 
     pub(super) fn pane(
@@ -174,7 +168,12 @@ impl Browser {
             url: visit.url.to_string(),
             title: visit.title.clone(),
         };
-        let Some(stored) = self.tab_mut(id).and_then(|tab| tab.pane_mut(index)) else {
+        let Some(stored) = self
+            .store
+            .session
+            .tab_mut(id)
+            .and_then(|tab| tab.pane_mut(index))
+        else {
             return;
         };
         if *stored == pane {
@@ -195,21 +194,15 @@ impl Browser {
             }
             return;
         }
-        let Some((space, tab)) = self
-            .store
-            .session
-            .spaces
-            .iter()
-            .find_map(|space| Some((space, space.tab(id)?)))
-        else {
+        let session = &self.store.session;
+        let (Some(profile), Some(tab)) = (session.profile_of(id), session.tab(id)) else {
             return;
         };
-        let profile = space.profile.clone();
         let volume = crate::webview::Volume::new(tab.volume());
         let stored = tab.panes().to_vec();
         let panes = stored
             .iter()
-            .map(|pane| self.pane(pane, &profile, volume, cx))
+            .map(|pane| self.pane(pane, profile, volume, cx))
             .collect();
         self.live.insert(id, panes);
     }
@@ -246,15 +239,13 @@ impl Browser {
     }
 
     pub(super) fn activate(&mut self, id: TabId, cx: &mut Context<Self>) {
-        let Some(space) = self.store.session.space_of(id) else {
+        if !self.store.session.activate(id, Epoch::now()) {
             return;
-        };
-        self.store.session.active = Some(space);
+        }
         self.preview = None;
         self.popover = None;
         self.stop_editing_address(cx);
         self.close_current_tab_palette(cx);
-        self.current_mut().activate(id, Epoch::now());
         self.player.activated(id);
         self.wake(id, cx);
         self.save_session();
@@ -268,11 +259,11 @@ impl Browser {
     }
 
     pub(super) fn next_tab(&mut self, _: &NextTab, _: &mut Window, cx: &mut Context<Self>) {
-        self.activate_some(self.current().cycled(Direction::Forward), cx);
+        self.activate_some(self.store.session.cycled(Direction::Forward), cx);
     }
 
     pub(super) fn previous_tab(&mut self, _: &PreviousTab, _: &mut Window, cx: &mut Context<Self>) {
-        self.activate_some(self.current().cycled(Direction::Backward), cx);
+        self.activate_some(self.store.session.cycled(Direction::Backward), cx);
     }
 
     pub(super) fn select_tab(
@@ -281,7 +272,7 @@ impl Browser {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.activate_some(self.current().tab_at(*position), cx);
+        self.activate_some(self.store.session.tab_at(*position), cx);
     }
 
     fn add_tab(&mut self, url: Url) -> TabId {
@@ -307,17 +298,20 @@ impl Browser {
     }
 
     pub(super) fn open_favorite(&mut self, index: usize, target: Target, cx: &mut Context<Self>) {
-        let link = self.current().favorites.get(index);
-        if target == Target::Current
-            && let Some(tab) = link.and_then(|link| self.current().favorite_tabs.get(&link.url))
-        {
-            self.activate(tab.id, cx);
-            return;
-        }
-        let Some(url) = link.and_then(|link| Url::parse(&link.url).ok()) else {
+        let Some(tab) = self.store.session.active_favorites().get(index) else {
             return;
         };
-        self.open(url, target, cx);
+        if target != Target::Current {
+            if let Ok(url) = Url::parse(tab.root_url()) {
+                self.open(url, target, cx);
+            }
+            return;
+        }
+        if self.current().active == Some(tab.id) && tab.return_url().is_some() {
+            self.return_to_pin(tab.id, cx);
+            return;
+        }
+        self.activate(tab.id, cx);
     }
 
     pub(super) fn show_active(&mut self, cx: &mut Context<Self>) {
@@ -435,7 +429,7 @@ impl Browser {
     }
 
     fn navigate_pin(&mut self, id: TabId, url: Url, cx: &mut Context<Self>) {
-        if let Some(tab) = self.current().tab(id)
+        if let Some(tab) = self.store.session.tab(id)
             && let Some(pane) = self
                 .live
                 .get(&id)
@@ -448,13 +442,13 @@ impl Browser {
     }
 
     pub(super) fn return_to_pin(&mut self, id: TabId, cx: &mut Context<Self>) {
-        if let Some(url) = self.current_mut().tab_mut(id).and_then(Tab::reset_to_pin) {
+        if let Some(url) = self.store.session.tab_mut(id).and_then(Tab::reset_to_pin) {
             self.navigate_pin(id, url, cx);
         }
     }
 
     pub(super) fn close(&mut self, id: TabId, cx: &mut Context<Self>) {
-        match self.current_mut().close(id) {
+        match self.store.session.close(id) {
             Some(session::Close::Return(url)) => return self.navigate_pin(id, url, cx),
             Some(session::Close::Remove(tab)) => self.closed.push(Closed {
                 tab,
@@ -602,45 +596,41 @@ impl Browser {
     }
 
     pub(super) fn toggle_favorite_of(&mut self, id: TabId, cx: &mut Context<Self>) {
-        let Some(pane) = self.current().tab(id).map(|tab| tab.focused().clone()) else {
+        if let Some(index) = self.store.session.favorite_index(id) {
+            self.remove_favorite(index, cx);
             return;
-        };
-        let favorites = &mut self.current_mut().favorites;
-        match favorites.iter().position(|link| link.url == pane.url) {
-            Some(index) => {
-                self.current_mut().unbookmark(index);
-            }
-            None => favorites.push(Link {
-                title: pane_label(&pane),
-                url: pane.url,
-            }),
         }
-        self.bookmarks_changed(cx);
-        cx.notify();
-    }
-
-    pub(super) fn remove_favorite(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.current_mut().unbookmark(index) {
+        let slot = self.store.session.active_favorites().len();
+        if self.store.session.favorite_tab(id, slot) {
             self.bookmarks_changed(cx);
             cx.notify();
         }
     }
 
+    pub(super) fn remove_favorite(&mut self, index: usize, cx: &mut Context<Self>) {
+        let space = self.current().id;
+        self.edit_session(|session| session.unbookmark(space, index), cx);
+    }
+
     pub(super) fn remove_favorite_in(&mut self, space: SpaceId, url: &str, cx: &mut Context<Self>) {
-        let Some(space) = self.store.session.space_mut(space) else {
+        let session = &self.store.session;
+        let Some(target) = session.space(space) else {
             return;
         };
-        if let Some(index) = space.favorites.iter().position(|link| link.url == url) {
-            space.unbookmark(index);
+        if let Some(index) = session
+            .favorites_for(target)
+            .iter()
+            .position(|tab| tab.root_url() == url)
+        {
+            self.edit_session(|session| session.unbookmark(space, index), cx);
         }
-        self.bookmarks_changed(cx);
-        cx.notify();
     }
 
     pub(super) fn duplicate(&mut self, id: TabId, cx: &mut Context<Self>) {
         let copy_id = self.store.next_tab_id();
         let Some(copy) = self
-            .current()
+            .store
+            .session
             .tab(id)
             .map(|tab| tab.duplicate(copy_id, Epoch::now()))
         else {
@@ -699,7 +689,7 @@ impl Browser {
         mut session: session::Session,
         cx: &mut Context<Self>,
     ) {
-        space::prepare(&mut session);
+        space::prepare(&mut session, self.store.role().private());
         self.store.replace_session(session);
         self.drop_closed_panes(cx);
     }

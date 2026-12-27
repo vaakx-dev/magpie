@@ -20,7 +20,7 @@ use crate::{
     locale::Text,
     storage::{
         history::Visit,
-        session::{Folder, FolderId, Link, Pinned, Tab},
+        session::{Folder, FolderId, Pinned, Tab},
     },
     zoom::{Step, Zoom},
 };
@@ -735,9 +735,9 @@ impl Browser {
             .child(self.item(REOPEN_ALL_TABS, cx))
     }
 
-    fn favorite_row(&self, index: usize, link: &Link, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn favorite_row(&self, index: usize, tab: &Tab, cx: &mut Context<Self>) -> Stateful<Div> {
         let row =
-            entry(self.favicon(&link.url, cx), link.title.clone()).id(("menu-favorite", index));
+            entry(self.favicon(tab.root_url(), cx), tab_title(tab)).id(("menu-favorite", index));
         self.pick(
             row,
             move |browser, _, cx| browser.open_favorite(index, Target::Current, cx),
@@ -770,8 +770,10 @@ impl Browser {
     fn bookmarks_view(&self, cx: &mut Context<Self>) -> Div {
         let colors = self.colors();
         let space = self.current();
-        let favorites: Vec<Stateful<Div>> = space
-            .favorites
+        let favorites: Vec<Stateful<Div>> = self
+            .store
+            .session
+            .active_favorites()
             .iter()
             .enumerate()
             .map(|(index, link)| self.favorite_row(index, link, cx))

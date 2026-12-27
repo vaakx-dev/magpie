@@ -13,8 +13,9 @@ impl Browser {
     pub(super) fn top_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = self.colors();
         let tabs = self
-            .current()
-            .tabs()
+            .store
+            .session
+            .visible_tabs()
             .map(|tab| {
                 let id = tab.id;
                 let active = self.current().active == Some(id);
