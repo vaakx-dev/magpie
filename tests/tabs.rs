@@ -4,8 +4,8 @@ use magpie::storage::arrange::{Item, Spot};
 use magpie::storage::clock::Epoch;
 use magpie::storage::closed::{CAPACITY, Closed, Stack};
 use magpie::storage::session::{
-    Direction, Folder, FolderId, Link, Pane, Pinned, Position, Section, Session, Space, SpaceId,
-    Tab, TabId,
+    Close, Direction, Folder, FolderId, Link, Pane, PaneSide, Pinned, Position, Section, Session,
+    Space, SpaceId, Tab, TabId,
 };
 use magpie::webview::sleep::{Activity, IDLE_BEFORE_SLEEP};
 use magpie::webview::{Audio, Visibility};
@@ -165,6 +165,7 @@ fn folders_reorder_but_never_land_in_today_or_inside_themselves() {
 #[test]
 fn tabs_and_folders_move_to_another_space_keeping_their_section() {
     let mut session = Session {
+        favorites: Default::default(),
         spaces: vec![space(), Space::new(SpaceId(2), "Home", "Personal")],
         active: Some(SpaceId(1)),
     };
@@ -212,36 +213,51 @@ fn only_hidden_silent_tabs_idle_past_the_threshold_fall_asleep() {
     assert!(!activity(Visibility::Hidden, PLAYING_MUTED, long).drowsy(IDLE_BEFORE_SLEEP));
 }
 
-fn favorite_titles(space: &Space) -> String {
-    let titles: Vec<&str> = space
-        .favorites
+fn session() -> Session {
+    Session {
+        spaces: vec![space()],
+        active: Some(SpaceId(1)),
+        ..Session::default()
+    }
+}
+
+fn favorite_titles(session: &Session) -> String {
+    session
+        .active_favorites()
         .iter()
-        .map(|link| link.title.as_str())
-        .collect();
-    titles.join(" ")
+        .map(Tab::title)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[test]
 fn favorites_move_to_the_slot_they_are_dropped_on() {
-    let mut space = Space::new(SpaceId(1), "Work", "Work");
-    space.favorites = ["A", "B", "C", "D"]
-        .map(|title| Link {
-            url: format!("https://{title}.example.com/"),
-            title: title.to_owned(),
+    let mut session = session();
+    let favorites = ["A", "B", "C", "D"]
+        .into_iter()
+        .zip(7..)
+        .map(|(title, id)| {
+            Tab::favorite(
+                TabId(id),
+                Link {
+                    url: format!("https://{title}.example.com/"),
+                    title: title.to_owned(),
+                },
+            )
         })
-        .to_vec();
-
-    assert!(space.move_favorite(0, 3));
-    assert_eq!(favorite_titles(&space), "B C A D");
-    assert!(space.move_favorite(3, 0));
-    assert_eq!(favorite_titles(&space), "D B C A");
-    assert!(space.move_favorite(1, 4));
-    assert_eq!(favorite_titles(&space), "D C A B");
-    assert!(!space.move_favorite(2, 2));
-    assert!(!space.move_favorite(2, 3));
-    assert!(!space.move_favorite(4, 0));
-    assert!(!space.move_favorite(0, 5));
-    assert_eq!(favorite_titles(&space), "D C A B");
+        .collect();
+    session.favorites.insert(Default::default(), favorites);
+    assert!(session.reorder_favorite(0, 3));
+    assert_eq!(favorite_titles(&session), "B C A D");
+    assert!(session.reorder_favorite(3, 0));
+    assert_eq!(favorite_titles(&session), "D B C A");
+    assert!(session.reorder_favorite(1, 4));
+    assert_eq!(favorite_titles(&session), "D C A B");
+    assert!(!session.reorder_favorite(2, 2));
+    assert!(!session.reorder_favorite(2, 3));
+    assert!(!session.reorder_favorite(4, 0));
+    assert!(!session.reorder_favorite(0, 5));
+    assert_eq!(favorite_titles(&session), "D C A B");
 }
 
 #[test]
@@ -308,57 +324,64 @@ fn an_empty_space_has_no_tab_to_cycle_or_jump_to() {
 
 #[test]
 fn favorite_drag_preserves_active_tab_across_all_sections_and_restore() {
-    let mut space = space();
+    let mut session = session();
     let id = TabId(4);
-    assert!(space.favorite_tab(id, 0));
-    assert_eq!(space.active_tab(), Some(&tab(4)));
-    assert_eq!(today(&space), [5, 6]);
-    let mut restored: Space =
-        serde_json::from_str(&serde_json::to_string(&space).unwrap()).unwrap();
-    assert!(restored.place_favorite(0, Spot::Into(FolderId(11)), TabId(7), START));
-    assert_eq!(outline(&restored.pinned), "1 [2 [3 4]]");
+    assert!(session.favorite_tab(id, 0));
+    assert_eq!(session.active_tab().unwrap().id, id);
+    assert_eq!(
+        session.active_tab().unwrap().pinned_url(),
+        Some(tab(4).url())
+    );
+    assert_eq!(today(&session.spaces[0]), [5, 6]);
+    let mut restored: Session =
+        serde_json::from_str(&serde_json::to_string(&session).unwrap()).unwrap();
+    assert_eq!(restored, session);
+    assert!(restored.place_favorite(0, Spot::Into(FolderId(11))));
+    assert_eq!(outline(&restored.spaces[0].pinned), "1 [2 [3 4]]");
     assert!(restored.favorite_tab(id, 0));
-    assert!(restored.place_favorite(0, Spot::Top(Section::Today), TabId(8), START));
-    assert_eq!(restored, self::space());
+    assert!(restored.place_favorite(0, Spot::Top(Section::Today)));
+    assert_eq!(restored, self::session());
 }
 
 #[test]
-fn favorite_drag_reuses_existing_tab_and_rejects_invalid_target_atomically() {
-    let mut space = space();
-    space.favorites.push(Link {
-        url: tab(2).url().to_owned(),
-        title: "Docs".into(),
-    });
-    let before = space.clone();
-    assert!(!space.place_favorite(0, Spot::Into(FolderId(99)), TabId(7), START));
-    assert_eq!(space, before);
-    assert!(space.place_favorite(0, Spot::Top(Section::Today), TabId(7), START));
-    assert_eq!(today(&space), [2, 4, 5, 6]);
-    assert!(space.favorites.is_empty());
-    assert_eq!(space.tabs().count(), 6);
+fn favorite_drag_keeps_existing_tab_and_rejects_invalid_target_atomically() {
+    let mut session = session();
+    assert!(session.favorite_tab(TabId(2), 0));
+    let before = session.clone();
+    assert!(!session.place_favorite(0, Spot::Into(FolderId(99))));
+    assert_eq!(session, before);
+    assert!(session.place_favorite(0, Spot::Top(Section::Today)));
+    assert_eq!(today(&session.spaces[0]), [2, 4, 5, 6]);
+    assert!(session.active_favorites().is_empty());
+    assert_eq!(session.tabs().count(), 6);
 }
 
 #[test]
-fn favorite_drag_materializes_a_link_once_and_keeps_its_identity_after_navigation() {
-    let mut space = space();
-    space.favorites.push(Link {
-        url: "https://docs.example/".into(),
-        title: "Docs".into(),
-    });
+fn favorite_drag_keeps_its_identity_after_navigation_and_clears_stale_focus() {
+    let mut session = session();
+    session.spaces.push(Space::new(SpaceId(2), "Other", "Work"));
     let id = TabId(7);
-    assert!(space.place_favorite(0, Spot::Top(Section::Pinned), id, START));
-    assert_eq!(space.tab(id).unwrap().title(), "Docs");
-    assert!(space.favorite_tab(id, 0));
-    space.tab_mut(id).unwrap().pane_mut(0).unwrap().url = "https://docs.example/guide".into();
-    assert!(space.place_favorite(0, Spot::After(Item::Tab(TabId(4))), TabId(8), START));
-    assert_eq!(today(&space), [4, 7, 5, 6]);
-    assert_eq!(space.tab(id).unwrap().url(), "https://docs.example/guide");
-    assert_eq!(space.tabs().count(), 7);
+    session.spaces[0].open(tab(7));
+    assert!(session.favorite_tab(id, 0));
+    assert!(session.place_favorite(0, Spot::Top(Section::Pinned)));
+    session.tab_mut(id).unwrap().pane_mut(0).unwrap().url = "https://docs.example/guide".into();
+    assert!(session.favorite_tab(id, 0));
+    session.active = Some(SpaceId(2));
+    assert!(session.activate(id, START));
+    assert_eq!(session.active, Some(SpaceId(2)));
+    assert_eq!(session.active_tab().unwrap().root_url(), tab(7).url());
+    session.active = Some(SpaceId(1));
+    assert!(session.place_favorite(0, Spot::After(Item::Tab(TabId(4)))));
+    assert_eq!(today(&session.spaces[0]), [4, 7, 5, 6]);
+    assert_eq!(session.spaces[1].active, None);
+    assert_eq!(session.tab(id).unwrap().url(), "https://docs.example/guide");
+    assert_eq!(session.tabs().count(), 7);
 }
 
 #[test]
 fn sidebar_swipes_stop_at_the_first_and_last_space() {
     let mut session = Session {
+        favorites: Default::default(),
         spaces: [7, 2, 5]
             .map(|id| Space::new(SpaceId(id), "Work", "Work"))
             .into(),
@@ -379,17 +402,43 @@ fn sidebar_swipes_stop_at_the_first_and_last_space() {
 }
 
 #[test]
+fn closing_a_split_favorite_closes_focus_before_resetting_then_leaving() {
+    let mut session = session();
+    let id = TabId(4);
+    assert!(session.favorite_tab(id, 0));
+    let favorite = session.tab_mut(id).unwrap();
+    favorite.pane_mut(0).unwrap().url = "https://other.example/article".into();
+    favorite.place_pane(PaneSide::Right, tab(7).focused().clone());
+    let focus = session.active_tab().unwrap().split_focus().unwrap();
+    let closed = session.remove_pane(focus, TabId(8), START).unwrap();
+    assert_eq!(closed.url(), tab(7).url());
+    let remaining = session.active_tab().unwrap();
+    assert_eq!(remaining.split_focus(), None);
+    assert_eq!(remaining.url(), "https://other.example/article");
+    assert!(matches!(session.close(id), Some(Close::Return(url)) if url.as_str() == tab(4).url()));
+    assert_eq!(session.active_tab().unwrap().id, id);
+    assert!(matches!(session.close(id), Some(Close::Leave)));
+    assert_ne!(session.active_tab().map(|tab| tab.id), Some(id));
+    assert!(session.is_favorite(id));
+}
+
+#[test]
 fn closing_a_dragged_favorite_leaves_it_available_and_unbookmarking_unpins_it() {
-    let mut space = space();
+    let mut session = session();
     let id = TabId(1);
-    assert!(space.activate(id, START));
-    assert!(space.favorite_tab(id, 0));
+    assert!(session.activate(id, START));
+    assert!(session.favorite_tab(id, 0));
+    session.tab_mut(id).unwrap().pane_mut(0).unwrap().url = "https://other.example/".into();
+    assert!(
+        matches!(session.close(id),Some(magpie::storage::session::Close::Return(url)) if url.as_str()==tab(1).url())
+    );
+    assert_eq!(session.active_tab().unwrap().url(), tab(1).url());
     assert!(matches!(
-        space.close(id),
+        session.close(id),
         Some(magpie::storage::session::Close::Leave)
     ));
-    assert_eq!(space.active, Some(TabId(4)));
-    assert!(space.unbookmark(0));
-    assert_eq!(space.section(id), Some(Section::Today));
-    assert_eq!(space.tab(id).unwrap().pinned_url(), None);
+    assert_eq!(session.spaces[0].active, Some(TabId(4)));
+    assert!(session.unbookmark(SpaceId(1), 0));
+    assert_eq!(session.spaces[0].section(id), Some(Section::Today));
+    assert_eq!(session.tab(id).unwrap().pinned_url(), None);
 }

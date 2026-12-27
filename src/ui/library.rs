@@ -144,7 +144,7 @@ impl Browser {
     }
 
     fn save_button(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let tab = self.current().active_tab()?;
+        let tab = self.store.session.active_tab()?;
         let link = self.store.play_later_link(tab.url(), tab.title())?;
         Some(
             text_button("save-later", "Save current tab", self.colors()).on_click(cx.listener(
@@ -184,9 +184,7 @@ impl Browser {
         let existing = self
             .store
             .session
-            .spaces
-            .iter()
-            .flat_map(|space| space.tabs())
+            .tabs()
             .find(|tab| self.media_url(tab.id, cx).as_deref() == Some(url))
             .map(|tab| tab.id);
         if let Some(id) = existing {
@@ -200,8 +198,9 @@ impl Browser {
             return;
         }
         let open = self
-            .current()
-            .tabs()
+            .store
+            .session
+            .visible_tabs()
             .find(|tab| tab.url() == url)
             .map(|tab| tab.id);
         if let Some(id) = open {

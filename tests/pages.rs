@@ -11,7 +11,8 @@ use magpie::{
         clock::Epoch,
         history::History,
         session::{
-            Folder, FolderId, Link, Pane, Pinned, Section, Session, Space, SpaceId, Tab, TabId,
+            FavoriteEdit, Folder, FolderId, Link, Pane, Pinned, Section, Session, Space, SpaceId,
+            Tab, TabId,
         },
     },
 };
@@ -128,9 +129,12 @@ fn pinned_tab(id: u64, url: &str, title: &str) -> Pinned {
     Pinned::tab(Tab::new(TabId(id), pane, Epoch(0)))
 }
 
+fn mail() -> Tab {
+    Tab::favorite(TabId(1), link("https://mail.example.com/inbox", "Mail"))
+}
+
 fn work_space() -> Space {
     let mut space = Space::new(SpaceId(2), "Work", "blue");
-    space.favorites = vec![link("https://mail.example.com/inbox", "Mail")];
     let mut folder = Folder::new(FolderId(5), "Docs");
     folder.collapsed = true;
     folder.items = vec![pinned_tab(9, "https://docs.example.com/", "Docs home")];
@@ -144,6 +148,7 @@ fn work_space() -> Space {
 #[test]
 fn bookmarks_list_every_space_with_favorites_and_nested_pinned_items() {
     let session = Session {
+        favorites: [(Default::default(), vec![mail()])].into(),
         spaces: vec![Space::new(SpaceId(1), "Personal", "teal"), work_space()],
         active: Some(SpaceId(2)),
     };
@@ -153,12 +158,12 @@ fn bookmarks_list_every_space_with_favorites_and_nested_pinned_items() {
         json!({
             "active": 2,
             "spaces": [
-                { "id": 1, "name": "Personal", "favorites": [], "pinned": [] },
+                { "id": 1, "name": "Personal", "favorites": [{ "id": 1, "url": "https://mail.example.com/inbox", "title": "Mail", "host": "mail.example.com" }], "pinned": [] },
                 {
                     "id": 2,
                     "name": "Work",
                     "favorites": [
-                        { "url": "https://mail.example.com/inbox", "title": "Mail", "host": "mail.example.com" },
+                        { "id": 1, "url": "https://mail.example.com/inbox", "title": "Mail", "host": "mail.example.com" },
                     ],
                     "pinned": [
                         { "kind": "tab", "id": 8, "url": "https://board.example.com/", "title": "Board", "host": "board.example.com" },
@@ -181,11 +186,17 @@ fn bookmarks_list_every_space_with_favorites_and_nested_pinned_items() {
 #[test]
 fn newtab_shows_the_space_favorites_as_shortcuts() {
     assert_eq!(
-        newtab_payload(&work_space()),
+        newtab_payload(
+            &Session {
+                favorites: [(Default::default(), vec![mail()])].into(),
+                ..Session::default()
+            },
+            &work_space()
+        ),
         json!({
             "space": "Work",
             "favorites": [
-                { "url": "https://mail.example.com/inbox", "title": "Mail", "host": "mail.example.com" },
+                { "id": 1, "url": "https://mail.example.com/inbox", "title": "Mail", "host": "mail.example.com" },
             ],
         })
     );
@@ -336,6 +347,19 @@ fn actions_parse_from_page_messages() {
             },
         ),
         (
+            r#"{"kind":"magpie_page","page":"newtab","action":"focus_tab","tab":1}"#,
+            PageAction::FocusTab { tab: TabId(1) },
+        ),
+    ];
+    for (json, expected) in cases {
+        assert_eq!(PageAction::parse(json), Some(expected), "{json}");
+    }
+}
+
+#[test]
+fn bookmark_edits_and_moves_parse_from_page_messages() {
+    let cases = [
+        (
             r#"{"kind":"magpie_page","page":"bookmarks","action":"edit_favorite","space":2,"url":"https://b.example/","edited":{"title":"Bee","url":" bee.example "}}"#,
             PageAction::EditFavorite {
                 space: SpaceId(2),
@@ -412,10 +436,6 @@ fn actions_reject_foreign_or_malformed_messages() {
 
 fn work_session() -> Session {
     let mut space = work_space();
-    space.favorites.extend([
-        link("https://news.example.com/", "News"),
-        link("https://chat.example.com/", "Chat"),
-    ]);
     space.today = vec![Tab::new(
         TabId(20),
         Pane {
@@ -425,14 +445,23 @@ fn work_session() -> Session {
         Epoch(0),
     )];
     Session {
+        favorites: [(
+            Default::default(),
+            vec![
+                mail(),
+                Tab::favorite(TabId(2), link("https://news.example.com/", "News")),
+                Tab::favorite(TabId(3), link("https://chat.example.com/", "Chat")),
+            ],
+        )]
+        .into(),
         spaces: vec![space],
         active: Some(SpaceId(2)),
     }
 }
 
 fn favorite_titles(session: &Session) -> Vec<&str> {
-    let favorites = &session.spaces[0].favorites;
-    favorites.iter().map(|link| link.title.as_str()).collect()
+    let favorites = session.active_favorites();
+    favorites.iter().map(Tab::title).collect()
 }
 
 fn pinned_outline(items: &[Pinned]) -> String {
@@ -453,11 +482,23 @@ fn renames_trim_names_and_ignore_blanks_and_unknown_items() {
 
     let titled = |title: &str| link(mail, title);
 
-    assert!(session.edit_favorite(SpaceId(2), mail, titled("  Inbox ")));
-    assert!(!session.edit_favorite(SpaceId(2), mail, titled("   ")));
-    assert!(!session.edit_favorite(SpaceId(2), mail, titled("Inbox")));
-    assert!(!session.edit_favorite(SpaceId(2), "https://gone.example/", titled("Gone")));
-    assert!(!session.edit_favorite(SpaceId(9), mail, titled("Elsewhere")));
+    assert_eq!(
+        session.edit_favorite(SpaceId(2), mail, titled("  Inbox ")),
+        Some(FavoriteEdit::Updated)
+    );
+    assert_eq!(session.edit_favorite(SpaceId(2), mail, titled("   ")), None);
+    assert_eq!(
+        session.edit_favorite(SpaceId(2), mail, titled("Inbox")),
+        None
+    );
+    assert_eq!(
+        session.edit_favorite(SpaceId(2), "https://gone.example/", titled("Gone")),
+        None
+    );
+    assert_eq!(
+        session.edit_favorite(SpaceId(9), mail, titled("Elsewhere")),
+        None
+    );
     assert!(session.rename_folder(FolderId(5), " Reading "));
     assert!(!session.rename_folder(FolderId(5), ""));
     assert!(!session.rename_folder(FolderId(99), "Missing"));
@@ -492,17 +533,43 @@ fn editing_a_favorite_moves_its_url_unless_another_favorite_has_it() {
     let mut session = work_session();
     let news = "https://news.example.com/";
 
-    assert!(session.edit_favorite(SpaceId(2), news, link("https://paper.example/", "Paper")));
-    assert!(!session.edit_favorite(
-        SpaceId(2),
-        "https://paper.example/",
-        link("https://chat.example.com/", "Chat")
-    ));
+    let paper = "https://paper.example/";
+    assert_eq!(
+        session.edit_favorite(SpaceId(2), news, link(paper, "Paper")),
+        Some(FavoriteEdit::Navigate(TabId(2), paper.parse().unwrap()))
+    );
+    assert_eq!(session.tab(TabId(2)).unwrap().url(), paper);
+    assert_eq!(
+        session.edit_favorite(SpaceId(2), paper, link("https://chat.example.com/", "Chat")),
+        None
+    );
 
-    let favorites = &session.spaces[0].favorites;
-    assert!(favorites.contains(&link("https://paper.example/", "Paper")));
-    assert!(!favorites.iter().any(|favorite| favorite.url == news));
+    let favorites = session.active_favorites();
+    assert!(
+        favorites
+            .iter()
+            .any(|tab| tab.root_url() == "https://paper.example/" && tab.title() == "Paper")
+    );
+    assert!(!favorites.iter().any(|favorite| favorite.root_url() == news));
     assert_eq!(favorite_titles(&session), ["Mail", "Paper", "Chat"]);
+}
+
+#[test]
+fn editing_a_navigated_favorite_changes_only_the_return_destination() {
+    let mut session = work_session();
+    let id = TabId(2);
+    let article = "https://news.example.com/story";
+    session.tab_mut(id).unwrap().pane_mut(0).unwrap().url = article.into();
+    let paper = "https://paper.example/";
+    let result = session.edit_favorite(
+        SpaceId(2),
+        "https://news.example.com/",
+        link(paper, "Paper"),
+    );
+    assert_eq!(result, Some(FavoriteEdit::Updated));
+    let tab = session.tab(id).unwrap();
+    assert_eq!(tab.url(), article);
+    assert_eq!(tab.return_url(), Some(paper));
 }
 
 #[test]

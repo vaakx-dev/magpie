@@ -150,7 +150,7 @@ impl Browser {
     }
 
     fn refresh_thumbnail(&mut self, id: TabId, views: &[Entity<WebView>], cx: &mut Context<Self>) {
-        let Some(page) = self.current().tab(id).map(|tab| tab.url().to_owned()) else {
+        let Some(page) = self.store.session.tab(id).map(|tab| tab.url().to_owned()) else {
             return;
         };
         self.thumbnails.load(&page, cx);
@@ -333,7 +333,7 @@ impl Browser {
         else {
             return None;
         };
-        let tab = self.current().tab(*tab).filter(|tab| tab.id == id)?;
+        let tab = self.store.session.tab(*tab).filter(|tab| tab.id == id)?;
         let card = self.card(tab, *memory, *title_px, cx);
         Some(self.beside_sidebar(card))
     }

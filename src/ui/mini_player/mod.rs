@@ -162,9 +162,7 @@ impl Browser {
     fn candidates(&self, cx: &App) -> Vec<Candidate> {
         self.store
             .session
-            .spaces
-            .iter()
-            .flat_map(|space| space.tabs())
+            .tabs()
             .filter_map(|tab| {
                 let view = self.media_view(tab.id, cx)?.read(cx);
                 Some(Candidate {

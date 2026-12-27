@@ -81,6 +81,8 @@ impl Store {
             &folder.join(SESSION_FILE),
             &folder.join(SESSION_BACKUP_FILE),
         )?;
+        let archive: Archive = file::load(&folder.join(ARCHIVE_FILE))?;
+        session.reserve_archived_ids(archive.list().map(|entry| entry.tab.id));
         session.keep_profiles(&profiles);
         let mut zapper: zapper::Rules = file::load(&folder.join(zapper::FILE))?;
         zapper.sanitize();
@@ -93,7 +95,7 @@ impl Store {
             history: Arc::new(RwLock::new(history)),
             profiles: Rc::new(RefCell::new(profiles)),
             zapper: Rc::new(RefCell::new(zapper)),
-            archive: file::load(&folder.join(ARCHIVE_FILE))?,
+            archive,
             queue: Rc::new(RefCell::new(file::load(&folder.join(library::QUEUE_FILE))?)),
         })
     }
@@ -278,13 +280,16 @@ impl Store {
     }
 
     pub fn replace_session(&mut self, mut session: Session) {
+        if self.role.private() {
+            return;
+        }
         session.shift_tab_ids(self.next_tab_id().0);
         session.keep_profiles(&self.profiles());
         self.session = session;
     }
 
     pub fn next_tab_id(&self) -> TabId {
-        let open = self.session.spaces.iter().flat_map(|space| space.tabs());
+        let open = self.session.tabs();
         let archived = self.archive.list().map(|entry| &entry.tab);
         let largest = open.chain(archived).map(|tab| tab.id.0).max();
         TabId(largest.map_or(1, |id| id + 1))

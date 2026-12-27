@@ -3,8 +3,8 @@
   const search = document.getElementById("search");
   const shortcuts = document.getElementById("shortcuts");
 
-  const shortcut = ({ url, title, host }) =>
-    element("li", { className: "shortcut", title: url, on: { click: () => send("open_url", { url }) } }, [
+  const shortcut = ({ id, url, title, host }) =>
+    element("li", { className: "shortcut", title: url, on: { click: () => send("focus_tab", { tab: id }) } }, [
       tile(host),
       element("span", { className: "label", text: title || host }),
     ]);

@@ -31,6 +31,9 @@ impl Browser {
     }
 
     fn edit_profiles(&self, edit: impl FnOnce(&mut Profiles) -> bool, cx: &mut App) -> bool {
+        if self.store.role().private() {
+            return false;
+        }
         let edited = edit(&mut self.store.profiles_mut());
         if edited {
             report(self.store.save_profiles());
@@ -58,7 +61,8 @@ impl Browser {
         }
         if self.store.session.assign_profile(space, profile) {
             self.rehome(cx);
-            self.save_session();
+            self.show_active(cx);
+            self.bookmarks_changed(cx);
             self.refresh_pages(&[Page::Settings], cx);
         }
     }
@@ -82,7 +86,8 @@ impl Browser {
         let profiles = self.store.profiles().clone();
         if self.store.session.keep_profiles(&profiles) {
             self.rehome(cx);
-            self.save_session();
+            self.show_active(cx);
+            self.bookmarks_changed(cx);
         }
         self.runtime.forget_profile(id);
     }

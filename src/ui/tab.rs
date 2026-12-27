@@ -31,9 +31,7 @@ impl Browser {
         let eligible = self
             .store
             .session
-            .spaces
-            .iter()
-            .flat_map(|space| space.tabs())
+            .tabs()
             .filter(|tab| !tab.keep_loaded)
             .filter_map(|tab| self.live.get(&tab.id));
         for pane in eligible.flatten() {
@@ -50,7 +48,7 @@ impl Browser {
 
     pub(super) fn can_sleep(&self, id: TabId, cx: &App) -> bool {
         if self.current().active == Some(id)
-            || self.current().tab(id).is_none_or(|tab| tab.keep_loaded)
+            || self.store.session.tab(id).is_none_or(|tab| tab.keep_loaded)
         {
             return false;
         }
@@ -64,7 +62,7 @@ impl Browser {
     }
 
     pub(super) fn toggle_keep_loaded(&mut self, id: TabId, cx: &mut Context<Self>) {
-        let Some(tab) = self.current_mut().tab_mut(id) else {
+        let Some(tab) = self.store.session.tab_mut(id) else {
             return;
         };
         tab.keep_loaded = !tab.keep_loaded;

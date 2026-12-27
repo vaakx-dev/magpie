@@ -224,6 +224,14 @@ impl Browser {
         self.header_height_px() + frame::GAP_PX + ADDRESS_HEIGHT_PX
     }
 
+    pub(super) fn tab_icon(&self, tab: &Tab, cx: &mut Context<Self>) -> AnyElement {
+        let color = rgba(self.colors().muted);
+        match self.tab_loading(tab.id, cx) {
+            true => loading_spinner(tab.id, color),
+            false => site_icon(&self.favicons, tab.url(), color, cx),
+        }
+    }
+
     fn tab_loading(&self, id: TabId, cx: &App) -> bool {
         self.live
             .get(&id)
@@ -288,10 +296,7 @@ impl Browser {
         let returning = tab.return_url().is_some();
         let action = if returning { Icon::Home } else { Icon::X };
         let colors = self.colors();
-        let favicon = match self.tab_loading(id, cx) {
-            true => loading_spinner(id, rgba(colors.muted)),
-            false => site_icon(&self.favicons, tab.url(), rgba(colors.muted), cx),
-        };
+        let favicon = self.tab_icon(tab, cx);
         let (row_active, row_hover) = (colors.row_active, colors.row_hover);
         let zones = Zones {
             upper: Spot::Before(Item::Tab(id)),

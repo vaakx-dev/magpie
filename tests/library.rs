@@ -73,7 +73,12 @@ fn search_matches_terms_across_titles_and_urls_in_each_section() {
     for (id, name) in [(1, "one"), (2, "two")] {
         let item = link(name);
         space.open(tab(id, name));
-        space.favorites.push(item.clone());
+        store
+            .session
+            .favorites
+            .entry(Default::default())
+            .or_default()
+            .push(Tab::favorite(TabId(id + 10), item.clone()));
         store.record_visit(&item.url, &item.title, Epoch(id));
         store.queue_edit(QueueEdit::Save(item.clone()));
         files.push(Download {
@@ -88,6 +93,7 @@ fn search_matches_terms_across_titles_and_urls_in_each_section() {
         });
     }
     store.session.spaces.push(space);
+    store.session.active = Some(SpaceId(1));
     store.archive_today(Epoch(3));
     for section in [
         Section::Archive,

@@ -11,7 +11,6 @@ use crate::{
     config::FavoritesSize,
     storage::{
         arrange::{Item, Spot},
-        clock::Epoch,
         session::{PaneSide, SpaceId},
     },
 };
@@ -212,10 +211,10 @@ impl Browser {
         let Some(hint) = self.drop_hint.take() else {
             return;
         };
-        let next = self.store.next_tab_id();
         if self
-            .current_mut()
-            .place_favorite(dragged.payload, hint.spot, next, Epoch::now())
+            .store
+            .session
+            .place_favorite(dragged.payload, hint.spot)
         {
             self.bookmarks_changed(cx);
         }
@@ -226,11 +225,11 @@ impl Browser {
         let Item::Tab(id) = dragged.payload else {
             return;
         };
-        let slot = self
-            .favorite_hint
-            .take()
-            .map_or(self.current().favorites.len(), FavoriteSpot::slot);
-        if self.current_mut().favorite_tab(id, slot) {
+        let slot = self.favorite_hint.take().map_or(
+            self.store.session.active_favorites().len(),
+            FavoriteSpot::slot,
+        );
+        if self.store.session.favorite_tab(id, slot) {
             self.bookmarks_changed(cx);
         }
         cx.notify();
@@ -241,8 +240,9 @@ impl Browser {
             return;
         };
         if self
-            .current_mut()
-            .move_favorite(dragged.payload, hint.slot())
+            .store
+            .session
+            .reorder_favorite(dragged.payload, hint.slot())
         {
             self.bookmarks_changed(cx);
         }

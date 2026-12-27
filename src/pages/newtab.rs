@@ -1,11 +1,11 @@
 use serde_json::{Value, json};
 
 use super::link::shortcuts;
-use crate::storage::session::Space;
+use crate::storage::session::{Session, Space};
 
-pub fn newtab_payload(space: &Space) -> Value {
+pub fn newtab_payload(session: &Session, space: &Space) -> Value {
     json!({
         "space": space.name,
-        "favorites": shortcuts(&space.favorites),
+        "favorites": shortcuts(session.favorites_for(space)),
     })
 }

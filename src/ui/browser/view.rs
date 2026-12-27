@@ -96,7 +96,8 @@ impl Browser {
         }
         let mut banners = self.banners(cx);
         let Some((tab, panes)) = self
-            .current()
+            .store
+            .session
             .active_tab()
             .and_then(|tab| Some((tab, self.live.get(&tab.id)?)))
         else {

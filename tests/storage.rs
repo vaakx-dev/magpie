@@ -28,10 +28,6 @@ fn tab(id: u64, url: &str, title: &str, last_active: Epoch) -> Tab {
 
 fn work_space() -> Space {
     let mut space = Space::new(SpaceId(1), "Work", "Work");
-    space.favorites.push(Link {
-        url: "https://mail.example.com/".to_owned(),
-        title: "Mail".to_owned(),
-    });
     let mut docs = Folder::new(FolderId(10), "Docs");
     docs.collapsed = true;
     let mut specs = Folder::new(FolderId(11), "Specs");
@@ -66,6 +62,16 @@ fn work_space() -> Space {
 fn session_survives_save_and_reopen() {
     let folder = tempfile::tempdir().unwrap();
     let mut store = Store::open(folder.path()).unwrap();
+    store.session.favorites.insert(
+        Default::default(),
+        vec![Tab::favorite(
+            TabId(5),
+            Link {
+                url: "https://mail.example.com/".into(),
+                title: "Mail".into(),
+            },
+        )],
+    );
     store.session.spaces.push(work_space());
     store.session.active = Some(SpaceId(1));
     store.save().unwrap();

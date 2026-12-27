@@ -82,7 +82,7 @@ impl Browser {
         side: PaneSide,
         cx: &mut Context<Self>,
     ) {
-        let Some(tab) = self.current().active_tab() else {
+        let Some(tab) = self.store.session.active_tab() else {
             return;
         };
         let (active, volume) = (tab.id, tab.volume());
@@ -94,6 +94,8 @@ impl Browser {
             return;
         };
         let displaced = self
+            .store
+            .session
             .tab_mut(active)
             .and_then(|tab| tab.place_pane(side, stored));
         let Some(panes) = self.live.get_mut(&active) else {
@@ -102,9 +104,10 @@ impl Browser {
         let index = side.index();
         if let Some(stored) = displaced {
             let old = std::mem::replace(&mut panes[index], live);
-            let tab = self
-                .current()
-                .detached_tab(self.store.next_tab_id(), stored, Epoch::now());
+            let tab =
+                self.store
+                    .session
+                    .detached_tab(self.store.next_tab_id(), stored, Epoch::now());
             self.live.insert(tab.id, vec![old]);
             self.current_mut().open(tab);
         } else {
@@ -124,8 +127,8 @@ impl Browser {
     }
 
     pub(in crate::ui) fn unsplit(&mut self, cx: &mut Context<Self>) {
-        if let Some(tab) = self.current().active_tab() {
-            self.detach_pane(tab.focused_index(), cx);
+        if let Some(index) = self.store.session.active_tab().and_then(Tab::split_focus) {
+            self.detach_pane(index, cx);
         }
     }
 
@@ -133,7 +136,7 @@ impl Browser {
         let active = self.current().active?;
         self.live.get(&active)?.get(index)?;
         let id = self.store.next_tab_id();
-        let tab = self.current_mut().remove_pane(index, id, Epoch::now())?;
+        let tab = self.store.session.remove_pane(index, id, Epoch::now())?;
         let live = self.live.get_mut(&active)?.remove(index);
         self.split_divider.ratio = 0.5;
         Some((tab, live))
@@ -165,7 +168,12 @@ impl Browser {
         let Some(active) = self.current().active else {
             return;
         };
-        if !self.tab_mut(active).is_some_and(Tab::swap_panes) {
+        if !self
+            .store
+            .session
+            .tab_mut(active)
+            .is_some_and(Tab::swap_panes)
+        {
             return;
         }
         if let Some(panes) = self.live.get_mut(&active)
@@ -178,7 +186,7 @@ impl Browser {
     }
 
     pub(in crate::ui) fn focus_next_pane(&mut self, cx: &mut Context<Self>) {
-        let Some(tab) = self.current().active_tab() else {
+        let Some(tab) = self.store.session.active_tab() else {
             return;
         };
         let count = tab.panes().len();
@@ -193,7 +201,12 @@ impl Browser {
         let Some(active) = self.current().active else {
             return;
         };
-        if self.tab_mut(active).is_some_and(|tab| tab.focus(index)) {
+        if self
+            .store
+            .session
+            .tab_mut(active)
+            .is_some_and(|tab| tab.focus(index))
+        {
             self.save_session();
         }
         cx.notify();

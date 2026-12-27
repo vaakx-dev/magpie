@@ -221,10 +221,7 @@ fn result_item(result: SearchResult, query: &str, target: Target, locale: Locale
         (Source::OpenTab, Some(id)) => (Text::SwitchToTab, Choice::Activate(id)),
         (Source::Pinned, Some(id)) => (Text::PinnedTab, Choice::Activate(id)),
         (Source::Archived, Some(id)) => (Text::ArchivedTab, Choice::Restore(id)),
-        (Source::Favorite, _) => (
-            Text::Favorite,
-            Choice::Open(Url::parse(&result.url).ok()?, target),
-        ),
+        (Source::Favorite, Some(id)) => (Text::Favorite, Choice::Activate(id)),
         (_, _) => (
             Text::History,
             Choice::Open(Url::parse(&result.url).ok()?, target),
