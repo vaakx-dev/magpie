@@ -127,8 +127,8 @@ impl Browser {
     }
 
     pub(in crate::ui) fn unsplit(&mut self, cx: &mut Context<Self>) {
-        if let Some(tab) = self.store.session.active_tab() {
-            self.detach_pane(tab.focused_index(), cx);
+        if let Some(index) = self.store.session.active_tab().and_then(Tab::split_focus) {
+            self.detach_pane(index, cx);
         }
     }
 

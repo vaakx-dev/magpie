@@ -1,6 +1,6 @@
 use super::{
-    Close, Direction, Epoch, Link, Pane, Position, ProfileId, Session, Space, SpaceId, Tab, TabId,
-    trimmed,
+    Close, Direction, Epoch, FavoriteEdit, Link, Pane, Position, ProfileId, Session, Space,
+    SpaceId, Tab, TabId, trimmed,
 };
 
 impl Tab {
@@ -142,25 +142,34 @@ impl Session {
         Tab::detached(self.active_tab(), id, pane, now)
     }
 
-    pub fn edit_favorite(&mut self, space: SpaceId, url: &str, edited: Link) -> bool {
-        let Some(profile) = self.space(space).map(|space| space.profile.clone()) else {
-            return false;
-        };
-        let Some(tabs) = self.favorites.get_mut(&profile) else {
-            return false;
-        };
+    pub fn edit_favorite(
+        &mut self,
+        space: SpaceId,
+        url: &str,
+        edited: Link,
+    ) -> Option<FavoriteEdit> {
+        let profile = self.space(space)?.profile.clone();
+        let tabs = self.favorites.get_mut(&profile)?;
         if edited.url != url && tabs.iter().any(|tab| tab.root_url() == edited.url) {
-            return false;
+            return None;
         }
-        let Some(tab) = tabs.iter_mut().find(|tab| tab.root_url() == url) else {
-            return false;
-        };
-        let renamed =
-            trimmed(&edited.title).is_some_and(|title| title != tab.title() && tab.rename(title));
-        if edited.url == url {
-            return renamed;
+        let tab = tabs.iter_mut().find(|tab| tab.root_url() == url)?;
+        let mut change = None;
+        if edited.url != url {
+            let target = url::Url::parse(&edited.url).ok()?;
+            change = Some(FavoriteEdit::Updated);
+            if tab.return_url().is_none() {
+                tab.pane_mut(tab.focused_index())?
+                    .url
+                    .clone_from(&edited.url);
+                change = Some(FavoriteEdit::Navigate(tab.id, target));
+            }
+            tab.pinned_url = Some(edited.url);
         }
-        tab.pinned_url = Some(edited.url);
-        true
+        if let Some(title) = trimmed(&edited.title).filter(|title| *title != tab.title()) {
+            tab.rename(title);
+            change.get_or_insert(FavoriteEdit::Updated);
+        }
+        change
     }
 }

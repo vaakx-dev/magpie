@@ -471,7 +471,7 @@ impl Browser {
         self.store
             .session
             .active_tab()
-            .is_some_and(|tab| tab.panes().len() > 1)
+            .is_some_and(|tab| tab.split_focus().is_some())
     }
 
     pub(super) fn toggle_split(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -900,8 +900,8 @@ impl Browser {
         let Some(tab) = self.store.session.active_tab() else {
             return;
         };
-        if tab.panes().len() > 1 && !self.store.session.is_favorite(tab.id) {
-            self.close_pane(tab.focused_index(), cx);
+        if let Some(index) = tab.split_focus() {
+            self.close_pane(index, cx);
             return;
         }
         self.close(tab.id, cx);

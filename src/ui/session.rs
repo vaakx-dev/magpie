@@ -428,6 +428,23 @@ impl Browser {
         self.show_active(cx);
     }
 
+    pub(super) fn edit_favorite(
+        &mut self,
+        space: SpaceId,
+        url: &str,
+        edited: session::Link,
+        cx: &mut Context<Self>,
+    ) {
+        match self.store.session.edit_favorite(space, url, edited) {
+            Some(session::FavoriteEdit::Navigate(id, url)) => self.navigate_pin(id, url, cx),
+            Some(session::FavoriteEdit::Updated) => {
+                self.bookmarks_changed(cx);
+                cx.notify();
+            }
+            None => (),
+        }
+    }
+
     fn navigate_pin(&mut self, id: TabId, url: Url, cx: &mut Context<Self>) {
         if let Some(tab) = self.store.session.tab(id)
             && let Some(pane) = self

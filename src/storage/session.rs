@@ -159,6 +159,12 @@ impl Pinned {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum FavoriteEdit {
+    Updated,
+    Navigate(TabId, url::Url),
+}
+
 pub enum Close {
     Return(url::Url),
     Leave,
@@ -283,6 +289,10 @@ impl Tab {
 
     pub fn focused(&self) -> &Pane {
         &self.panes[self.focused]
+    }
+
+    pub fn split_focus(&self) -> Option<usize> {
+        (self.panes.len() > 1).then_some(self.focused)
     }
 
     pub fn focused_index(&self) -> usize {
@@ -647,6 +657,21 @@ impl Session {
         true
     }
 
+    fn recover_pin(&mut self, tab: Tab) {
+        let pin = Pinned::tab(tab);
+        if let Some(space) = self
+            .spaces
+            .iter_mut()
+            .find(|space| space.profile.built_in())
+        {
+            space.pinned.push(pin);
+            return;
+        }
+        let mut space = Space::new(self.next_space_id(), "Recovered", "Personal");
+        space.pinned.push(pin);
+        self.spaces.push(space);
+    }
+
     pub fn keep_profiles(&mut self, profiles: &Profiles) -> bool {
         let mut changed = false;
         for space in &mut self.spaces {
@@ -670,12 +695,8 @@ impl Session {
                 if favorites
                     .iter()
                     .any(|saved| saved.root_url() == tab.root_url())
-                    && let Some(space) = self
-                        .spaces
-                        .iter_mut()
-                        .find(|space| space.profile.built_in())
                 {
-                    space.pinned.push(Pinned::tab(tab));
+                    self.recover_pin(tab);
                     continue;
                 }
                 favorites.push(tab);

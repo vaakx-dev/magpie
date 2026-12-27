@@ -4,8 +4,8 @@ use magpie::storage::arrange::{Item, Spot};
 use magpie::storage::clock::Epoch;
 use magpie::storage::closed::{CAPACITY, Closed, Stack};
 use magpie::storage::session::{
-    Direction, Folder, FolderId, Link, Pane, Pinned, Position, Section, Session, Space, SpaceId,
-    Tab, TabId,
+    Close, Direction, Folder, FolderId, Link, Pane, PaneSide, Pinned, Position, Section, Session,
+    Space, SpaceId, Tab, TabId,
 };
 use magpie::webview::sleep::{Activity, IDLE_BEFORE_SLEEP};
 use magpie::webview::{Audio, Visibility};
@@ -399,6 +399,27 @@ fn sidebar_swipes_stop_at_the_first_and_last_space() {
     session.active = Some(SpaceId(7));
     assert_eq!(session.adjacent_space(Direction::Forward), None);
     assert_eq!(session.adjacent_space(Direction::Backward), None);
+}
+
+#[test]
+fn closing_a_split_favorite_closes_focus_before_resetting_then_leaving() {
+    let mut session = session();
+    let id = TabId(4);
+    assert!(session.favorite_tab(id, 0));
+    let favorite = session.tab_mut(id).unwrap();
+    favorite.pane_mut(0).unwrap().url = "https://other.example/article".into();
+    favorite.place_pane(PaneSide::Right, tab(7).focused().clone());
+    let focus = session.active_tab().unwrap().split_focus().unwrap();
+    let closed = session.remove_pane(focus, TabId(8), START).unwrap();
+    assert_eq!(closed.url(), tab(7).url());
+    let remaining = session.active_tab().unwrap();
+    assert_eq!(remaining.split_focus(), None);
+    assert_eq!(remaining.url(), "https://other.example/article");
+    assert!(matches!(session.close(id), Some(Close::Return(url)) if url.as_str() == tab(4).url()));
+    assert_eq!(session.active_tab().unwrap().id, id);
+    assert!(matches!(session.close(id), Some(Close::Leave)));
+    assert_ne!(session.active_tab().map(|tab| tab.id), Some(id));
+    assert!(session.is_favorite(id));
 }
 
 #[test]

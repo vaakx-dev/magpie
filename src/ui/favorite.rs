@@ -125,10 +125,7 @@ impl Browser {
             return;
         };
         if let Some(edited) = edit.edited(cx) {
-            self.edit_session(
-                |session| session.edit_favorite(edit.space, &edit.url, edited),
-                cx,
-            );
+            self.edit_favorite(edit.space, &edit.url, edited, cx);
         }
         cx.notify();
     }

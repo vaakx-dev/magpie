@@ -1,6 +1,7 @@
 use magpie::storage::{
     Store,
     clock::Epoch,
+    profile::Profiles,
     session::{Pane, Session, Space, SpaceId, Tab, TabId},
 };
 use serde_json::json;
@@ -91,6 +92,47 @@ fn migrated_links_do_not_reuse_archived_ids_when_a_tab_is_restored() {
         store.session.active_tab().unwrap().url(),
         "https://mail.example/"
     );
+}
+
+#[test]
+fn deleted_profile_conflicts_stay_out_of_unrelated_spaces() {
+    let mut profiles = Profiles::default();
+    let other = profiles.create("Other").unwrap();
+    let deleted = profiles.create("Old").unwrap();
+    let mut session = Session::default();
+    let mut space = Space::new(SpaceId(1), "Other", "Work");
+    space.profile = other;
+    session.spaces.push(space);
+    session.active = Some(SpaceId(1));
+    let root = "https://mail.example/";
+    let favorite = |id| {
+        Tab::favorite(
+            TabId(id),
+            magpie::storage::session::Link {
+                url: root.into(),
+                title: "Inbox".into(),
+            },
+        )
+    };
+    session
+        .favorites
+        .insert(Default::default(), vec![favorite(1)]);
+    let mut live = favorite(2);
+    live.pane_mut(0).unwrap().url = "https://mail.example/thread".into();
+    session
+        .favorites
+        .insert(deleted.clone(), vec![live.clone()]);
+    assert!(profiles.delete(&deleted));
+    assert!(session.keep_profiles(&profiles));
+    assert!(session.visible_tabs().next().is_none());
+    let recovered = session
+        .spaces
+        .iter()
+        .find(|space| space.profile.built_in())
+        .unwrap();
+    assert_eq!(session.favorites_for(recovered), &[favorite(1)]);
+    assert_eq!(recovered.pinned_tabs(), vec![&live]);
+    assert!(!session.keep_profiles(&profiles));
 }
 
 fn save_favorite(store: &mut Store, url: &str) {

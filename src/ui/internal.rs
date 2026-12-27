@@ -226,7 +226,7 @@ impl Browser {
             PageAction::RemoveFavorite { space, url } => self.remove_favorite_in(space, &url, cx),
             PageAction::RemovePinned { tab } => self.remove_pinned(tab, cx),
             PageAction::EditFavorite { space, url, edited } => {
-                self.edit_session(|session| session.edit_favorite(space, &url, edited), cx)
+                self.edit_favorite(space, &url, edited, cx)
             }
             PageAction::RenameTab { tab, title } => {
                 self.edit_session(|session| session.rename_tab(tab, &title), cx)
