@@ -1,3 +1,4 @@
+pub mod action;
 pub mod backup;
 pub mod bitwarden;
 pub mod blocker;
