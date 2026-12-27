@@ -1,12 +1,14 @@
 use gpui::{
     AnyElement, App, Context, Div, Entity, FocusHandle, Focusable, KeyBinding, MouseButton,
-    Subscription, Window, actions, anchored, deferred, div, point, prelude::*, px, rgba,
+    Subscription, WeakEntity, Window, actions, anchored, deferred, div, point, prelude::*, px,
+    rgba,
 };
 
 use super::{
     browser::Browser,
     command,
     context_menu::Target,
+    drag::Dragged,
     favicon::site_icon,
     field::{Changed, Field},
     frame::INSET_PX,
@@ -15,7 +17,10 @@ use super::{
 use crate::{
     address::address,
     config::FavoritesSize,
-    storage::session::{Link, SpaceId},
+    storage::{
+        arrange::Item,
+        session::{Link, SpaceId},
+    },
 };
 
 actions!(favorite, [SaveEdit, CancelEdit, SwitchField]);
@@ -36,11 +41,19 @@ pub struct Edit {
 
 #[derive(Default)]
 pub struct Tiles {
+    pub(super) tab_drag: Option<WeakEntity<Dragged<Item>>>,
     hovered: Option<usize>,
     edit: Option<Edit>,
 }
 
 impl Tiles {
+    pub(super) fn dragging_tab(&self) -> bool {
+        self.tab_drag
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .is_some()
+    }
+
     pub fn leave(&mut self) {
         self.hovered = None;
     }
@@ -201,14 +214,23 @@ impl Browser {
     fn tile(&self, index: usize, link: &Link, cx: &mut Context<Self>) -> AnyElement {
         let colors = self.colors();
         let (rest, hover) = (colors.surface, colors.surface_hover);
+        let active = self
+            .current()
+            .favorite_tabs
+            .get(&link.url)
+            .is_some_and(|tab| self.current().active == Some(tab.id));
         let background = match self.tiles.editing(link) {
+            _ if active => colors.row_active,
             true => hover,
             false => rest,
         };
         let name = self
             .name_shown(index, link, cx)
             .then(|| self.name_label(&link.title));
-        let draggable = self.draggable(div().id(("favorite", index)), index, link.title.clone());
+        let draggable = div().id(("favorite", index)).on_drag(
+            self.dragged(index, link.title.clone()),
+            |dragged, _, _, cx| cx.new(|_| dragged.clone()),
+        );
         self.favorite_drop_slot(draggable, index, cx)
             .h(px(self.layout().favorites_size.tile_height_px()))
             .flex()
@@ -290,6 +312,14 @@ impl Browser {
             .map(|(index, link)| self.tile(index, link, cx))
             .collect();
         let grid = div()
+            .when(
+                tiles.is_empty() && cx.has_active_drag() && self.tiles.dragging_tab(),
+                |grid| {
+                    grid.h(px(layout.favorites_size.tile_height_px()))
+                        .bg(rgba(self.colors().surface))
+                        .rounded(px(CONTROL_CORNER_PX))
+                },
+            )
             .grid()
             .grid_cols(layout.favorites_columns.fitting(row_px))
             .gap(px(FavoritesSize::GAP_PX))

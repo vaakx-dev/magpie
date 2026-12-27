@@ -1,9 +1,9 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
     Animation, AnimationExt, AnyElement, App, Context, Div, ElementId, Entity, Focusable, Hsla,
-    KeyBinding, MouseButton, Stateful, Subscription, Transformation, Window, WindowControlArea,
-    actions, div, percentage, prelude::*, px, rgba,
+    KeyBinding, MouseButton, ScrollWheelEvent, Stateful, Subscription, Transformation, Window,
+    WindowControlArea, actions, div, percentage, prelude::*, px, rgba,
 };
 
 use super::{
@@ -27,7 +27,7 @@ use crate::{
     locale::Text,
     storage::{
         arrange::{Item, Spot},
-        session::{Folder, FolderId, Pinned, Section, SpaceId, Tab, TabId},
+        session::{Direction, Folder, FolderId, Pinned, Section, SpaceId, Tab, TabId},
     },
 };
 
@@ -144,6 +144,48 @@ fn square_button(id: impl Into<ElementId>) -> Stateful<Div> {
         .rounded(px(CONTROL_CORNER_PX))
 }
 
+const SWIPE_PX: f32 = 48.0;
+const SWIPE_GAP: Duration = Duration::from_millis(160);
+const SWIPE_COOLDOWN: Duration = Duration::from_millis(400);
+
+#[derive(Default)]
+pub(super) struct Swipe {
+    distance: f32,
+    last: Option<Instant>,
+    switched: Option<Instant>,
+}
+
+impl Swipe {
+    fn scroll(&mut self, x: f32, y: f32, now: Instant) -> Option<Direction> {
+        let paused = self
+            .last
+            .replace(now)
+            .is_some_and(|last| now.duration_since(last) > SWIPE_GAP);
+        if paused || self.distance.signum() != x.signum() {
+            self.distance = 0.0;
+        }
+        if x.abs() <= y.abs()
+            || self
+                .switched
+                .is_some_and(|last| now.duration_since(last) < SWIPE_COOLDOWN)
+        {
+            self.distance = 0.0;
+            return None;
+        }
+        self.distance += x;
+        if self.distance.abs() < SWIPE_PX {
+            return None;
+        }
+        self.distance = 0.0;
+        self.switched = Some(now);
+        Some(if x < 0.0 {
+            Direction::Forward
+        } else {
+            Direction::Backward
+        })
+    }
+}
+
 impl Browser {
     fn header_fits(&self, content_px: f32) -> bool {
         let controls_px = frame::controls_width_px(self.layout().controls.style);
@@ -258,7 +300,7 @@ impl Browser {
         let slot = self.tab_slot(div().id(("tab", id.0)), id, cx);
         let row = self
             .drop_zone(
-                self.draggable(slot, Item::Tab(id), title.clone()),
+                self.draggable_item(slot, Item::Tab(id), title.clone(), cx),
                 zones,
                 cx,
             )
@@ -384,10 +426,11 @@ impl Browser {
             .sidebar_rename
             .as_ref()
             .filter(|rename| rename.target == RenameTarget::Folder(id));
-        let row = self.draggable(
+        let row = self.draggable_item(
             div().id(("folder", id.0)),
             Item::Folder(id),
             folder.name.clone(),
+            cx,
         );
         let row = self
             .drop_zone(row, zones, cx)
@@ -650,6 +693,24 @@ impl Browser {
         }
         div()
             .id("sidebar")
+            .on_scroll_wheel(
+                cx.listener(|browser, event: &ScrollWheelEvent, window, cx| {
+                    if cx.has_active_drag() || event.modifiers.control || event.modifiers.alt {
+                        return;
+                    }
+                    let delta = event.delta.pixel_delta(window.line_height());
+                    if let Some(direction) =
+                        browser
+                            .swipe
+                            .scroll(delta.x.into(), delta.y.into(), Instant::now())
+                    {
+                        if let Some(id) = browser.store.session.adjacent_space(direction) {
+                            browser.switch_space(id, cx);
+                        }
+                        cx.stop_propagation();
+                    }
+                }),
+            )
             .on_hover(cx.listener(|browser, hovered: &bool, _, cx| {
                 if !hovered {
                     browser.stop_peeking(cx);
@@ -686,5 +747,32 @@ impl Browser {
                     .children(blocks),
             )
             .child(self.spaces_switcher(cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swipe_accumulates_one_direction_and_rejects_inertia() {
+        let mut swipe = Swipe::default();
+        let start = Instant::now();
+        let mut scroll = |x, y, ms| swipe.scroll(x, y, start + Duration::from_millis(ms));
+        assert_eq!(scroll(47., 0., 0), None);
+        assert_eq!(scroll(-24., 1., 20), None);
+        assert_eq!(scroll(-24., 0., 40), Some(Direction::Forward));
+        assert_eq!(scroll(90., 0., 439), None);
+        assert_eq!(scroll(48., 0., 440), Some(Direction::Backward));
+    }
+
+    #[test]
+    fn swipe_ignores_vertical_scroll_and_forgets_interrupted_gestures() {
+        let mut swipe = Swipe::default();
+        let start = Instant::now();
+        assert_eq!(swipe.scroll(40., 0., start), None);
+        assert_eq!(swipe.scroll(100., 101., start), None);
+        assert_eq!(swipe.scroll(40., 0., start), None);
+        assert_eq!(swipe.scroll(40., 0., start + Duration::from_secs(1)), None);
     }
 }

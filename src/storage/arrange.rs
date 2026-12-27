@@ -1,6 +1,7 @@
 use serde::Deserialize;
 
-use super::session::{FolderId, Pinned, Section, Session, Space, SpaceId, Tab, TabId};
+use super::clock::Epoch;
+use super::session::{FolderId, Link, Pane, Pinned, Section, Session, Space, SpaceId, Tab, TabId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", content = "id", rename_all = "snake_case")]
@@ -115,6 +116,85 @@ impl Space {
         if self.active.is_some_and(|id| self.tab(id).is_none()) {
             self.active = self.today.first().map(|tab| tab.id);
         }
+    }
+
+    pub fn unbookmark(&mut self, index: usize) -> bool {
+        if index >= self.favorites.len() {
+            return false;
+        }
+        let link = self.favorites.remove(index);
+        if let Some(tab) = self.favorite_tabs.remove(&link.url) {
+            self.open(tab);
+        }
+        true
+    }
+
+    pub fn favorite_tab(&mut self, id: TabId, slot: usize) -> bool {
+        let Some(tab) = self.tab(id) else {
+            return false;
+        };
+        if slot > self.favorites.len() || self.favorite_tabs.contains_key(tab.url()) {
+            return false;
+        }
+        let Some(tab) = self.remove(id) else {
+            return false;
+        };
+        let url = tab.url().to_owned();
+        if let Some(index) = self.favorites.iter().position(|link| link.url == url) {
+            self.move_favorite(index, slot);
+        } else {
+            let title = if tab.title().is_empty() {
+                url.clone()
+            } else {
+                tab.title().to_owned()
+            };
+            self.favorites.insert(
+                slot,
+                Link {
+                    url: url.clone(),
+                    title,
+                },
+            );
+        }
+        self.favorite_tabs.insert(url, tab);
+        true
+    }
+
+    pub fn place_favorite(&mut self, index: usize, spot: Spot, next: TabId, now: Epoch) -> bool {
+        let Some(link) = self.favorites.get(index) else {
+            return false;
+        };
+        let mut arranged = self.clone();
+        let existing = self
+            .pinned_tabs()
+            .into_iter()
+            .chain(&self.today)
+            .find(|tab| tab.url() == link.url);
+        let tab = match arranged.favorite_tabs.remove(&link.url) {
+            Some(tab) => tab,
+            None => match existing {
+                Some(tab) => {
+                    let Some(tab) = arranged.remove(tab.id) else {
+                        return false;
+                    };
+                    tab
+                }
+                None => Tab::new(
+                    next,
+                    Pane {
+                        url: link.url.clone(),
+                        title: link.title.clone(),
+                    },
+                    now,
+                ),
+            },
+        };
+        if arranged.insert(Pinned::Tab(tab), spot).is_none() {
+            return false;
+        }
+        arranged.favorites.remove(index);
+        *self = arranged;
+        true
     }
 
     pub fn move_favorite(&mut self, from: usize, slot: usize) -> bool {

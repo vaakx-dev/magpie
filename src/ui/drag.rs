@@ -11,6 +11,7 @@ use crate::{
     config::FavoritesSize,
     storage::{
         arrange::{Item, Spot},
+        clock::Epoch,
         session::SpaceId,
     },
 };
@@ -81,7 +82,7 @@ impl Zones {
         }
     }
 
-    fn spot(&self, event: &DragMoveEvent<Dragged<Item>>) -> Spot {
+    fn spot<T>(&self, event: &DragMoveEvent<Dragged<T>>) -> Spot {
         match event.event.position.y > event.bounds.center().y {
             true => self.lower,
             false => self.upper,
@@ -99,7 +100,7 @@ impl Zones {
 }
 
 impl FavoriteSpot {
-    fn at(index: usize, event: &DragMoveEvent<Dragged<usize>>) -> Self {
+    fn at<T>(index: usize, event: &DragMoveEvent<Dragged<T>>) -> Self {
         let half = match event.event.position.x > event.bounds.center().x {
             true => Half::Trailing,
             false => Half::Leading,
@@ -145,10 +146,10 @@ fn favorite_line(half: Half, color: Rgba) -> Div {
 }
 
 impl Browser {
-    fn hint_at(
+    fn hint_at<T>(
         &mut self,
         zones: Zones,
-        event: &DragMoveEvent<Dragged<Item>>,
+        event: &DragMoveEvent<Dragged<T>>,
         cx: &mut Context<Self>,
     ) {
         let inside = event.bounds.contains(&event.event.position);
@@ -186,10 +187,10 @@ impl Browser {
         self.move_to_space(dragged.payload, space, cx);
     }
 
-    fn favorite_hint_at(
+    fn favorite_hint_at<T>(
         &mut self,
         index: usize,
-        event: &DragMoveEvent<Dragged<usize>>,
+        event: &DragMoveEvent<Dragged<T>>,
         cx: &mut Context<Self>,
     ) {
         let inside = event.bounds.contains(&event.event.position);
@@ -200,11 +201,39 @@ impl Browser {
         }
     }
 
-    fn leave_favorites(&mut self, event: &DragMoveEvent<Dragged<usize>>, cx: &mut Context<Self>) {
+    fn leave_favorites<T>(&mut self, event: &DragMoveEvent<Dragged<T>>, cx: &mut Context<Self>) {
         let outside = !event.bounds.contains(&event.event.position);
         if outside && self.favorite_hint.take().is_some() {
             cx.notify();
         }
+    }
+
+    fn drop_tile(&mut self, dragged: &Dragged<usize>, cx: &mut Context<Self>) {
+        let Some(hint) = self.drop_hint.take() else {
+            return;
+        };
+        let next = self.store.next_tab_id();
+        if self
+            .current_mut()
+            .place_favorite(dragged.payload, hint.spot, next, Epoch::now())
+        {
+            self.bookmarks_changed(cx);
+        }
+        cx.notify();
+    }
+
+    fn drop_into_favorites(&mut self, dragged: &Dragged<Item>, cx: &mut Context<Self>) {
+        let Item::Tab(id) = dragged.payload else {
+            return;
+        };
+        let slot = self
+            .favorite_hint
+            .take()
+            .map_or(self.current().favorites.len(), FavoriteSpot::slot);
+        if self.current_mut().favorite_tab(id, slot) {
+            self.bookmarks_changed(cx);
+        }
+        cx.notify();
     }
 
     fn drop_favorite(&mut self, dragged: &Dragged<usize>, cx: &mut Context<Self>) {
@@ -220,18 +249,33 @@ impl Browser {
         cx.notify();
     }
 
-    pub(super) fn draggable<T: Clone + 'static>(
-        &self,
-        element: Stateful<Div>,
-        payload: T,
-        label: impl Into<SharedString>,
-    ) -> Stateful<Div> {
-        let dragged = Dragged {
+    pub(super) fn dragged<T>(&self, payload: T, label: impl Into<SharedString>) -> Dragged<T> {
+        Dragged {
             payload,
             label: label.into(),
             colors: *self.colors(),
-        };
-        element.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+        }
+    }
+
+    pub(super) fn draggable_item(
+        &self,
+        element: Stateful<Div>,
+        item: Item,
+        label: impl Into<SharedString>,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let browser = cx.weak_entity();
+        element.on_drag(self.dragged(item, label), move |dragged, _, _, cx| {
+            let preview = cx.new(|_| dragged.clone());
+            browser
+                .update(cx, |browser, _| {
+                    browser.favorite_hint = None;
+                    browser.tiles.tab_drag =
+                        matches!(item, Item::Tab(_)).then(|| preview.downgrade());
+                })
+                .ok();
+            preview
+        })
     }
 
     pub(super) fn drop_zone<E>(&self, element: E, zones: Zones, cx: &mut Context<Self>) -> E
@@ -248,8 +292,14 @@ impl Browser {
             })
             .children(mark.and_then(|mark| line(mark, indicator)))
             .on_drag_move(
-                cx.listener(move |browser, event, _, cx| browser.hint_at(zones, event, cx)),
+                cx.listener(move |browser, event, _, cx| browser.hint_at::<Item>(zones, event, cx)),
             )
+            .on_drag_move(
+                cx.listener(move |browser, event, _, cx| {
+                    browser.hint_at::<usize>(zones, event, cx)
+                }),
+            )
+            .on_drop(cx.listener(|browser, dragged, _, cx| browser.drop_tile(dragged, cx)))
             .on_drop(cx.listener(|browser, dragged, _, cx| browser.drop_dragged(dragged, cx)))
     }
 
@@ -282,16 +332,27 @@ impl Browser {
             .filter(|spot| spot.index == index && cx.has_active_drag())
             .map(|spot| spot.half);
         tile.relative()
+            .on_drag_move(cx.listener(
+                move |browser, event: &DragMoveEvent<Dragged<Item>>, _, cx| {
+                    if matches!(event.drag(cx).payload, Item::Tab(_)) {
+                        browser.favorite_hint_at(index, event, cx);
+                    }
+                },
+            ))
             .children(half.map(|half| favorite_line(half, rgba(self.colors().muted))))
-            .on_drag_move(
-                cx.listener(move |browser, event, _, cx| {
-                    browser.favorite_hint_at(index, event, cx)
-                }),
-            )
+            .on_drag_move(cx.listener(move |browser, event, _, cx| {
+                browser.favorite_hint_at::<usize>(index, event, cx)
+            }))
     }
 
     pub(super) fn favorites_drop_zone(&self, grid: Div, cx: &mut Context<Self>) -> Div {
-        grid.on_drag_move(cx.listener(|browser, event, _, cx| browser.leave_favorites(event, cx)))
-            .on_drop(cx.listener(|browser, dragged, _, cx| browser.drop_favorite(dragged, cx)))
+        grid.on_drag_move(
+            cx.listener(|browser, event, _, cx| browser.leave_favorites::<usize>(event, cx)),
+        )
+        .on_drag_move(
+            cx.listener(|browser, event, _, cx| browser.leave_favorites::<Item>(event, cx)),
+        )
+        .on_drop(cx.listener(|browser, dragged, _, cx| browser.drop_into_favorites(dragged, cx)))
+        .on_drop(cx.listener(|browser, dragged, _, cx| browser.drop_favorite(dragged, cx)))
     }
 }

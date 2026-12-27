@@ -304,6 +304,12 @@ impl Browser {
 
     pub(super) fn open_favorite(&mut self, index: usize, target: Target, cx: &mut Context<Self>) {
         let link = self.current().favorites.get(index);
+        if target == Target::Current
+            && let Some(tab) = link.and_then(|link| self.current().favorite_tabs.get(&link.url))
+        {
+            self.activate(tab.id, cx);
+            return;
+        }
         let Some(url) = link.and_then(|link| Url::parse(&link.url).ok()) else {
             return;
         };
@@ -598,7 +604,7 @@ impl Browser {
         let favorites = &mut self.current_mut().favorites;
         match favorites.iter().position(|link| link.url == pane.url) {
             Some(index) => {
-                favorites.remove(index);
+                self.current_mut().unbookmark(index);
             }
             None => favorites.push(Link {
                 title: pane_label(&pane),
@@ -610,9 +616,7 @@ impl Browser {
     }
 
     pub(super) fn remove_favorite(&mut self, index: usize, cx: &mut Context<Self>) {
-        let favorites = &mut self.current_mut().favorites;
-        if index < favorites.len() {
-            favorites.remove(index);
+        if self.current_mut().unbookmark(index) {
             self.bookmarks_changed(cx);
             cx.notify();
         }
@@ -622,7 +626,9 @@ impl Browser {
         let Some(space) = self.store.session.space_mut(space) else {
             return;
         };
-        space.favorites.retain(|link| link.url != url);
+        if let Some(index) = space.favorites.iter().position(|link| link.url == url) {
+            space.unbookmark(index);
+        }
         self.bookmarks_changed(cx);
         cx.notify();
     }
