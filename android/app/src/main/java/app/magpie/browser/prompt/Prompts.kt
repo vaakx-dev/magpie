@@ -28,7 +28,7 @@ class Prompt(
     fun dismiss() = answer(request.dismiss())
 }
 
-class Prompts : GeckoSession.PromptDelegate {
+class Prompts(private val locked: () -> Boolean = { false }) : GeckoSession.PromptDelegate {
     private val waiting = mutableStateListOf<Prompt>()
     private val limit = DialogLimit()
 
@@ -70,5 +70,6 @@ class Prompts : GeckoSession.PromptDelegate {
 
     override fun onChoicePrompt(session: GeckoSession, prompt: ChoicePrompt) = ask(prompt)
 
-    override fun onFilePrompt(session: GeckoSession, prompt: FilePrompt) = ask(prompt)
+    override fun onFilePrompt(session: GeckoSession, prompt: FilePrompt) =
+        if (locked()) GeckoResult.fromValue(prompt.dismiss()) else ask(prompt)
 }

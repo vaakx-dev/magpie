@@ -2,4 +2,5 @@
 <resources>
     <color name="frame">#FFF3F3F3</color>
     <color name="launcher_background">#FFFFFFFF</color>
+    <color name="widget_ink">#141414</color>
 </resources>

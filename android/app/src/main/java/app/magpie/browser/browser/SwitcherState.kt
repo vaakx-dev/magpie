@@ -102,5 +102,5 @@ internal class Switcher(val browser: Browser) {
         state.selection = null
     }
 
-    fun open(): Tab = if (mode == Mode.Private) browser.openPrivate() else browser.open(space)
+    fun open(): Tab? = if (mode == Mode.Private) browser.openPrivate() else browser.open(space)
 }

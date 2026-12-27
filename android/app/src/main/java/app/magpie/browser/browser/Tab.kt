@@ -113,7 +113,7 @@ class Tab(
     private val hidden = if (remembered) browser.hidden else browser.privateHidden
     private val pageOrigin get() = port?.sender?.url?.let(Origin::of)
     internal val canHide get() = pageOrigin != null && pageOrigin == Origin.of(url) && failure == null && !inReaderMode
-    val prompts = Prompts()
+    val prompts = Prompts { browser.locked }
     val permissions = Requests(browser.permissions.takeIf { remembered })
 
     init {
@@ -430,12 +430,12 @@ class Tab(
 
     override fun onLoadRequest(session: GeckoSession, request: LoadRequest): GeckoResult<AllowOrDeny> {
         if (!leavesBrowser(request.uri)) return GeckoResult.allow()
-        handOff(request)
+        if (!browser.locked) handOff(request)
         return GeckoResult.deny()
     }
 
     override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? =
-        if (browser.blocksPopup(uri, url, retention)) null else GeckoResult.fromValue(browser.adopt(space, uri, openerTabId = id).session)
+        if (browser.blocksPopup(uri, url, retention)) null else browser.adopt(space, uri, openerTabId = id)?.let { GeckoResult.fromValue(it.session) }
 
     override fun onPageStart(session: GeckoSession, url: String) {
         clearFailure()
@@ -470,6 +470,7 @@ class Tab(
     }
 
     override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: ContextElement) {
+        if (browser.locked) return
         if (element.linkUri != null || element.image() != null) held = element
     }
 
@@ -541,7 +542,7 @@ class Tab(
             }.joinToString(" · ").ifEmpty { "No requests blocked" }
             "icons" -> browser.favicons.learn(json.getString("page"), strings(json.getJSONArray("urls")), retention)
             "login_field" -> loginField = json.getBoolean("focused")
-            "submitted" -> browser.autofill.submitted(Submission(url, json.getString("username"), json.getString("password")))
+            "submitted" -> if (!browser.locked) browser.autofill.submitted(Submission(url, json.getString("username"), json.getString("password")))
             "reader_state" -> inReaderMode = json.optBoolean("active")
         }
     }

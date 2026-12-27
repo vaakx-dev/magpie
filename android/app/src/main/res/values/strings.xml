@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Magpie</string>
+    <string name="widget_title">Search Magpie</string>
+    <string name="private_search">Private search</string>
+    <string name="search">Search</string>
+    <string name="new_tab">New Tab</string>
+    <string name="new_private_tab">New Private Tab</string>
 </resources>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="search"
+        android:icon="@drawable/ic_search"
+        android:shortcutShortLabel="@string/search">
+        <intent
+            android:action="app.magpie.browser.SEARCH"
+            android:targetPackage="app.magpie.browser"
+            android:targetClass="app.magpie.browser.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_tab"
+        android:icon="@drawable/ic_new_tab"
+        android:shortcutShortLabel="@string/new_tab">
+        <intent
+            android:action="app.magpie.browser.NEW_TAB"
+            android:targetPackage="app.magpie.browser"
+            android:targetClass="app.magpie.browser.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_private_tab"
+        android:icon="@drawable/ic_private"
+        android:shortcutShortLabel="@string/new_private_tab">
+        <intent
+            android:action="app.magpie.browser.NEW_PRIVATE_TAB"
+            android:targetPackage="app.magpie.browser"
+            android:targetClass="app.magpie.browser.MainActivity" />
+    </shortcut>
+</shortcuts>

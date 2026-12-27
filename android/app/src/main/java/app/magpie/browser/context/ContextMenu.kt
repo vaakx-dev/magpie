@@ -63,7 +63,7 @@ private class Actions(private val browser: Browser, private val tab: Tab, privat
 
     private fun openInBackground(url: String, space: Space, notice: String) {
         close()
-        val opened = browser.openInBackground(space, url)
+        val opened = browser.openInBackground(space, url) ?: return
         browser.toast.show(notice, actionLabel = "Switch") { browser.select(opened) }
     }
 

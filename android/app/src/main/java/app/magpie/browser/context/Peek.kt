@@ -100,7 +100,7 @@ internal fun PeekSheet(browser: Browser, peek: Peek) {
                 copy(context, "Link", url, sensitivity)
                 browser.toast.show("Link copied")
             })
-            SolidButton("Open in Tab", { peek.promote { space, target -> browser.open(space).load(target) } })
+            SolidButton("Open in Tab", { peek.promote { space, target -> browser.open(space)?.load(target) } })
         }
     }
 }

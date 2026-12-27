@@ -219,7 +219,7 @@ private fun Updates(browser: Browser, onClose: () -> Unit) {
             offer?.let {
                 {
                     Link(Icons.Outlined.Description, "Release notes", detail = it.notes.ifBlank { null }, onClick = {
-                        browser.open().load(it.page)
+                        browser.open()?.load(it.page)
                         onClose()
                     })
                 }

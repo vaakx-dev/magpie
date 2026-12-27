@@ -8,6 +8,13 @@ private val SHARED_URL = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
 private const val TRAILING_PUNCTUATION = ".,;:!?)]}>\"'"
 
 sealed interface Incoming {
+    enum class Launch(val action: String, val privately: Boolean, val typing: Boolean) : Incoming {
+        Search("app.magpie.browser.SEARCH", false, true),
+        PrivateSearch("app.magpie.browser.PRIVATE_SEARCH", true, true),
+        NewTab("app.magpie.browser.NEW_TAB", false, false),
+        NewPrivateTab("app.magpie.browser.NEW_PRIVATE_TAB", true, false),
+    }
+
     data class Url(val url: String) : Incoming
 
     data class QuickSheet(val url: String) : Incoming
@@ -45,5 +52,5 @@ fun incoming(action: String?, data: String?, sharedText: String?, processText: S
     }
     Intent.ACTION_SEND -> sharedIncoming(sharedText)
     Intent.ACTION_PROCESS_TEXT -> processTextIncoming(processText)
-    else -> null
+    else -> Incoming.Launch.entries.find { it.action == action }
 }
