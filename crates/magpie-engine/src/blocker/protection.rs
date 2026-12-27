@@ -35,27 +35,10 @@ impl Protection {
     pub(super) fn hide_selectors(self) -> Vec<String> {
         let mut hide = Vec::new();
         if self.cookie_banners {
-            hide.extend(
-                [
-                    "#onetrust-banner-sdk",
-                    "#onetrust-consent-sdk .onetrust-pc-dark-filter",
-                    "#CybotCookiebotDialog",
-                    "#CybotCookiebotDialogBodyUnderlay",
-                    ".cookie-banner",
-                    "#cookie-banner",
-                ]
-                .map(String::from),
-            );
+            hide.extend(include_str!("banners.txt").lines().map(String::from));
         }
         if self.annoyances {
-            hide.extend(
-                [
-                    ".newsletter-popup",
-                    ".app-install-banner",
-                    "#onesignal-slidedown-container",
-                ]
-                .map(String::from),
-            );
+            hide.extend(include_str!("annoyances.txt").lines().map(String::from));
         }
         hide
     }

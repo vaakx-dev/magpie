@@ -12,11 +12,18 @@ abstract class SharedExtensionScripts : DefaultTask() {
     @get:InputFile
     abstract val hider: RegularFileProperty
 
+    @get:InputFiles
+    abstract val selectors: ConfigurableFileCollection
+
     @get:OutputDirectory
     abstract val assets: DirectoryProperty
 
     @TaskAction
     fun copy() {
+        val rules = selectors.files.associate { it.nameWithoutExtension to it.readLines().joinToString(",") }
+        val script = assets.file("extension/protection.js").get().asFile
+        script.parentFile.mkdirs()
+        script.writeText("const protection = ${groovy.json.JsonOutput.toJson(rules)};")
         youtube.get().asFile.copyTo(assets.file("extension/youtube.js").get().asFile, overwrite = true)
         hider.get().asFile.copyTo(assets.file("extension/hider.js").get().asFile, overwrite = true)
     }
@@ -55,6 +62,7 @@ val releaseKey: ReleaseKey? = keyFromEnvironment() ?: keyFromFile()
 fun option(name: String): String? = findProperty(name) as String?
 
 val sharedExtensionScripts = tasks.register<SharedExtensionScripts>("sharedExtensionScripts") {
+    selectors.from(listOf("banners", "annoyances").map { rootProject.file("../crates/magpie-engine/src/blocker/$it.txt") })
     youtube = rootProject.file("../crates/magpie-engine/src/blocker/youtube.js")
     hider = rootProject.file("../crates/magpie-engine/src/blocker/hider.js")
     assets = layout.buildDirectory.dir("generated/sharedExtensionScripts")
@@ -137,6 +145,7 @@ dependencies {
     implementation(libs.compose.icons)
     implementation(libs.coroutines.android)
     implementation(libs.geckoview)
+    implementation(libs.gson)
     debugImplementation(libs.compose.tooling)
 
     testImplementation(libs.junit)

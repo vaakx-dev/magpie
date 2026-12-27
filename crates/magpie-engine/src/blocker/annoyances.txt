@@ -1,0 +1,3 @@
+.newsletter-popup
+.app-install-banner
+#onesignal-slidedown-container

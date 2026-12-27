@@ -1,5 +1,6 @@
 package app.magpie.browser.privacy
 
+import app.magpie.browser.favicon.Origin
 import app.magpie.browser.site.Choices
 import app.magpie.browser.site.Site
 import app.magpie.browser.storage.Retention
@@ -22,7 +23,13 @@ enum class ShieldPreset(val ads: Boolean, val tracking: TrackingProtection, val 
     Off(false, TrackingProtection.Off, "No ad or tracker blocking"),
     Light(true, TrackingProtection.Off, "Block ads with filter lists only"),
     Strong(true, TrackingProtection.Standard, "Block ads and known trackers"),
-    Aggressive(true, TrackingProtection.Strict, "Block ads and cross-site trackers. Some sites may break."),
+    Aggressive(true, TrackingProtection.Strict, "Block ads and cross-site trackers, hide cookie banners and annoyances. Some sites may break.");
+
+    val hidesCosmetics get() = this == Aggressive
+
+    companion object {
+        fun matching(ads: Boolean, tracking: TrackingProtection) = entries.find { it.ads == ads && it.tracking == tracking }
+    }
 }
 
 data class Privacy(
@@ -33,12 +40,31 @@ data class Privacy(
     val httpsOnly: Boolean = false,
     val globalPrivacyControl: Boolean = true,
     val clearOnExit: Boolean = false,
-    val pausedSites: Choices<Unit> = Choices(),
+    val pausedSites: Choices<Site, Unit> = Choices(),
+    val cookieBanners: Boolean = false,
+    val bannerOverrides: Choices<Origin, Boolean> = Choices(),
     val customRules: List<String> = emptyList(),
 ) {
-    val preset: ShieldPreset? get() = ShieldPreset.entries.find { it.ads == adBlock && it.tracking == trackingLevel }
+    val preset: ShieldPreset? get() = ShieldPreset.matching(adBlock, trackingLevel)
 
-    fun withPreset(preset: ShieldPreset) = copy(adBlock = preset.ads, trackingLevel = preset.tracking)
+    fun withPreset(preset: ShieldPreset) = copy(
+        adBlock = preset.ads,
+        trackingLevel = preset.tracking,
+        cookieBanners = preset.hidesCosmetics,
+    )
+
+    fun cosmetics(origin: Origin, retention: Retention): List<String> {
+        val site = Site.of(origin.value) ?: return emptyList()
+        if (!blocksAdsOn(site, retention)) return emptyList()
+        return buildList {
+            if (bannerOverrides.of(origin, retention) ?: cookieBanners) add("banners")
+            if (preset?.hidesCosmetics == true) add("annoyances")
+        }
+    }
+
+    fun withBanners(origin: Origin, retention: Retention, enabled: Boolean) = copy(
+        bannerOverrides = bannerOverrides.with(origin, enabled.takeUnless { it == cookieBanners }, retention),
+    )
 
     val trackingProtection: Boolean get() = trackingLevel != TrackingProtection.Off
 
@@ -51,7 +77,7 @@ data class Privacy(
 
     fun resume(site: Site, retention: Retention): Privacy = copy(pausedSites = pausedSites.with(site, null, retention))
 
-    fun forgetPrivate(): Privacy = copy(pausedSites = pausedSites.forgetMemory())
+    fun forgetPrivate(): Privacy = copy(pausedSites = pausedSites.forgetMemory(), bannerOverrides = bannerOverrides.forgetMemory())
 
     fun addCustomRule(rule: String): Privacy {
         val trimmed = rule.trim()

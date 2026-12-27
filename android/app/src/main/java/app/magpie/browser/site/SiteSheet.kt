@@ -53,7 +53,7 @@ private fun Shield(browser: Browser, tab: Tab, site: Site) {
     val preset = privacy.preset?.name ?: "Custom"
     if (!privacy.adBlock) return Entry(Icons.Outlined.Shield, "Magpie Shield · $preset", detail = "Ad blocking is off in Settings", enabled = false)
     val blocking = privacy.blocksAdsOn(site, tab.retention)
-    LaunchedEffect(tab, blocking, tab.canHide) { if (blocking) tab.requestBreakdown() }
+    LaunchedEffect(tab, privacy, tab.canHide) { if (blocking) tab.requestBreakdown() }
     ToggleEntry(
         Icons.Outlined.Shield,
         "Magpie Shield · $preset",
@@ -131,6 +131,16 @@ fun SiteSheet(browser: Browser, tab: Tab, onDismiss: () -> Unit) {
         Connection(tab, origin)
         Section("This site")
         Shield(browser, tab, site)
+        val privacy = browser.settings.privacy
+        if (privacy.blocksAdsOn(site, tab.retention)) {
+            ToggleEntry(
+                Icons.Outlined.VisibilityOff,
+                "Hide cookie banners",
+                checked = "banners" in privacy.cosmetics(origin, tab.retention),
+                onChange = { browser.settings.privacy = privacy.withBanners(origin, tab.retention, it) },
+                detail = if (privacy.bannerOverrides.of(origin, tab.retention) == null) "Follows your setting" else "Set for this origin",
+            )
+        }
         Entry(Icons.Outlined.VisibilityOff, "Hide distractions", enabled = tab.canHide, onClick = {
             tab.selectItems(true)
             onDismiss()

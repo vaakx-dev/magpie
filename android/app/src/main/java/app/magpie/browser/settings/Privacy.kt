@@ -92,6 +92,15 @@ private fun Shield(settings: Settings) {
                 )
             },
             {
+                SwitchItem(
+                    null,
+                    "Cookie banners",
+                    checked = privacy.cookieBanners,
+                    onChange = { settings.privacy = privacy.copy(cookieBanners = it) },
+                    detail = "Hide banners when ad blocking is on. Never accept or reject cookies.",
+                )
+            },
+            {
                 Link(
                     Icons.Outlined.FilterList,
                     "Custom Shield rules",

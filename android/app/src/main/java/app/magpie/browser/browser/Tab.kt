@@ -281,6 +281,12 @@ class Tab(
         refreshOrigin(origin)
     }
 
+    internal fun refreshCosmetics() {
+        val origin = pageOrigin ?: return
+        val categories = browser.settings.privacy.cosmetics(origin, retention)
+        send(JSONObject().put("kind", "cosmetics").put("categories", JSONArray(categories)))
+    }
+
     internal fun requestBreakdown() = send(JSONObject().put("kind", "breakdown"))
 
     fun toggleReader() {
@@ -529,6 +535,7 @@ class Tab(
         blocked = ""
         port.setDelegate(this)
         port.postMessage(browser.page(port.sender.url, retention))
+        refreshCosmetics()
         refreshHidden()
     }
 
@@ -537,7 +544,7 @@ class Tab(
         val json = message as? JSONObject ?: return
         when (json.optString("kind")) {
             "hide" -> hideItem(json.optString("selector"))
-            "breakdown" -> blocked = listOf("scripts", "images", "frames", "other").mapNotNull { type ->
+            "breakdown" -> blocked = listOf("scripts", "images", "frames", "other", "banners", "annoyances").mapNotNull { type ->
                 json.optInt(type).takeIf { it > 0 }?.let { "$type: $it" }
             }.joinToString(" · ").ifEmpty { "No requests blocked" }
             "icons" -> browser.favicons.learn(json.getString("page"), strings(json.getJSONArray("urls")), retention)

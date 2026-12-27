@@ -1,0 +1,6 @@
+#onetrust-banner-sdk
+#onetrust-consent-sdk .onetrust-pc-dark-filter
+#CybotCookiebotDialog
+#CybotCookiebotDialogBodyUnderlay
+.cookie-banner
+#cookie-banner
