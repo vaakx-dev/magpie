@@ -8,6 +8,10 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
@@ -18,6 +22,7 @@ import app.magpie.browser.clipboard.Content
 import app.magpie.browser.clipboard.copy
 import app.magpie.browser.core.MagpieCore
 import app.magpie.browser.focus.Distraction
+import app.magpie.browser.menu.Customize
 import app.magpie.browser.sponsorblock.ENABLED
 import app.magpie.browser.sponsorblock.SHOW_SKIP_NOTICE
 import app.magpie.browser.sponsorblock.View
@@ -33,7 +38,10 @@ import app.magpie.browser.update.versionLabel
 import org.mozilla.geckoview.BuildConfig as Gecko
 
 @Composable
-private fun Appearance(settings: Settings) {
+private fun Appearance(browser: Browser) {
+    val settings = browser.settings
+    var editing by rememberSaveable { mutableStateOf(false) }
+    if (editing) Customize(browser) { editing = false }
     Section("Theme")
     Choices(ThemeMode.entries, settings.theme, ThemeMode::label) { settings.theme = it }
     Section("Menu style")
@@ -42,6 +50,14 @@ private fun Appearance(settings: Settings) {
     Choices(MenuSide.entries, settings.menuSide, MenuSide::label) { settings.menuSide = it }
     Section("Address bar")
     Choices(Edge.entries, settings.addressBar, Edge::label) { settings.addressBar = it }
+    Card(listOf(
+        { SwitchItem(null, "Floating address bar", settings.floatingBar, { settings.floatingBar = it }) },
+        { SwitchItem(null, "Separate toolbar", settings.layout.placement.separate, {
+            settings.layout = settings.layout.copy(placement = settings.addressBar.placement(it))
+        }) },
+        { Item(null, "Customize toolbar", onClick = { editing = true }) },
+        { SwitchItem(null, "Show full URL", settings.layout.fullPath, { settings.layout = settings.layout.copy(fullPath = it) }) },
+    ))
     Blueprints(settings)
 }
 
@@ -272,7 +288,7 @@ private fun About(browser: Browser, onClose: () -> Unit) {
 fun Page(category: Category, browser: Browser, onPasswords: () -> Unit, onClose: () -> Unit) {
     when (category) {
         Category.General -> General(browser)
-        Category.Appearance -> Appearance(browser.settings)
+        Category.Appearance -> Appearance(browser)
         Category.Search -> Search(browser.settings)
         Category.Privacy -> Privacy(browser)
         Category.Passwords -> Passwords(browser, onPasswords)

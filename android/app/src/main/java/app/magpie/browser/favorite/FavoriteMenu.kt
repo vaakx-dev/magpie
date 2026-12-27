@@ -27,6 +27,7 @@ fun FavoriteMenu(
 ) {
     var editing by remember { mutableStateOf(false) }
     DropdownMenu(expanded, onDismiss, shape = CARD_SHAPE, containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+        DropdownMenuItem(text = { Text(favorite.title) }, enabled = false, onClick = {})
         DropdownMenuItem(
             text = { Text("Open in new tab") },
             leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },

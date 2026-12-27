@@ -28,7 +28,8 @@ internal data class Customization(
     )
 
     fun changes(previous: Customization): String = buildList {
-        if (layout != previous.layout) add("Toolbar and menu: ${layout.placement.label}, ${layout.presentation.label}")
+        if (layout.floatingBar != previous.layout.floatingBar) add("Floating address bar: ${if (layout.floatingBar) "on" else "off"}")
+        if (layout.copy(floatingBar = previous.layout.floatingBar) != previous.layout) add("Toolbar and menu: ${layout.placement.label}, ${layout.presentation.label}")
         if (theme != previous.theme) add("Theme: ${theme.label}")
         if (dark != previous.dark) add("Force dark: ${if (dark) "on" else "off"}")
         if (favorites != previous.favorites || recent != previous.recent || actions != previous.actions) add("Home sections and shortcuts")

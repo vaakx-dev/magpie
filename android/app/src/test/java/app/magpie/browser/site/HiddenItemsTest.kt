@@ -58,4 +58,26 @@ class HiddenItemsTest {
         privateRules.hide(origin, "#temporary")
         assertEquals(listOf("#safe"), store().at(origin))
     }
+    @Test
+    fun pauseKeepsRulesAndDoesNotLeakToOtherOriginsOrPrivateTabs() {
+        val other = Origin("https://example.org:8443")
+        val persistent = store()
+        val ephemeral = HiddenItems()
+        persistent.hide(origin, "#offer")
+        ephemeral.hide(origin, "#offer")
+        persistent.hide(other, "#offer")
+        persistent.pause(origin, true)
+        persistent.flush()
+        val reopened = store()
+        assertFalse(reopened.active(origin))
+        assertTrue(reopened.active(other))
+        assertTrue(ephemeral.active(origin))
+        reopened.pause(origin, false)
+        assertTrue(reopened.active(origin))
+        assertEquals(listOf("#offer"), reopened.at(origin))
+        reopened.pause(origin, true)
+        reopened.reset(origin)
+        reopened.hide(origin, "#new")
+        assertTrue(reopened.active(origin))
+    }
 }

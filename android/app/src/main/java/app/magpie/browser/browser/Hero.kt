@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
 
 enum class Side(val progress: Float) { Page(0f), Tabs(1f) }
 
-private const val ZOOM_MS = 220
+internal const val ZOOM_MS = 220
 private const val CAPTURE_WAIT_MS = 180L
 private const val MIN_ZOOM_FRACTION = 0.45f
 private const val PULL_COMMIT = 0.3f

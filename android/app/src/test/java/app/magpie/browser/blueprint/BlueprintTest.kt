@@ -1,6 +1,7 @@
 package app.magpie.browser.blueprint
 
 import app.magpie.browser.favicon.Origin
+import app.magpie.browser.menu.Command
 import app.magpie.browser.menu.Preset
 import app.magpie.browser.menu.preset
 import app.magpie.browser.privacy.ShieldPreset
@@ -24,6 +25,7 @@ import org.junit.Test
 class BlueprintTest {
     private val source = Settings(MemoryPreferences()).apply {
         layout = preset(Preset.Power).copy(fullPath = true, style = MenuStyle.Popup)
+        floatingBar = true
         theme = ThemeMode.Dark
         forceDark = forceDark.copy(enabled = true)
         search = Search(SearchEngine.Brave)
@@ -66,6 +68,9 @@ class BlueprintTest {
         source.forceDark = source.forceDark.toggle(Site("canary.example"), Retention.Memory)
         source.neverSaveSites = setOf("canary")
         val json = Customization(source).encode()
+        val values = JSONObject(json).getJSONObject("values")
+        assertTrue(values.getBoolean("android.floating_bar"))
+        assertEquals(2, values.getInt("android.layout_version"))
         assertFalse(json.contains("canary"))
         val document = JSONObject(json)
         document.getJSONObject("slots").getJSONObject("android.address").put("url", "canary")
@@ -90,5 +95,24 @@ class BlueprintTest {
             valid.replace("\"kind\"", "kind"), valid.replace("1", "1.0"), "[".repeat(10000),
             valid + " ".repeat(300000), Customization(source).encode().replace("android.address", "unknown"),
         )) assertThrows(Exception::class.java) { decode(bad.byteInputStream(), base) }
+    }
+
+    @Test
+    fun toolsAndUnplacedActionsRoundTripButProtectedPlacementsCannotDisappear() {
+        val base = Customization(source)
+        val layout = requireNotNull(base.layout.remove(Command.Reader))
+        val custom = base.copy(layout = layout)
+        assertEquals(layout, decode(custom.encode().byteInputStream(), base).layout)
+        for (id in listOf("tabs", "menu", "settings", "address")) {
+            val document = JSONObject(custom.encode())
+            val slots = document.getJSONObject("slots")
+            val removed = slots.getJSONObject("android.$id")
+            for (key in slots.keys()) {
+                val item = slots.getJSONObject(key)
+                if (item.optString("after") == "android.$id") item.put("after", removed.get("after"))
+            }
+            slots.remove("android.$id")
+            assertTrue(runCatching { decode(document.toString().byteInputStream(), base) }.isFailure)
+        }
     }
 }

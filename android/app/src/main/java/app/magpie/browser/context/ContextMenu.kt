@@ -48,7 +48,7 @@ private class Actions(private val browser: Browser, private val tab: Tab, privat
 
     fun openInPrivateTab(url: String) = openInBackground(url, Space.PRIVATE, "Opened in Private tab")
 
-    fun copyLink(url: String) = finish("Link copied") { copy(context, "Link", url, Content.Plain) }
+    fun copyLink(url: String) = finish("Link copied") { copy(context, "Link", url, if (privately) Content.Secret else Content.Plain) }
 
     fun share(url: String) = finish {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)

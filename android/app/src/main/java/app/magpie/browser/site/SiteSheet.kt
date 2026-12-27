@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.NoEncryption
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.LayersClear
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -141,7 +142,7 @@ fun SiteSheet(browser: Browser, tab: Tab, onDismiss: () -> Unit) {
                 detail = if (privacy.bannerOverrides.of(origin, tab.retention) == null) "Follows your setting" else "Set for this origin",
             )
         }
-        Entry(Icons.Outlined.VisibilityOff, "Hide distractions", enabled = tab.canHide, onClick = {
+        Entry(Icons.Outlined.LayersClear, "Hide distractions", enabled = tab.canHide, onClick = {
             tab.selectItems(true)
             onDismiss()
         })

@@ -5,6 +5,7 @@ import app.magpie.browser.menu.Command
 import app.magpie.browser.menu.Layout
 import app.magpie.browser.menu.Placement
 import app.magpie.browser.menu.Presentation
+import app.magpie.browser.menu.migrateLegacy
 import app.magpie.browser.privacy.ShieldPreset
 import app.magpie.browser.settings.Edge
 import app.magpie.browser.settings.HomeAction
@@ -90,6 +91,7 @@ private fun Layout.write(root: JSONObject) {
     }
     place("toolbar", taps)
     place("quick", quick)
+    place("tools", tools)
     place("menu", body)
     bar.forEach { button ->
         fun bind(name: String, action: Command?) {
@@ -108,7 +110,9 @@ internal fun Customization.encode(): String {
         .put("chrome.address_edge", layout.placement.edge.name.lowercase())
         .put("chrome.menu_style", layout.style.name.lowercase())
         .put("android.separate_toolbar", layout.placement.separate)
+        .put("android.layout_version", 2)
         .put("android.full_path", layout.fullPath)
+        .put("android.floating_bar", layout.floatingBar)
         .put("android.presentation", layout.presentation.name.lowercase())
         .put("android.force_dark", dark)
         .put("android.home_favorites", favorites)
@@ -146,13 +150,20 @@ private fun JSONObject.layout(values: JSONObject, previous: Layout): Layout {
     val slots = optJSONObject("slots")
     val bindings = optJSONObject("bindings")
     val placed = slots?.takeIf { Command.entries.any { command -> it.has(command.slot()) } }
+    val version = if (values.has("android.layout_version")) values.getInt("android.layout_version") else 1
+    require(version in 1..2 && (version == 1 || placed != null))
+    if (placed != null) for (command in Command.entries) {
+        if (!placed.has(command.slot())) continue
+        val surface = placed.getJSONObject(command.slot()).getString("surface")
+        require(surface in listOf("toolbar", "menu", "quick", "tools"))
+    }
     val bar = (placed?.commands("toolbar") ?: previous.taps).map { tap ->
         val button = previous.bar.find { it.tap == tap }
         fun binding(key: String, fallback: Command?): Command? {
             val item = bindings?.optJSONObject(tap.gesture(key)) ?: return fallback
             return when (item.opt("state") as? String) {
                 "unbind" -> null
-                "bind" -> Command.entries.find { it.id == item.opt("action") } ?: fallback
+                "bind" -> Command.entries.first { it.id == item.opt("action") }
                 else -> fallback
             }
         }
@@ -166,11 +177,16 @@ private fun JSONObject.layout(values: JSONObject, previous: Layout): Layout {
         else -> Placement.TwoRow
     }
     return Layout(
-        bar, placed?.commands("quick") ?: previous.quick, placed?.commands("menu") ?: previous.body, placement,
-        values.opt("android.full_path") as? Boolean ?: previous.fullPath,
-        values.choice<Presentation>("android.presentation") ?: previous.presentation,
-        values.choice<MenuStyle>("chrome.menu_style") ?: previous.style,
-    )
+        bar = bar,
+        quick = placed?.commands("quick") ?: previous.quick,
+        body = placed?.commands("menu") ?: previous.body,
+        placement = placement,
+        fullPath = values.opt("android.full_path") as? Boolean ?: previous.fullPath,
+        presentation = values.choice<Presentation>("android.presentation") ?: previous.presentation,
+        style = values.choice<MenuStyle>("chrome.menu_style") ?: previous.style,
+        tools = placed?.commands("tools") ?: previous.tools,
+        floatingBar = values.opt("android.floating_bar") as? Boolean ?: previous.floatingBar,
+    ).let { if (placed != null && version == 1) it.migrateLegacy() else it }
 }
 
 internal fun decode(input: InputStream, previous: Customization): Customization {

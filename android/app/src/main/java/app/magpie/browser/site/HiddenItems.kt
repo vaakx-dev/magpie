@@ -1,5 +1,8 @@
 package app.magpie.browser.site
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.magpie.browser.favicon.Origin
 import app.magpie.browser.storage.JsonFile
 import org.json.JSONArray
@@ -29,7 +32,17 @@ private fun readRules(json: JSONObject): Map<Origin, List<String>> = buildMap {
 }
 
 internal class HiddenItems(private val file: JsonFile? = null) {
-    private var rules = file?.read(::readRules).orEmpty()
+    private val stored = file?.read { it }
+    private var rules by mutableStateOf(stored?.let(::readRules).orEmpty())
+    private var paused by mutableStateOf(rules.keys.filter { stored?.optJSONObject("paused")?.optBoolean(it.value) == true }.toSet())
+
+    fun active(origin: Origin) = at(origin).isNotEmpty() && origin !in paused
+
+    fun pause(origin: Origin, value: Boolean) {
+        if (at(origin).isEmpty() || value == (origin in paused)) return
+        paused = if (value) paused + origin else paused - origin
+        save(rules)
+    }
 
     fun at(origin: Origin): List<String> = rules[origin].orEmpty()
 
@@ -51,7 +64,14 @@ internal class HiddenItems(private val file: JsonFile? = null) {
 
     private fun save(updated: Map<Origin, List<String>>) {
         rules = updated
-        file?.write { JSONObject().apply { updated.forEach { (origin, items) -> put(origin.value, JSONArray(items)) } } }
+        paused = paused.intersect(updated.keys)
+        val disabled = paused
+        file?.write {
+            JSONObject().apply {
+                updated.forEach { (origin, items) -> put(origin.value, JSONArray(items)) }
+                if (disabled.isNotEmpty()) put("paused", JSONObject().apply { disabled.forEach { put(it.value, true) } })
+            }
+        }
     }
 
     fun flush() = file?.flush()

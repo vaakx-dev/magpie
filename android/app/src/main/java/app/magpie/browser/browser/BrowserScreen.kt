@@ -53,6 +53,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.platform.LocalWindowInfo
 import app.magpie.browser.address.BAR_HEIGHT
+import app.magpie.browser.address.FLOATING_GAP
+import app.magpie.browser.menu.Command
 import app.magpie.browser.menu.Controller
 import app.magpie.browser.menu.Customize
 import app.magpie.browser.menu.Placement
@@ -67,7 +69,9 @@ import app.magpie.browser.download.DownloadBanner
 import app.magpie.browser.download.DownloadsSheet
 import app.magpie.browser.external.AppLinkPrompt
 import app.magpie.browser.favorite.BookmarksSheet
+import app.magpie.browser.favorite.EditHome
 import app.magpie.browser.favorite.Home
+import app.magpie.browser.space.ordinary
 import app.magpie.browser.find.FindBar
 import app.magpie.browser.history.HistorySheet
 import app.magpie.browser.menu.MenuSheet
@@ -92,7 +96,7 @@ import app.magpie.browser.theme.ToastHost
 import app.magpie.browser.update.UpdateBanner
 import org.mozilla.geckoview.GeckoView
 
-enum class Panel { Typing, Menu, Find, Site, Reader, History, Bookmarks, Downloads, Passwords, Settings, Customize, Saved }
+enum class Panel { Typing, Menu, Find, Site, Reader, History, Bookmarks, Downloads, Passwords, Settings, Customize, EditHome, Saved }
 
 fun pageUncovered(
     onboardingDone: Boolean,
@@ -107,6 +111,14 @@ fun shouldOpenTyping(
     tabSwitcherOpen: Boolean,
 ): Boolean = tabBlank && !adopted && !tabSwitcherOpen
 
+fun pageOverlayBottom(
+    floating: Boolean,
+    bottomChrome: Dp,
+    navBottom: Dp,
+    imeVisible: Boolean,
+    lowerHeight: Dp,
+): Dp = if (floating && !imeVisible && lowerHeight == 0.dp) maxOf(bottomChrome, navBottom) else bottomChrome
+
 private val COVERS_PAGE = setOf(Panel.Typing, Panel.Settings)
 private const val PROGRESS_DURATION_MS = 140
 private const val PROGRESS_FADE_MS = 220
@@ -118,6 +130,33 @@ private fun Modifier.aboveNavigationBar(): Modifier = windowInsetsPadding(Window
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Modifier.aboveKeyboard() = windowInsetsPadding(WindowInsets.imeAnimationTarget)
+
+@Composable
+private fun Modifier.browserFrame(fullScreen: Boolean, floating: Boolean): Modifier = when {
+    fullScreen -> background(MaterialTheme.colorScheme.background)
+    floating -> background(LocalUiTokens.current.page).statusBarsPadding().clipToBounds()
+    else -> background(LocalUiTokens.current.page).statusBarsPadding().aboveNavigationBar().clipToBounds()
+}
+
+@Composable
+private fun Modifier.noticesInset(floating: Boolean, bottom: Dp, navBottom: Dp): Modifier = if (floating) {
+    padding(bottom = maxOf(bottom, navBottom))
+} else {
+    aboveNavigationBar().padding(bottom = bottom)
+}
+
+@Composable
+private fun HandleRequest(browser: Browser, hero: Hero, close: () -> Unit, open: (Panel) -> Unit) {
+    LaunchedEffect(browser.request) {
+        val request = browser.request ?: return@LaunchedEffect
+        browser.consumeRequest()
+        val tab = browser.tab
+        if (tab?.id != request.id) return@LaunchedEffect
+        hero.hide()
+        close()
+        if (request.typing && shouldOpenTyping(tab.blank, tab.adopted, hero.shown)) open(Panel.Typing)
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -134,10 +173,18 @@ fun BrowserScreen(
     val locked = browser.locked
     var requestedPanel by androidx.compose.runtime.saveable.rememberSaveable(locked) { mutableStateOf<Panel?>(null) }
     val panel = requestedPanel.takeUnless { locked }
-    val open = { target: Panel -> if (!browser.locked) requestedPanel = target }
+    val utility = remember(locked, browser.tab?.id, browser.tab?.url) { mutableStateOf<Command?>(null) }
+    var fromMenu by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val open = { target: Panel ->
+        if (!browser.locked) {
+            fromMenu = requestedPanel == Panel.Menu && (target == Panel.Site || target == Panel.Customize)
+            requestedPanel = target
+        }
+    }
     var findQuery by remember { mutableStateOf("") }
     var passwords by remember { mutableStateOf(Opening.Browse) }
     val close = {
+        utility.value = null
         requestedPanel = null
         findQuery = ""
         passwords = Opening.Browse
@@ -150,15 +197,8 @@ fun BrowserScreen(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val hero = remember(browser, locked) { Hero(browser, scope, density) }
-    LaunchedEffect(browser.request) {
-        val request = browser.request ?: return@LaunchedEffect
-        browser.consumeRequest()
-        if (tab?.id != request.id) return@LaunchedEffect
-        hero.hide()
-        close()
-        if (request.typing && shouldOpenTyping(tab.blank, tab.adopted, hero.shown)) open(Panel.Typing)
-    }
-    val controller = Controller(browser, LocalActivity.current, open, close, hero::open)
+    HandleRequest(browser, hero, close, open)
+    val controller = Controller(browser, LocalActivity.current, open, close, hero::open, utility)
     val width = with(density) { LocalWindowInfo.current.containerSize.width.toDp().value.toInt() }
     val swipe = remember(locked) { Swipe() }
     val pageVisible = pageUncovered(
@@ -178,24 +218,19 @@ fun BrowserScreen(
     LaunchedEffect(canHideToolbar, tab?.id, edge) {
         if (!canHideToolbar) toolbar.reveal()
     }
-    LaunchedEffect(tab?.id) {
-        toolbar.reveal()
-    }
+    LaunchedEffect(tab?.id) { toolbar.reveal() }
+    val floating = !locked && browser.settings.floatingBar && !fullScreen && panel != Panel.Find
+    val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
     val visibleChrome = with(density) { toolbar.visiblePx.toDp() }
     val topChrome = if (edge == Edge.Top) visibleChrome else 0.dp
     val bottomChrome = if (edge == Edge.Bottom && !barCoveredByIme) visibleChrome else 0.dp
-    val frame = if (fullScreen) {
-        Modifier.background(MaterialTheme.colorScheme.background)
-    } else {
-        Modifier.background(LocalUiTokens.current.page).statusBarsPadding().aboveNavigationBar().clipToBounds()
-    }
     val keyboard = if (fullScreen || panel in COVERS_PAGE) Modifier else Modifier.aboveKeyboard()
     val split = !locked && browser.settings.layout.placement == Placement.Split && !fullScreen && panel != Panel.Find
-    val lowerHeight = if (split && !imeVisible) BAR_HEIGHT + HAIRLINE else 0.dp
+    val lowerHeight = if (split && !imeVisible) BAR_HEIGHT + (if (floating) FLOATING_GAP + navBottom else HAIRLINE) else 0.dp
     val bar = @Composable { lower: Boolean -> Chrome(controller, panel, passwords, swipe, hero, toolbar, width, lower, findQuery, close) }
     BrowserBack(browser, tab, onLeaveApp)
     BackHandler(enabled = fullScreen) { tab?.session?.exitFullScreen() }
-    Box(Modifier.fillMaxSize().then(frame)) {
+    Box(Modifier.fillMaxSize().browserFrame(fullScreen, floating)) {
         Box(Modifier.fillMaxSize().then(keyboard).padding(bottom = lowerHeight).onGloballyPositioned { hero.page = it.bounds() }) {
             val pullable = panel == null && !hero.shown && !fullScreen && tab?.blank == false
             tab?.let {
@@ -213,10 +248,12 @@ fun BrowserScreen(
                 )
             }
             if (!fullScreen) {
-                PageOverlay(browser, topChrome, bottomChrome, panel, openPasswords, open)
+                val overlayBottom = pageOverlayBottom(floating, bottomChrome, navBottom, imeVisible, lowerHeight)
+                PageOverlay(browser, topChrome, overlayBottom, panel, openPasswords, open)
             }
         }
-        if (!fullScreen) {
+        val sheet = panel == Panel.Menu && (browser.settings.menuStyle == MenuStyle.Sheet || tab?.selecting == true)
+        if (!fullScreen && !sheet) {
             Box(
                 Modifier
                     .align(if (edge == Edge.Top) Alignment.TopCenter else Alignment.BottomCenter)
@@ -229,14 +266,16 @@ fun BrowserScreen(
     }
     if (locked) return tab?.let { PagePrompts(browser, it) } ?: Unit
     if (hero.shown) {
-        val chrome = PaddingValues(top = topChrome, bottom = bottomChrome + lowerHeight)
+        val switcherBottom = if (floating) (bottomChrome + lowerHeight - navBottom).coerceAtLeast(0.dp) else bottomChrome + lowerHeight
+        val chrome = PaddingValues(top = topChrome, bottom = switcherBottom)
         TabSwitcher(browser, hero, chrome, notices = { Notices(browser, swipe, Modifier.matchParentSize()) }) {
             hero.hide()
             open(Panel.Settings)
         }
     }
-    if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().aboveNavigationBar().padding(bottom = bottomChrome + lowerHeight))
-    BrowserPanels(controller, panel, passwords, width, close) { findQuery = it; open(Panel.Find) }
+    if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().noticesInset(floating, bottomChrome + lowerHeight, navBottom))
+    val returnToPage = { if (fromMenu) open(Panel.Menu) else close() }
+    BrowserPanels(controller, panel, passwords, width, returnToPage) { findQuery = it; open(Panel.Find) }
     ToastHost()
 }
 
@@ -281,15 +320,16 @@ private fun BrowserPanels(
 ) {
     val browser = controller.browser
     val tab = browser.tab
-    if (browser.settings.menuStyle == MenuStyle.Sheet) {
+    if (browser.settings.menuStyle == MenuStyle.Sheet || (panel == Panel.Menu && tab?.selecting == true)) {
         MenuPanels(panel, controller, passwords, width, close)
     }
     when (panel) {
-        Panel.Typing -> key(tab?.id) { Typing(browser, onDismiss = close, onFind = onFind) }
+        Panel.Typing -> key(browser.space.id, tab?.id) { Typing(browser, onDismiss = close, onFind = onFind) }
         Panel.Site -> tab?.let { SiteSheet(browser, it, onDismiss = close) }
         Panel.Reader -> tab?.let { ReaderSheet(browser, it, onDismiss = close) }
         Panel.Settings -> SettingsPanel(browser, onBack = close)
-        Panel.Customize -> Customize(browser.settings, width, close)
+        Panel.Customize -> Customize(controller, width, close)
+        Panel.EditHome -> if (browser.space.ordinary) EditHome(browser.settings, close)
         Panel.Menu, Panel.Saved, Panel.History, Panel.Bookmarks, Panel.Downloads, Panel.Passwords, Panel.Find, null -> Unit
     }
     tab?.let { Asks(browser, it) }
@@ -307,7 +347,10 @@ private fun BoxScope.PageOverlay(
     val tab = browser.tab
     tab?.failure?.let { ErrorPage(tab, it); return }
     if (browser.locked) return
-    if (tab?.blank != false) Home(browser, Modifier.padding(top = top, bottom = bottom), onOpen)
+    if (tab?.blank != false) {
+        val gap = if (browser.settings.layout.placement == Placement.Top) 16.dp else 24.dp
+        Home(browser, Modifier.padding(top = top, bottom = bottom + gap), onOpen)
+    }
     Progress(tab?.progress ?: PROGRESS_DONE, Modifier.align(Alignment.TopCenter).padding(top = top))
     if (panel != null || tab == null) return
     val strip = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom)
@@ -338,8 +381,10 @@ private fun Chrome(
     val edge = if (lower) Edge.Bottom else browser.settings.addressBar
     val tab = browser.tab
     val measured = if (lower) Modifier else Modifier.onSizeChanged { toolbar.maxHeightPx = it.height }
-    Column(measured.background(LocalUiTokens.current.page)) {
-        if (edge == Edge.Bottom) HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
+    val floating = browser.settings.floatingBar && !browser.locked && panel != Panel.Find
+    val bottomInset = if (floating && edge == Edge.Bottom) Modifier.aboveNavigationBar() else Modifier
+    Column(if (floating) measured.then(bottomInset) else measured.background(LocalUiTokens.current.page)) {
+        if (!floating && edge == Edge.Bottom) HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
         if (browser.locked) {
             LockedBar(controller)
         } else if (panel == Panel.Find && tab != null) {
@@ -358,7 +403,7 @@ private fun Chrome(
                 }
             }
         }
-        if (edge == Edge.Top) HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
+        if (!floating && edge == Edge.Top) HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
     }
 }
 

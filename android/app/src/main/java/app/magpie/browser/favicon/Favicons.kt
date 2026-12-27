@@ -152,7 +152,11 @@ class Favicons(context: Context, private val scope: CoroutineScope) {
 
     private fun file(origin: Origin): File = File(folder, origin.fileName)
 
-    private fun read(origin: Origin): Bitmap? = BitmapFactory.decodeFile(file(origin).path)
+    private fun read(origin: Origin): Bitmap? {
+        val target = file(origin)
+        if (!target.isFile) return null
+        return BitmapFactory.decodeFile(target.path)
+    }
 
     private fun write(origin: Origin, bitmap: Bitmap) {
         folder.mkdirs()

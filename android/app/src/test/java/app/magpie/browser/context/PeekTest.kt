@@ -28,8 +28,11 @@ class PeekTest {
 
     @Test
     fun quickSheetPromotesOnlyTheCurrentUrlToTheChosenSpace() {
-        val peek = Peek(Space.PRIVATE, "https://example.org")
         val work = Space("work", "Work", Profile.Named("profile", "Work"))
+        val privatePeek = Peek(Space.PRIVATE, "https://example.org")
+        privatePeek.promote(work) { _, _ -> error("Private location escaped to an ordinary Space") }
+        assertEquals("https://example.org", privatePeek.url)
+        val peek = Peek(work.copy(id = "personal"), "https://example.org")
         peek.navigate("https://example.org/story")
         val opened = mutableListOf<Pair<Space, String>>()
         peek.promote(work) { target, url -> opened.add(target to url) }

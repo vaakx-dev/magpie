@@ -204,15 +204,24 @@ class Settings(private val preferences: SharedPreferences) {
 
     var theme: ThemeMode by stored({ enumValue(THEME, ThemeMode.System) }) { putString(THEME, it.name) }
 
-    var layout by stored({
+    private fun SharedPreferences.Editor.writeLayout(value: app.magpie.browser.menu.Layout) =
+        putString(LAYOUT, value.encode()).remove(MENU_STYLE).remove(MENU_SIDE).remove(ADDRESS_BAR)
+
+    private val storedLayout = stored({
         decodeLayout(preferences.getString(LAYOUT, null)) ?: legacyLayout(
             enumValue(MENU_STYLE, MenuStyle.Sheet), enumValue(MENU_SIDE, MenuSide.Right), enumValue(ADDRESS_BAR, Edge.Bottom),
         )
-    }) {
-        putString(LAYOUT, it.encode())
-        remove(MENU_STYLE)
-        remove(MENU_SIDE)
-        remove(ADDRESS_BAR)
+    }) { writeLayout(it) }
+
+    var layout by storedLayout
+
+    internal fun saveLayout(next: app.magpie.browser.menu.Layout): Boolean {
+        val current = preferences.getString(LAYOUT, null)
+        if (current != null && decodeLayout(current) == null) return false
+        val editor = preferences.edit().writeLayout(next)
+        if (!editor.commit()) return false
+        storedLayout.reload()
+        return true
     }
 
     var autoArchive: AutoArchive by stored({ enumValue(AUTO_ARCHIVE, AutoArchive.Never) }) { putString(AUTO_ARCHIVE, it.name) }
@@ -229,7 +238,11 @@ class Settings(private val preferences: SharedPreferences) {
 
     var addressBar: Edge
         get() = layout.placement.edge
-        set(value) { layout = layout.copy(placement = value.placement()) }
+        set(value) { layout = layout.copy(placement = value.placement(layout.placement.separate)) }
+
+    var floatingBar: Boolean
+        get() = layout.floatingBar
+        set(value) { layout = layout.copy(floatingBar = value) }
 
     val menuEdge get() = layout.placement.buttons
 
@@ -357,7 +370,7 @@ class Settings(private val preferences: SharedPreferences) {
         }
     }
 
-    private fun <T> stored(read: () -> T, write: SharedPreferences.Editor.(T) -> Unit): ReadWriteProperty<Any?, T> =
+    private fun <T> stored(read: () -> T, write: SharedPreferences.Editor.(T) -> Unit): Stored<T> =
         Stored(read) { value ->
             val editor = batch
             if (editor == null) preferences.edit { write(value) } else editor.write(value)

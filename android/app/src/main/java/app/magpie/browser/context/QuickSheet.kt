@@ -33,6 +33,7 @@ import app.magpie.browser.clipboard.copy
 import app.magpie.browser.external.shareUrl
 import app.magpie.browser.favicon.Origin
 import app.magpie.browser.space.Space
+import app.magpie.browser.space.ordinary
 import app.magpie.browser.theme.CARD_SHAPE
 import app.magpie.browser.theme.IconAction
 
@@ -85,7 +86,7 @@ internal fun QuickSheet(browser: Browser, peek: Peek, onFinish: (leave: Boolean)
                 browser.toast.show("Link copied")
             })
             IconAction(Icons.Outlined.Share, "Share", { shareUrl(context, url) })
-            OpenInSpace(browser.spaces.all) { target ->
+            if (peek.space.ordinary) OpenInSpace(browser.spaces.saved) { target ->
                 peek.promote(target, browser::promote)
                 onFinish(false)
             }

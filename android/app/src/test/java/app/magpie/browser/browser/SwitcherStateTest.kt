@@ -38,6 +38,13 @@ class SwitcherStateTest {
         assertEquals(listOf(secret), state.visible(tabs, personal))
         state.selection = setOf(1L)
         state.query = "Private notes"
+        for (mode in listOf(Mode.Archive, Mode.RecentlyClosed, Mode.Saved, Mode.Spaces)) {
+            state.pick(mode)
+            assertEquals(Mode.Private, state.mode)
+            assertEquals(listOf(secret), state.visible(tabs, personal))
+        }
+        state.pick(Mode.Tabs)
+        assertEquals(listOf(article), state.visible(tabs, personal))
         state.pick(Mode.Archive)
         assertNull(state.selection)
         assertEquals("", state.query)
@@ -57,6 +64,49 @@ class SwitcherStateTest {
         assertEquals(listOf(pin, other), tabs - grouped[1].closable.toSet())
         state.query = "two"
         assertEquals(listOf(second), state.bands(tabs).single().closable)
+    }
+
+    @Test
+    fun shortRowsRestImmediatelyAboveDockInReadingOrder() {
+        fun positions(view: SwitcherView, vararg heights: Int): List<Int> {
+            val result = IntArray(heights.size)
+            with(switcherRows(view, Mode.Tabs)) {
+                with(androidx.compose.ui.unit.Density(1f)) { arrange(768, heights, result) }
+            }
+            return result.toList()
+        }
+        assertEquals(listOf(530), positions(SwitcherView.Grid, 238))
+        assertEquals(listOf(282, 530), positions(SwitcherView.Grid, 238, 238))
+        assertEquals(listOf(652, 712), positions(SwitcherView.Sidebar, 56, 56))
+    }
+
+    @Test
+    fun gridFitsTwoCardsButSidebarAndLibrariesAlwaysUseRows() {
+        assertEquals(1, switcherColumns(SwitcherView.Grid, Mode.Tabs, 313))
+        assertEquals(2, switcherColumns(SwitcherView.Grid, Mode.Tabs, 314))
+        assertEquals(2, switcherColumns(SwitcherView.Grid, Mode.Private, 412))
+        assertEquals(1, switcherColumns(SwitcherView.Grid, Mode.RecentlyClosed, 412))
+        assertEquals(1, switcherColumns(SwitcherView.Sidebar, Mode.Tabs, 600))
+        assertEquals(337, sidebarWidth(412))
+        assertEquals(390, sidebarWidth(800))
+        assertEquals(224, sidebarWidth(280))
+    }
+
+    @Test
+    fun groupingLeavesOtherLastAndNeverGroupsPrivate() {
+        val blank = article.copy(url = "", title = "New tab")
+        state.grouped = true
+        assertEquals(listOf("docs.example.com (1)", "Other (1)"), state.bands(listOf(blank, article)).map { it.label })
+        state.pick(Mode.Private)
+        assertEquals("Today", state.bands(listOf(secret)).single().label)
+    }
+
+    @Test
+    fun swipesRequireDistanceOrSustainedMotionInTheSameDirection() {
+        assertFalse(shouldDismiss(31f, 900f))
+        assertFalse(shouldDismiss(-45f, 900f))
+        assertTrue(shouldDismiss(-31.5f, -600f))
+        assertTrue(shouldDismiss(90f, 0f))
     }
 
     @Test

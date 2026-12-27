@@ -72,10 +72,21 @@ class Favorites(private val preferences: SharedPreferences) {
         save()
     }
 
-    fun toggle(url: String, title: String, folder: String = "") {
+    fun toggle(url: String, title: String, folder: String = ""): (() -> Unit)? {
         val existing = list.find { it.url == url }
-        if (existing == null) list += Favorite(url, title.ifBlank { url }, folder.trim()) else list -= existing
-        save()
+        if (existing == null) {
+            list += Favorite(url, title.ifBlank { url }, folder.trim())
+            save()
+            return null
+        }
+        val index = list.indexOf(existing)
+        remove(existing)
+        return {
+            if (!contains(url)) {
+                list.add(index.coerceAtMost(list.size), existing)
+                save()
+            }
+        }
     }
 
     fun renameFolder(from: String, to: String) {

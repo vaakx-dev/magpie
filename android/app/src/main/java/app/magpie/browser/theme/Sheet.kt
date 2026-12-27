@@ -128,6 +128,7 @@ fun Sheet(onDismiss: () -> Unit, onBack: (() -> Unit)? = null, content: @Composa
         scrimColor = MaterialTheme.colorScheme.scrim,
         dragHandle = { Handle() },
     ) {
+        SyncDialogSystemBars()
         if (onBack != null) BackHandler(onBack = onBack)
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp), content = content)
         ToastHost()
