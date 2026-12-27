@@ -129,6 +129,18 @@ class LayoutTest {
     }
 
     @Test
+    fun addingShortcutForPlayLaterPageShowsItOnHomeWithoutLosingItsFolder() {
+        val preferences = MemoryPreferences()
+        val favorites = Favorites(preferences)
+        val url = "https://example.org/watch"
+        favorites.add(url, "Video", Destination.Later)
+        val item = favorites.list.single { it.url == url }
+        favorites.replace(item, item.copy(folder = "Film"))
+        favorites.addShortcut(app.magpie.browser.favorite.Favorite(url, "Cinema"))
+        assertEquals(item.copy(title = "Cinema", folder = "Film", home = true), Favorites(preferences).list.single { it.url == url })
+    }
+
+    @Test
     fun addingExistingBookmarkToPlayLaterAndFavoritesKeepsItsFolderAndTitle() {
         val preferences = MemoryPreferences()
         val favorites = Favorites(preferences)

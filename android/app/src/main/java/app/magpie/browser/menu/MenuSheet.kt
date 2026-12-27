@@ -71,7 +71,7 @@ private fun Receipt(controller: Controller) {
         else -> "Bookmarks"
     }
     val toggle: (() -> Unit)? = if (page == null) null else ({ expanded = !expanded })
-    Item(controller.icon(Command.Save), "Add page to…", toggle) {
+    Item(controller.icon(Command.Save), "Add page toâ€¦", toggle) {
         if (receipt.isNotEmpty()) Text(receipt, style = MaterialTheme.typography.labelMedium)
     }
     if (!expanded || page == null) return

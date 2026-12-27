@@ -106,7 +106,7 @@ class Favorites(private val preferences: SharedPreferences) {
 
     fun addShortcut(shortcut: Favorite) {
         val existing = list.indexOfFirst { it.url == shortcut.url }
-        if (existing < 0) list += shortcut else list[existing] = list[existing].copy(title = shortcut.title)
+        if (existing < 0) list += shortcut else list[existing] = list[existing].copy(title = shortcut.title, home = true)
         save()
     }
 
