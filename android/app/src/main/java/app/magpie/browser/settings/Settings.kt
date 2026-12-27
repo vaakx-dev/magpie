@@ -107,6 +107,7 @@ private const val FORCE_DARK = "force_dark"
 private const val FORCE_DARK_SITES = "force_dark_sites"
 private const val READER_FONT = "reader_font"
 private const val READER_SIZE = "reader_size"
+private const val LAYOUT = "browser_layout"
 private const val MENU_STYLE = "menu_style"
 private const val AUTO_ARCHIVE = "auto_archive"
 private const val SWITCHER_VIEW = "switcher_view"
@@ -151,6 +152,7 @@ private val KEYS = setOf(
     FORCE_DARK_SITES,
     READER_FONT,
     READER_SIZE,
+    LAYOUT,
     MENU_STYLE,
     MENU_SIDE,
     AUTO_ARCHIVE,
@@ -193,15 +195,34 @@ class Settings(private val preferences: SharedPreferences) {
 
     var theme: ThemeMode by stored({ enumValue(THEME, ThemeMode.System) }) { putString(THEME, it.name) }
 
-    var menuStyle: MenuStyle by stored({ enumValue(MENU_STYLE, MenuStyle.Sheet) }) { putString(MENU_STYLE, it.name) }
+    var layout by stored({
+        decodeLayout(preferences.getString(LAYOUT, null)) ?: legacyLayout(
+            enumValue(MENU_STYLE, MenuStyle.Sheet), enumValue(MENU_SIDE, MenuSide.Right), enumValue(ADDRESS_BAR, Edge.Bottom),
+        )
+    }) {
+        putString(LAYOUT, it.encode())
+        remove(MENU_STYLE)
+        remove(MENU_SIDE)
+        remove(ADDRESS_BAR)
+    }
 
     var autoArchive: AutoArchive by stored({ enumValue(AUTO_ARCHIVE, AutoArchive.Never) }) { putString(AUTO_ARCHIVE, it.name) }
 
     var switcherView: SwitcherView by stored({ enumValue(SWITCHER_VIEW, SwitcherView.Grid) }) { putString(SWITCHER_VIEW, it.name) }
 
-    var menuSide: MenuSide by stored({ enumValue(MENU_SIDE, MenuSide.Right) }) { putString(MENU_SIDE, it.name) }
+    var menuStyle: MenuStyle
+        get() = layout.style
+        set(value) { layout = layout.copy(style = value) }
 
-    var addressBar: Edge by stored({ enumValue(ADDRESS_BAR, Edge.Bottom) }) { putString(ADDRESS_BAR, it.name) }
+    var menuSide: MenuSide
+        get() = layout.side
+        set(value) { if (value != menuSide) layout = layout.copy(bar = layout.bar.reversed()) }
+
+    var addressBar: Edge
+        get() = layout.placement.edge
+        set(value) { layout = layout.copy(placement = value.placement()) }
+
+    val menuEdge get() = layout.placement.buttons
 
     var search: Search by stored(::storedSearch) {
         putString(SEARCH_ENGINE, it.engine.name)

@@ -6,7 +6,15 @@ import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Favorite(val url: String, val title: String, val folder: String = "")
+enum class Destination(val label: String) { Home("Favorites"), Bookmark("Bookmarks"), Later("Play Later") }
+
+data class Favorite(
+    val url: String,
+    val title: String,
+    val folder: String = "",
+    val home: Boolean = true,
+    val later: Boolean = false,
+)
 
 private const val FAVORITES = "favorites"
 private const val FOLDERS = "favorite_folders"
@@ -16,12 +24,14 @@ private val DEFAULTS = listOf(
 )
 
 fun Favorite.json(): JSONObject = JSONObject().put("url", url).put("title", title).apply {
+    if (!home) put("home", false)
+    if (later) put("later", true)
     if (folder.isNotEmpty()) put("folder", folder)
 }
 
 fun favorites(array: JSONArray): List<Favorite> =
     (0 until array.length()).map { array.getJSONObject(it) }.map {
-        Favorite(it.getString("url"), it.getString("title"), it.optString("folder", ""))
+        Favorite(it.getString("url"), it.getString("title"), it.optString("folder", ""), it.optBoolean("home", true), it.optBoolean("later"))
     }
 
 fun stored(json: String?): List<Favorite> = json?.let { favorites(JSONArray(it)) } ?: DEFAULTS
@@ -47,6 +57,18 @@ class Favorites(private val preferences: SharedPreferences) {
         val clean = name.trim()
         if (clean.isBlank() || clean in savedFolders) return
         savedFolders += clean
+        save()
+    }
+
+    fun add(url: String, title: String, destination: Destination) {
+        val existing = list.find { it.url == url }
+        val item = existing ?: Favorite(url, title.ifBlank { url }, home = false)
+        val updated = when (destination) {
+            Destination.Home -> item.copy(home = true)
+            Destination.Later -> item.copy(later = true)
+            Destination.Bookmark -> item
+        }
+        if (existing == null) list += updated else list[list.indexOf(existing)] = updated
         save()
     }
 
@@ -84,7 +106,7 @@ class Favorites(private val preferences: SharedPreferences) {
 
     fun addShortcut(shortcut: Favorite) {
         val existing = list.indexOfFirst { it.url == shortcut.url }
-        if (existing < 0) list += shortcut else list[existing] = list[existing].copy(title = shortcut.title)
+        if (existing < 0) list += shortcut else list[existing] = list[existing].copy(title = shortcut.title, home = true)
         save()
     }
 

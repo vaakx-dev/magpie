@@ -15,4 +15,4 @@ fun shortcut(title: String, url: String): Favorite? =
     normalized(url)?.let { Favorite(it, title.trim().ifBlank { URI(it).host }) }
 
 fun Favorite.edited(title: String, url: String, folder: String = this.folder): Favorite? =
-    normalized(url)?.let { Favorite(it, title.trim().ifBlank { this.title }, folder.trim()) }
+    normalized(url)?.let { copy(url = it, title = title.trim().ifBlank { this.title }, folder = folder.trim()) }

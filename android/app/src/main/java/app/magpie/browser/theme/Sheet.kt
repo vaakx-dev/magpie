@@ -39,7 +39,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
@@ -61,7 +60,6 @@ private val SHAPE = RoundedCornerShape(topStart = CARD_CORNER, topEnd = CARD_COR
 private val HANDLE_SHAPE = RoundedCornerShape(2.dp)
 private val POPUP_GAP = 8.dp
 private val POPUP_EDGE_MARGIN = 12.dp
-val MENU_POPUP_WIDTH = 288.dp
 val PANEL_POPUP_WIDTH = 328.dp
 @OptIn(ExperimentalMaterial3Api::class)
 private val STOPS = setOf(SheetValue.Hidden, SheetValue.Expanded)
@@ -142,9 +140,9 @@ fun FloatingPanel(
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
-    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-    val clampedWidth = minOf(width, (screenWidth - POPUP_EDGE_MARGIN * 2).coerceAtLeast(220.dp))
     val window = LocalWindowInfo.current.containerSize
+    val screenWidth = with(density) { window.width.toDp() }
+    val clampedWidth = minOf(width, (screenWidth - POPUP_EDGE_MARGIN * 2).coerceAtLeast(220.dp))
     val gapPx = with(density) { POPUP_GAP.roundToPx() }
     val topInsetPx = maxOf(WindowInsets.statusBars.getTop(density), WindowInsets.displayCutout.getTop(density))
     val bottomInsetPx = maxOf(WindowInsets.navigationBars.getBottom(density), WindowInsets.ime.getBottom(density))

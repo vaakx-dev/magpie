@@ -4,11 +4,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,30 +19,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPasteGo
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.NoEncryption
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,15 +60,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.magpie.browser.browser.Browser
 import app.magpie.browser.browser.Hero
-import app.magpie.browser.browser.PROGRESS_DONE
 import app.magpie.browser.browser.Tab
 import app.magpie.browser.clipboard.Content
 import app.magpie.browser.clipboard.copy
 import app.magpie.browser.clipboard.paste
 import app.magpie.browser.external.shareUrl
-import app.magpie.browser.settings.MenuSide
+import app.magpie.browser.browser.Panel
+import app.magpie.browser.menu.*
+import androidx.compose.ui.semantics.*
 import app.magpie.browser.space.Profile
-import app.magpie.browser.theme.CARD_MARGIN
 import app.magpie.browser.theme.CARD_SHAPE
 import app.magpie.browser.theme.CONTROL_CORNER
 import app.magpie.browser.theme.CONTROL_SHAPE
@@ -95,10 +88,8 @@ private const val OTHER_ALPHA = 0.35f
 private const val EDGE_DOT_ALPHA = 0.45f
 private const val PRIVATE_BORDER_ALPHA = 0.45f
 private val FIELD_DASH = floatArrayOf(10f, 6f)
-private val BAR_HEIGHT = 58.dp
-private val FIELD_HEIGHT = 44.dp
-private val ACTION_EDGE = 8.dp
-private val ACTION_GAP = 8.dp
+val BAR_HEIGHT = 58.dp
+private val FIELD_HEIGHT = TARGET.dp
 private val HINT_MAX_WIDTH = 250.dp
 
 internal data class DotWindow(val indices: IntRange, val fadeStart: Boolean, val fadeEnd: Boolean)
@@ -178,74 +169,6 @@ private fun ShortcutMenu(expanded: Boolean, onDismiss: () -> Unit, content: @Com
 }
 
 @Composable
-private fun ReloadButton(tab: Tab) {
-    val loading = tab.progress < PROGRESS_DONE
-    IconButton(
-        onClick = { if (loading) tab.session.stop() else tab.reload() },
-        modifier = Modifier.size(FIELD_HEIGHT),
-        shape = CONTROL_SHAPE,
-    ) {
-        Icon(
-            if (loading) Icons.Outlined.Close else Icons.Outlined.Refresh,
-            contentDescription = if (loading) "Stop" else "Reload",
-            Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}
-
-@Composable
-private fun MenuButton(onClick: () -> Unit, menu: @Composable () -> Unit) {
-    Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
-        IconButton(onClick = onClick, modifier = Modifier.size(FIELD_HEIGHT), shape = CONTROL_SHAPE) {
-            Icon(Icons.Outlined.Menu, contentDescription = "Menu", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
-        }
-        menu()
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun TabsButton(browser: Browser, hero: Hero, actions: Actions) {
-    val haptics = LocalHapticFeedback.current
-    val outline = if (browser.space.profile == Profile.Private) Outline.Dashed else Outline.Solid
-    var menuOpen by remember { mutableStateOf(false) }
-    val closeMenu = { menuOpen = false }
-    Box {
-        Box(
-            Modifier.size(FIELD_HEIGHT)
-                .clip(CONTROL_SHAPE)
-                .combinedClickable(
-                    onClick = hero::open,
-                    onLongClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menuOpen = true
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Count(browser.spaceTabs.size, outline)
-        }
-        ShortcutMenu(expanded = menuOpen, onDismiss = closeMenu) {
-            ShortcutItem(Icons.Outlined.Add, "New tab") {
-                closeMenu()
-                (actions.onNewTab ?: { browser.open() }).invoke()
-            }
-            ShortcutItem(Icons.Outlined.VisibilityOff, "New private tab") {
-                closeMenu()
-                (actions.onNewPrivateTab ?: { browser.openPrivate() }).invoke()
-            }
-            browser.tab?.let { active ->
-                ShortcutItem(Icons.Outlined.Close, "Close tab") {
-                    closeMenu()
-                    (actions.onCloseTab ?: { browser.close(active) }).invoke()
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun PrivateBadge() {
     val colors = MaterialTheme.colorScheme
     Box(
@@ -269,7 +192,7 @@ private fun SecurityButton(icon: ImageVector, description: String, privateMode: 
     Row(
         Modifier.fillMaxHeight()
             .clickable(onClickLabel = description, onClick = onClick)
-            .padding(start = 12.dp, end = 8.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -284,7 +207,7 @@ private fun SecurityButton(icon: ImageVector, description: String, privateMode: 
 }
 
 @Composable
-private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, actions: Actions, modifier: Modifier) {
+private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, controller: Controller, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -301,7 +224,7 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, actions: Action
     var clipboard by remember { mutableStateOf<String?>(null) }
     val gesture = rememberUpdatedState(
         Gesture(
-            onTap = actions.onType,
+            onTap = { controller.open(Panel.Typing) },
             onMove = { total ->
                 swipe.move(total)
                 if (browser.across(swipe)) {
@@ -338,7 +261,7 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, actions: Action
     val follows = if (tabPull(index, tabs.size, swipe.offset.x / tabThresholdPx) != null) TEXT_FOLLOW else TEXT_FOLLOW_AT_END
     val shift = follow(if (browser.across(swipe)) swipe.offset.x * follows else 0f, swipe)
     val borderColor = if (privateMode) colors.onSurface.copy(alpha = PRIVATE_BORDER_ALPHA) else colors.outlineVariant
-    val notify: (String) -> Unit = actions.onMessage ?: { browser.toast.show(it) }
+    val notify: (String) -> Unit = { browser.toast.show(it) }
     Box(modifier) {
         Row(
             Modifier.fillMaxWidth()
@@ -346,13 +269,13 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, actions: Action
                 .clip(CONTROL_SHAPE)
                 .background(colors.surfaceVariant)
                 .fieldBorder(borderColor, dashed = privateMode)
-                .padding(end = if (tab == null) 8.dp else 0.dp),
+                .padding(end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SecurityButton(icon, description, privateMode, onClick = if (tab == null) actions.onType else actions.onSite)
+            SecurityButton(icon, description, privateMode, onClick = { controller.open(if (tab == null) Panel.Typing else Panel.Site) })
             Row(Modifier.weight(1f).fillMaxHeight().gesture(gesture), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    tab?.let { host(it.url) } ?: PLACEHOLDER,
+                    tab?.let { if (browser.settings.layout.fullPath) it.url else host(it.url) } ?: PLACEHOLDER,
                     color = if (tab == null) colors.onSurfaceVariant else colors.onSurface,
                     fontSize = 14.5.sp,
                     maxLines = 1,
@@ -360,7 +283,6 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, actions: Action
                     modifier = Modifier.weight(1f).graphicsLayer { translationX = shift },
                 )
             }
-            tab?.let { ReloadButton(it) }
         }
         ShortcutMenu(expanded = menuOpen, onDismiss = { menuOpen = false }) {
             tab?.let { current ->
@@ -385,39 +307,68 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, actions: Action
     }
 }
 
-class Actions(
-    val onType: () -> Unit,
-    val onSite: () -> Unit,
-    val onMenu: () -> Unit,
-    val onNewTab: (() -> Unit)? = null,
-    val onNewPrivateTab: (() -> Unit)? = null,
-    val onCloseTab: (() -> Unit)? = null,
-    val onMessage: ((String) -> Unit)? = null,
-)
+@Composable
+private fun Tool(controller: Controller, button: Button, menu: @Composable () -> Unit) {
+    val browser = controller.browser
+    val threshold = with(LocalDensity.current) { 32.dp.toPx() }
+    val edge = browser.settings.menuEdge
+    val tap = button.tap
+    val hold = button.hold?.let { action -> { controller.run(action) } }
+    val gesture = rememberUpdatedState(Gesture(
+        onTap = { controller.run(tap) },
+        onLongPress = hold,
+        onMove = {},
+        onRelease = { total, _ ->
+            if (inward(edge, total.x, total.y, threshold)) button.inward?.let(controller::run)
+        },
+    ))
+    val enabled = controller.enabled(tap)
+    val colors = MaterialTheme.colorScheme
+    val tint = when {
+        !enabled -> colors.outline
+        controller.checked(tap) == true -> colors.primary
+        else -> colors.onSurface
+    }
+    Box(
+        Modifier.size(TARGET.dp).gesture(gesture).semantics(mergeDescendants = true) {
+            contentDescription = controller.label(tap)
+            onClick { controller.run(tap); enabled }
+            if (hold != null) onLongClick(button.hold.label) { hold(); true }
+            button.inward?.let { customActions = listOf(CustomAccessibilityAction(it.label) { controller.run(it); true }) }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (tap == Command.Tabs) {
+            Count(browser.spaceTabs.size, if (browser.space.profile == Profile.Private) Outline.Dashed else Outline.Solid)
+        } else Icon(controller.icon(tap), null, Modifier.size(22.dp), tint)
+        if (tap == Command.Menu) menu()
+    }
+}
 
 @Composable
-fun AddressBar(browser: Browser, swipe: Swipe, hero: Hero, actions: Actions, menu: @Composable () -> Unit) {
-    val left = browser.settings.menuSide == MenuSide.Left
+fun ToolbarRow(
+    buttons: List<Button>,
+    address: @Composable (Modifier) -> Unit,
+    tool: @Composable (Button) -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth()
-            .height(BAR_HEIGHT)
-            .padding(start = if (left) ACTION_EDGE else CARD_MARGIN, end = if (left) CARD_MARGIN else ACTION_EDGE),
+        Modifier.fillMaxWidth().height(BAR_HEIGHT).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ACTION_GAP),
+        horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        if (left) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MenuButton(actions.onMenu, menu)
-                TabsButton(browser, hero, actions)
-            }
-            UrlField(browser, swipe, hero, actions, Modifier.weight(1f))
-        } else {
-            UrlField(browser, swipe, hero, actions, Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TabsButton(browser, hero, actions)
-                MenuButton(actions.onMenu, menu)
-            }
-        }
+        buttons.forEach { if (it.tap == Command.Address) address(Modifier.weight(1f)) else tool(it) }
+    }
+}
+
+@Composable
+fun AddressBar(controller: Controller, swipe: Swipe, hero: Hero, width: Int, lower: Boolean, menu: @Composable () -> Unit) {
+    val layout = controller.browser.settings.layout
+    val buttons = layout.visible(width)
+    val address = @Composable { modifier: Modifier -> UrlField(controller.browser, swipe, hero, controller, modifier) }
+    val tool = @Composable { button: Button -> Tool(controller, button, menu) }
+    Column {
+        if (!lower) ToolbarRow(if (layout.placement.separate) buttons.filter { it.tap == Command.Address } else buttons, address, tool)
+        if (lower || layout.placement == Placement.TwoRow) ToolbarRow(buttons.filterNot { it.tap == Command.Address }, address, tool)
     }
 }
 

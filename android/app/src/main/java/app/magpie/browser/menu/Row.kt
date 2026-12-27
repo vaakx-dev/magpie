@@ -26,7 +26,7 @@ import app.magpie.browser.theme.CONTROL_SHAPE
 import app.magpie.browser.theme.LocalUiTokens
 
 val PANEL_PADDING = 4.dp
-val ROW_HEIGHT = 44.dp
+val ROW_HEIGHT = TARGET.dp
 val ICON_SIZE = 20.dp
 
 private val DIVIDER_INSET = 6.dp
