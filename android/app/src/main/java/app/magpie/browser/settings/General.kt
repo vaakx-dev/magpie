@@ -3,6 +3,7 @@ package app.magpie.browser.settings
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Delete
@@ -15,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import app.magpie.browser.browser.AutoArchive
 import app.magpie.browser.browser.Browser
 import app.magpie.browser.space.Profile
 import app.magpie.browser.space.Space
@@ -69,15 +71,27 @@ private fun ConfirmDelete(browser: Browser, space: Space, onDone: () -> Unit) {
 
 @Composable
 fun General(browser: Browser, onMessage: (String) -> Unit = { browser.toast.show(it) }) {
+    var choosingArchive by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Space?>(null) }
     var deleting by remember { mutableStateOf<Space?>(null) }
     var clearing by remember { mutableStateOf<Profile.Named?>(null) }
     val spaces = browser.spaces
     val settings = browser.settings
+    if (choosingArchive) {
+        Dialog("Auto-archive inactive tabs", onDismiss = { choosingArchive = false }, confirm = {}, cancel = {}) {
+            AutoArchive.entries.forEach { interval ->
+                PickItem(interval.label, settings.autoArchive == interval) {
+                    settings.autoArchive = interval
+                    choosingArchive = false
+                }
+            }
+        }
+    }
     Section("Browsing")
     Card(
         listOf(
+            { Item(Icons.Outlined.Archive, "Auto-archive inactive tabs", onClick = { choosingArchive = true }, detail = settings.autoArchive.label) },
             {
                 SwitchItem(
                     Icons.Outlined.SwipeLeft,

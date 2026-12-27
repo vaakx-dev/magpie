@@ -89,4 +89,4 @@ fun Space.json(): JSONObject {
 private fun JSONObject.space(): Space =
     Space(getString("id"), getString("name"), Profile.Named(getString("profileId"), getString("profileLabel")))
 
-fun spaces(array: JSONArray): List<Space> = (0 until array.length()).map { array.getJSONObject(it).space() }
+fun spaces(array: JSONArray): List<Space> = (0 until array.length()).map { array.getJSONObject(it).space() }.filter(Space::ordinary)

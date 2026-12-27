@@ -3,6 +3,7 @@ package app.magpie.browser.browser
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import app.magpie.browser.space.Space
 
 data class ClosedTab(val space: String, val tab: SavedTab, val index: Int)
 
@@ -20,8 +21,13 @@ class ClosedTabs {
     val hasClosed: Boolean get() = count > 0
 
     fun push(batch: ClosedBatch): List<ClosedTab> {
-        if (batch.tabs.isEmpty()) return emptyList()
-        stack.addLast(batch)
+        val kept = batch.tabs.filterNot { it.space == Space.PRIVATE.id }
+        if (kept.isEmpty()) return emptyList()
+        stack.addLast(batch.copy(
+            tabs = kept,
+            selectedKey = batch.selectedKey?.takeIf { key -> kept.any { it.tab.key == key } },
+            activeSpace = batch.activeSpace?.takeUnless { it == Space.PRIVATE.id },
+        ))
         val evicted = if (stack.size > MAX_CLOSED_BATCHES) stack.removeFirst().tabs else emptyList()
         sync()
         return evicted

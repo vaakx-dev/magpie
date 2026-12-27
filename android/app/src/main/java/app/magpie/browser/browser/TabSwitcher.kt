@@ -1,7 +1,7 @@
 package app.magpie.browser.browser
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +18,12 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +42,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.outlined.AddToPhotos
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircleOutline
@@ -57,12 +68,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +87,7 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -82,6 +97,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.unit.sp
@@ -93,7 +109,6 @@ import app.magpie.browser.privacy.Secret
 import app.magpie.browser.settings.ConfirmClearBrowsingData
 import app.magpie.browser.settings.Edge
 import app.magpie.browser.settings.MenuSide
-import app.magpie.browser.space.Profile
 import app.magpie.browser.space.Space
 import app.magpie.browser.space.SpaceDialog
 import app.magpie.browser.theme.CARD_SHAPE
@@ -116,8 +131,6 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
-private enum class Mode(val search: String) { Tabs("Search your tabs"), Spaces("Search your spaces"), Private("Search your tabs") }
-
 private const val MAX_SWIPE_FADE = 0.7f
 private const val SPACE_MARKS = 5
 private const val SETTLE_SCALE = 1.02f
@@ -132,8 +145,6 @@ private val THROW_DISTANCE = 400.dp
 private val ACTIVE_CARD_BORDER = 1.5.dp
 private val CLOSE_HIT_TARGET = 44.dp
 private const val FLING_DISTANCE_FRACTION = 0.35f
-
-private fun Tab.matches(query: String): Boolean = title.contains(query, ignoreCase = true) || url.contains(query, ignoreCase = true)
 
 @Composable
 private fun Check(selected: Boolean) {
@@ -197,6 +208,7 @@ private fun TabCard(
     tab: Tab,
     hero: Hero,
     active: Boolean,
+    compact: Boolean,
     selected: Boolean?,
     canMoveToSpace: Boolean,
     modifier: Modifier = Modifier,
@@ -208,19 +220,19 @@ private fun TabCard(
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
-    val offset = remember { Animatable(0f) }
+    var offset by remember { mutableFloatStateOf(0f) }
+    var settling by remember { mutableStateOf(false) }
     val closePx = with(density) { CLOSE_DISTANCE.toPx() }
     val flingClosePx = with(density) { FLING_CLOSE_VELOCITY.toPx() }
     val fadePx = with(density) { FADE_DISTANCE.toPx() }
     val throwPx = with(density) { THROW_DISTANCE.toPx() }
     var crossedClose by remember { mutableStateOf(false) }
     val drag = rememberDraggableState { delta ->
-        val next = offset.value + delta
+        val next = offset + delta
         val reached = abs(next) >= closePx
         if (reached && !crossedClose) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         crossedClose = reached
-        scope.launch { offset.snapTo(next) }
+        offset = next
     }
     val activeCard = active && selected == null
     val header = if (activeCard) colors.surfaceVariant else colors.surface
@@ -229,28 +241,27 @@ private fun TabCard(
     DisposableEffect(tab) { onDispose { hero.forget(tab) } }
     Box(modifier) {
         Column(
-            Modifier.height(CARD_HEIGHT)
+            Modifier.height(if (compact) CLOSE_HIT_TARGET else CARD_HEIGHT)
                 .graphicsLayer {
-                    translationX = offset.value
-                    alpha = 1f - (abs(offset.value) / fadePx).coerceAtMost(MAX_SWIPE_FADE)
+                    translationX = offset
+                    alpha = 1f - (abs(offset) / fadePx).coerceAtMost(MAX_SWIPE_FADE)
                     settle(hero, active)
                 }
                 .draggable(
                     drag,
                     Orientation.Horizontal,
-                    enabled = selected == null && !tab.pinned,
+                    enabled = selected == null && !tab.pinned && !settling,
                     onDragStopped = { velocity ->
                         val flung = abs(velocity) >= flingClosePx &&
-                            sign(velocity) == sign(offset.value) &&
-                            abs(offset.value) >= closePx * FLING_DISTANCE_FRACTION
-                        if (abs(offset.value) < closePx && !flung) {
-                            crossedClose = false
-                            offset.animateTo(0f)
-                            return@draggable
-                        }
-                        val direction = if (offset.value != 0f) sign(offset.value) else sign(velocity)
-                        offset.animateTo(direction * throwPx)
-                        onClose()
+                            sign(velocity) == sign(offset) &&
+                            abs(offset) >= closePx * FLING_DISTANCE_FRACTION
+                        val close = abs(offset) >= closePx || flung
+                        val target = if (close) sign(offset) * throwPx else 0f
+                        settling = true
+                        animate(offset, target) { value, _ -> offset = value }
+                        settling = false
+                        crossedClose = false
+                        if (close) onClose()
                     },
                 )
                 .clip(CARD_SHAPE)
@@ -294,42 +305,48 @@ private fun TabCard(
                     else -> Check(selected)
                 }
             }
-            Preview(tab, Modifier.weight(1f).fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 4.dp).landing(tab, hero, active))
+            if (!compact) Preview(tab, Modifier.weight(1f).fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 4.dp).landing(tab, hero, active))
         }
-        DropdownMenu(
-            expanded = cardMenu,
-            onDismissRequest = { cardMenu = false },
-            shape = CARD_SHAPE,
-            containerColor = colors.surface,
-            tonalElevation = 0.dp,
-        ) {
+        if (cardMenu) CardMenu(tab, canMoveToSpace, onPin, onMoveToSpace, onClose) { cardMenu = false }
+    }
+}
+
+@Composable
+private fun CardMenu(tab: Tab, canMoveToSpace: Boolean, onPin: () -> Unit, onMoveToSpace: () -> Unit, onClose: () -> Unit, dismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    DropdownMenu(
+        expanded = true,
+        onDismissRequest = { dismiss() },
+        shape = CARD_SHAPE,
+        containerColor = colors.surface,
+        tonalElevation = 0.dp,
+    ) {
+        DropdownMenuItem(
+            text = { Text(if (tab.pinned) "Unpin tab" else "Pin tab") },
+            leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
+            onClick = {
+                dismiss()
+                onPin()
+            },
+        )
+        if (canMoveToSpace) {
             DropdownMenuItem(
-                text = { Text(if (tab.pinned) "Unpin tab" else "Pin tab") },
-                leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
+                text = { Text("Move to space…") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = null) },
                 onClick = {
-                    cardMenu = false
-                    onPin()
-                },
-            )
-            if (canMoveToSpace) {
-                DropdownMenuItem(
-                    text = { Text("Move to space…") },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = null) },
-                    onClick = {
-                        cardMenu = false
-                        onMoveToSpace()
-                    },
-                )
-            }
-            DropdownMenuItem(
-                text = { Text("Close tab") },
-                leadingIcon = { Icon(Icons.Outlined.Close, contentDescription = null) },
-                onClick = {
-                    cardMenu = false
-                    onClose()
+                    dismiss()
+                    onMoveToSpace()
                 },
             )
         }
+        DropdownMenuItem(
+            text = { Text("Close tab") },
+            leadingIcon = { Icon(Icons.Outlined.Close, contentDescription = null) },
+            onClick = {
+                dismiss()
+                onClose()
+            },
+        )
     }
 }
 
@@ -397,7 +414,7 @@ private fun NewSpaceCard(onCreate: () -> Unit) {
 private fun Segment(on: Boolean, description: String, onClick: () -> Unit, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(
-        Modifier.sizeIn(minWidth = 42.dp, minHeight = 34.dp)
+        Modifier.sizeIn(minWidth = 36.dp, minHeight = 34.dp)
             .then(if (on) Modifier.shadow(1.dp, INNER_SHAPE) else Modifier)
             .clip(INNER_SHAPE)
             .background(if (on) colors.selectedSurface else Color.Transparent)
@@ -422,6 +439,8 @@ private fun Segments(mode: Mode, tabCount: Int, onPick: (Mode) -> Unit) {
     ) {
         Segment(mode == Mode.Tabs, "Tabs", { onPick(Mode.Tabs) }) { Count(tabCount) }
         Segment(mode == Mode.Spaces, "Spaces", { onPick(Mode.Spaces) }) { Icon(Icons.Outlined.GridView, "Spaces", Modifier.size(20.dp)) }
+        Segment(mode == Mode.Archive, "Archive", { onPick(Mode.Archive) }) { Icon(Icons.Outlined.Archive, "Archive", Modifier.size(20.dp)) }
+        Segment(mode == Mode.Saved, "Saved", { onPick(Mode.Saved) }) { Icon(Icons.Outlined.BookmarkBorder, "Saved", Modifier.size(20.dp)) }
         Segment(mode == Mode.Private, "Private", { onPick(Mode.Private) }) { Icon(Icons.Outlined.VisibilityOff, "Private", Modifier.size(20.dp)) }
     }
 }
@@ -439,50 +458,50 @@ private fun Plus(onClick: () -> Unit) {
 }
 
 @Composable
-private fun SwitcherHeader(switcher: Switcher) {
-    val colors = MaterialTheme.colorScheme
-    val tokens = LocalUiTokens.current
-    val countLabel = when (switcher.mode) {
-        Mode.Spaces -> "${switcher.browser.spaces.saved.size} spaces"
-        Mode.Tabs, Mode.Private -> tabCount(switcher.tabs.size)
-    }
-    Column {
-        Row(
-            Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            when (switcher.mode) {
-                Mode.Private -> Row(
-                    Modifier
-                        .clip(INNER_SHAPE)
-                        .background(colors.surfaceVariant)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Outlined.VisibilityOff, contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.onSurface)
-                    Text("Private", color = colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Mode.Spaces -> Text("Spaces", color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Mode.Tabs -> Text(
-                    switcher.space.name,
-                    color = colors.onSurface,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(end = 12.dp),
-                )
+private fun SpaceStrip(switcher: Switcher) {
+    val spaces = switcher.spaces
+    val activePage = spaces.indexOf(switcher.space).coerceAtLeast(0)
+    val pager = rememberPagerState(initialPage = activePage) { spaces.size }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(switcher.space, spaces) {
+        if (pager.currentPage != activePage) pager.scrollToPage(activePage)
+        snapshotFlow { pager.settledPage }.collect { page ->
+            val target = spaces.getOrNull(page) ?: return@collect
+            if (target != switcher.space) {
+                switcher.state.pick(Mode.Tabs)
+                switcher.browser.switch(target)
             }
-            Text(
-                countLabel,
-                color = colors.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-            )
         }
-        HorizontalDivider(thickness = HAIRLINE, color = tokens.hairline)
     }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = minOf(144.dp, maxWidth / 2)
+        HorizontalPager(
+            state = pager,
+            pageSize = PageSize.Fixed(width),
+            contentPadding = PaddingValues(horizontal = (maxWidth - width) / 2),
+            key = { spaces[it].id },
+            modifier = Modifier.height(46.dp),
+        ) { index ->
+            val colors = MaterialTheme.colorScheme
+            val active = pager.currentPage == index
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 3.dp).clip(CONTROL_SHAPE)
+                    .background(if (active) colors.surfaceVariant else Color.Transparent)
+                    .clickable { scope.launch { pager.animateScrollToPage(index) } }.padding(8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(spaces[index].name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp,
+                    color = if (active) colors.onSurface else colors.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwitcherHeader(switcher: Switcher) {
+    if (switcher.mode == Mode.Tabs) SpaceStrip(switcher)
+    else Text(switcher.mode.name, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.titleSmall)
+    HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
 }
 
 @Composable
@@ -504,50 +523,6 @@ private fun SelectBar(count: Int, onDone: () -> Unit, onClose: () -> Unit) {
             Text("Close", color = tokens.onInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
-}
-
-private class Switcher(val browser: Browser) {
-    var mode by mutableStateOf(if (browser.space.profile == Profile.Private) Mode.Private else Mode.Tabs)
-    var query by mutableStateOf("")
-    var selection by mutableStateOf<Set<Long>?>(null)
-    var menu by mutableStateOf(false)
-    var creating by mutableStateOf(false)
-    var clearing by mutableStateOf(false)
-    var closingAll by mutableStateOf(false)
-    var moving by mutableStateOf<Tab?>(null)
-
-    val space: Space get() = browser.space.takeUnless { it.profile == Profile.Private } ?: browser.spaces.saved.first()
-
-    val tabs: List<Tab> get() = when (mode) {
-        Mode.Private -> browser.tabs.filter { it.space.profile == Profile.Private }.sortedByDescending(Tab::pinned)
-        Mode.Tabs, Mode.Spaces -> browser.tabs.filter { it.space == space }.sortedByDescending(Tab::pinned)
-    }
-
-    fun tabsIn(space: Space): List<Tab> = browser.tabs.filter { it.space == space }
-
-    fun pick(mode: Mode) {
-        this.mode = mode
-        selection = null
-        if (mode == Mode.Tabs && browser.space.profile == Profile.Private) browser.switch(space)
-    }
-
-    fun select() {
-        if (mode == Mode.Spaces) mode = Mode.Tabs
-        selection = emptySet()
-    }
-
-    fun mark(tab: Tab) {
-        val chosen = selection ?: return
-        selection = if (tab.id in chosen) chosen - tab.id else chosen + tab.id
-    }
-
-    fun closeSelected() {
-        val chosen = selection ?: return
-        browser.close(browser.tabs.filter { it.id in chosen })
-        selection = null
-    }
-
-    fun open(): Tab = if (mode == Mode.Private) browser.openPrivate() else browser.open(space)
 }
 
 @Composable
@@ -573,8 +548,23 @@ private fun SwitcherMenu(switcher: Switcher, onSettings: () -> Unit, onDismiss: 
         }
         Item(Icons.Outlined.AddToPhotos, "New space", onClick = { choose { switcher.creating = true } })
         Divider()
-        Item(Icons.Outlined.Close, "Close all tabs", onClick = { choose { switcher.closingAll = true } }.takeIf { switcher.tabs.isNotEmpty() })
-        Item(Icons.Outlined.CheckCircleOutline, "Select tabs", onClick = { choose(switcher::select) })
+        SwitcherView.entries.forEach { view ->
+            val icon = when (view) {
+                SwitcherView.Grid -> Icons.Outlined.GridView
+                SwitcherView.Compact -> Icons.AutoMirrored.Outlined.ViewList
+                SwitcherView.Sidebar -> Icons.AutoMirrored.Outlined.ViewSidebar
+            }
+            Item(icon, view.label, onClick = { choose { browser.settings.switcherView = view } }) {
+                if (switcher.view == view) Icon(Icons.Outlined.Check, "Selected")
+            }
+        }
+        if (switcher.mode.showsTabs) {
+            Item(Icons.Outlined.Language, "Group by site", onClick = { choose { switcher.state.grouped = !switcher.state.grouped } }) {
+                if (switcher.state.grouped) Icon(Icons.Outlined.Check, "Selected")
+            }
+            Item(Icons.Outlined.Close, "Close all tabs", onClick = { choose { switcher.closingAll = true } }.takeIf { switcher.tabs.isNotEmpty() })
+            Item(Icons.Outlined.CheckCircleOutline, "Select tabs", onClick = { choose { switcher.state.selection = emptySet() } })
+        }
         Divider()
         Item(Icons.Outlined.DeleteSweep, "Delete browsing data", onClick = { choose { switcher.clearing = true } })
         Item(Icons.Outlined.Settings, "Settings", onClick = { choose(onSettings) })
@@ -583,23 +573,42 @@ private fun SwitcherMenu(switcher: Switcher, onSettings: () -> Unit, onDismiss: 
 
 @Composable
 private fun Toolbar(switcher: Switcher, onSettings: () -> Unit, onDismiss: () -> Unit) {
-    val (menuEdge, segmentsEdge) = when (switcher.browser.settings.menuSide) {
-        MenuSide.Left -> Alignment.CenterStart to Alignment.CenterEnd
-        MenuSide.Right -> Alignment.CenterEnd to Alignment.CenterStart
-    }
-    Box(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 12.dp)) {
-        Box(Modifier.align(segmentsEdge)) { Segments(switcher.mode, switcher.tabsIn(switcher.space).size, switcher::pick) }
-        Box(Modifier.align(Alignment.Center)) {
-            Plus {
-                switcher.open()
-                onDismiss()
+    val left = switcher.browser.settings.menuSide == MenuSide.Left
+    Row(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        val segments = @Composable { Segments(switcher.mode, switcher.tabsIn(switcher.space).size, switcher::pick) }
+        val more = @Composable {
+            Box {
+                IconButton(onClick = { switcher.menu = true }, shape = CONTROL_SHAPE) {
+                    Icon(Icons.Outlined.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurface)
+                }
+                if (switcher.menu) SwitcherMenu(switcher, onSettings, onDismiss)
             }
         }
-        Box(Modifier.fillMaxHeight().align(menuEdge), contentAlignment = Alignment.Center) {
-            IconButton(onClick = { switcher.menu = true }, shape = CONTROL_SHAPE) {
-                Icon(Icons.Outlined.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurface)
-            }
-            if (switcher.menu) SwitcherMenu(switcher, onSettings, onDismiss)
+        if (left) more() else segments()
+        Plus {
+            switcher.open()
+            onDismiss()
+        }
+        if (left) segments() else more()
+    }
+}
+
+@Composable
+private fun LibraryRow(title: String, url: String, onOpen: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(CONTROL_SHAPE).background(MaterialTheme.colorScheme.surface).clickable(onClick = onOpen).padding(12.dp)) {
+        Text(title.ifBlank { url }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        if (title.isNotBlank()) Text(url, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun BandHeader(band: Band<Tab>, switcher: Switcher) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(band.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (band.site && switcher.state.selection == null) {
+            TextAction("Close ${band.closable.size} unpinned", onClick = { switcher.browser.close(band.closable) })
         }
     }
 }
@@ -607,49 +616,74 @@ private fun Toolbar(switcher: Switcher, onSettings: () -> Unit, onDismiss: () ->
 @Composable
 private fun Grid(switcher: Switcher, hero: Hero, modifier: Modifier) {
     val browser = switcher.browser
-    val query = switcher.query.trim()
-    val grid = rememberLazyGridState(initialFirstVisibleItemIndex = switcher.tabs.indexOf(browser.tab).coerceAtLeast(0))
+    val state = switcher.state
+    val query = state.query.trim()
+    val compact = switcher.view != SwitcherView.Grid
+    val columns = if (compact || !switcher.mode.showsTabs && switcher.mode != Mode.Spaces) 1 else 2
+    val bands = state.bands(switcher.tabs)
+    val grid = key(query, state.grouped) {
+        val index = remember {
+            val active = browser.tab
+            val before = bands.takeWhile { active !in it.tabs }
+            val current = bands.getOrNull(before.size)
+            if (current == null || query.isNotEmpty()) 0 else before.sumOf { 1 + it.tabs.size } + current.tabs.indexOf(active) + 1
+        }
+        rememberLazyGridState(initialFirstVisibleItemIndex = index)
+    }
     LazyVerticalGrid(
-        GridCells.Fixed(2),
-        modifier,
-        grid,
+        GridCells.Fixed(columns), modifier, grid,
         contentPadding = PaddingValues(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
     ) {
-        if (switcher.mode == Mode.Spaces) {
-            items(browser.spaces.saved.filter { it.name.contains(query, ignoreCase = true) }, key = Space::id) { space ->
-                SpaceCard(space, switcher.tabsIn(space), space == switcher.space, modifier = Modifier.animateItem()) {
-                    browser.switch(space)
-                    switcher.pick(Mode.Tabs)
+        when (switcher.mode) {
+            Mode.Archive -> {
+                val entries = browser.archive.items.asReversed().filter { matches(query, it.tab.title, it.tab.url) }
+                if (entries.isEmpty()) item { Note(if (query.isEmpty()) "No archived tabs" else "No matching tabs") }
+                items(entries) { entry ->
+                    LibraryRow(entry.tab.title, entry.tab.url) {
+                        browser.restoreArchived(entry)
+                        hero.hide()
+                    }
                 }
             }
-            item { NewSpaceCard { switcher.creating = true } }
-            return@LazyVerticalGrid
-        }
-        val shown = switcher.tabs.filter { it.matches(query) }
-        if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Note(empty(switcher, query)) }
-        items(shown, key = Tab::id) { tab ->
-            val selected = switcher.selection?.let { tab.id in it }
-            val canMove = tab.space != Space.PRIVATE && browser.spaces.saved.size > 1
-            TabCard(
-                tab,
-                hero,
-                active = tab == browser.tab,
-                selected = selected,
-                canMoveToSpace = canMove,
-                modifier = Modifier.animateItem(),
-                onTap = {
-                    if (selected != null) {
-                        switcher.mark(tab)
-                        return@TabCard
+            Mode.Saved -> {
+                val entries = browser.favorites.list.filter { matches(query, it.title, it.url) || it.folder.contains(query, true) }
+                if (entries.isEmpty()) item { Note(if (query.isEmpty()) "No saved pages" else "No matching pages") }
+                items(entries) { entry ->
+                    LibraryRow(entry.title, entry.url) {
+                        browser.open(switcher.space).load(entry.url)
+                        hero.hide()
                     }
-                    hero.enter(tab)
-                },
-                onPin = { browser.togglePin(tab) },
-                onMoveToSpace = { switcher.moving = tab },
-                onClose = { browser.close(tab) },
-            )
+                }
+            }
+            Mode.Spaces -> {
+                items(switcher.spaces.filter { it.name.contains(query, true) }, key = Space::id) { space ->
+                    SpaceCard(space, switcher.tabsIn(space), space == switcher.space, Modifier.animateItem()) {
+                        browser.switch(space)
+                        switcher.pick(Mode.Tabs)
+                    }
+                }
+                item { NewSpaceCard { switcher.creating = true } }
+            }
+            Mode.Tabs, Mode.Private -> {
+                if (bands.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Note(empty(switcher, query)) }
+                bands.forEach { band ->
+                    item(span = { GridItemSpan(maxLineSpan) }) { BandHeader(band, switcher) }
+                    items(band.tabs, key = Tab::id) { tab ->
+                        val selected = state.selection?.let { tab.id in it }
+                        TabCard(
+                            tab, hero, active = tab == browser.tab, compact = compact, selected = selected,
+                            canMoveToSpace = tab.space != Space.PRIVATE && switcher.spaces.size > 1,
+                            modifier = Modifier.animateItem(),
+                            onTap = { if (selected != null) state.mark(tab.id) else hero.enter(tab) },
+                            onPin = { browser.togglePin(tab) },
+                            onMoveToSpace = { switcher.moving = tab },
+                            onClose = { browser.close(tab) },
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -677,30 +711,71 @@ private fun ConfirmCloseAll(switcher: Switcher) {
 }
 
 @Composable
-fun TabSwitcher(browser: Browser, hero: Hero, notices: @Composable BoxScope.() -> Unit, onSettings: () -> Unit) {
-    val switcher = remember(browser) { Switcher(browser) }
-    val background = MaterialTheme.colorScheme.background
-    if (switcher.mode == Mode.Private) Secret()
-    BackHandler { if (switcher.selection != null) switcher.selection = null else hero.zoomTo(Side.Page) }
-    Box(Modifier.fillMaxSize().drawBehind { backdrop(background, hero) }.pointerInput(Unit) {}) {
-        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-            when (val chosen = switcher.selection) {
-                null -> SwitcherHeader(switcher)
-                else -> SelectBar(chosen.size, onDone = { switcher.selection = null }, onClose = switcher::closeSelected)
+private fun SwitcherPanel(switcher: Switcher, hero: Hero, chrome: Dp, content: @Composable (Modifier) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val view = switcher.view
+    val grid = view == SwitcherView.Grid
+    val compact = view == SwitcherView.Compact
+    val settings = switcher.browser.settings
+    val right = settings.menuSide == MenuSide.Right
+    val alignment = when {
+        compact -> Alignment.BottomCenter
+        right -> Alignment.CenterEnd
+        else -> Alignment.CenterStart
+    }
+    val backdrop = when {
+        grid -> Modifier.drawBehind { backdrop(colors.background, hero) }
+        switcher.browser.space == Space.PRIVATE && switcher.mode != Mode.Private -> Modifier.background(colors.background)
+        else -> Modifier.background(colors.scrim.copy(alpha = 0.32f * hero.progress))
+    }
+    val top = if (compact && settings.addressBar == Edge.Top) chrome else 0.dp
+    val bottom = if (compact && settings.addressBar == Edge.Bottom) chrome else 0.dp
+    Box(Modifier.fillMaxSize().then(backdrop)) {
+        if (!grid) {
+            Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null) { hero.zoomTo(Side.Page) })
+        }
+        Box(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(top = top, bottom = bottom), contentAlignment = alignment) {
+            val panel = when (view) {
+                SwitcherView.Grid -> Modifier.fillMaxSize()
+                SwitcherView.Compact -> Modifier.fillMaxWidth().graphicsLayer { translationY = size.height * (1f - hero.progress) }
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).background(colors.background)
+                SwitcherView.Sidebar -> Modifier.widthIn(max = 390.dp).fillMaxHeight().graphicsLayer {
+                    translationX = size.width * (1f - hero.progress) * if (right) 1f else -1f
+                }.background(colors.background)
             }
-            Box(Modifier.weight(1f)) {
-                Grid(switcher, hero, Modifier.fillMaxSize())
+            content(panel.pointerInput(Unit) { detectTapGestures(onTap = {}) })
+        }
+        if (grid && switcher.mode.showsTabs && (switcher.mode == Mode.Private) == (switcher.browser.space == Space.PRIVATE)) {
+            switcher.browser.tab?.let { Ghost(it, hero) }
+        }
+    }
+}
+
+@Composable
+fun TabSwitcher(browser: Browser, hero: Hero, chrome: Dp, notices: @Composable BoxScope.() -> Unit, onSettings: () -> Unit) {
+    val switcher = remember(browser) { Switcher(browser) }
+    val state = switcher.state
+    if (switcher.mode == Mode.Private) Secret()
+    BackHandler { if (state.selection != null) state.selection = null else hero.zoomTo(Side.Page) }
+    SwitcherPanel(switcher, hero, chrome) { panel ->
+        Column(panel) {
+            when (val chosen = state.selection) {
+                null -> SwitcherHeader(switcher)
+                else -> SelectBar(chosen.size, onDone = { state.selection = null }, onClose = switcher::closeSelected)
+            }
+            val fill = switcher.view != SwitcherView.Compact
+            Box(Modifier.weight(1f, fill = fill)) {
+                key(switcher.mode, switcher.space.id) { Grid(switcher, hero, if (fill) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) }
                 notices()
             }
             Column(Modifier.graphicsLayer { alpha = hero.dockAlpha; translationY = hero.dockShift }) {
                 Toolbar(switcher, onSettings, onDismiss = hero::hide)
-                SearchBox(switcher.query, switcher.mode.search, { switcher.query = it }, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp, top = 2.dp))
+                SearchBox(state.query, switcher.mode.search, { state.query = it }, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp, top = 2.dp))
             }
         }
-        browser.tab?.let { Ghost(it, hero) }
     }
     switcher.moving?.let { tab ->
-        val destinations = browser.spaces.saved.filter { it != tab.space }
+        val destinations = switcher.spaces.filter { it != tab.space }
         Dialog("Move to space", onDismiss = { switcher.moving = null }, confirm = {}, cancel = { TextAction("Cancel", onClick = { switcher.moving = null }) }) {
             destinations.forEach { target ->
                 Entry(

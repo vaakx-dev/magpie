@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import app.magpie.browser.browser.AutoArchive
+import app.magpie.browser.browser.SwitcherView
 import app.magpie.browser.dark.ForceDark
 import app.magpie.browser.focus.Distraction
 import app.magpie.browser.focus.Focus
@@ -106,6 +108,8 @@ private const val FORCE_DARK_SITES = "force_dark_sites"
 private const val READER_FONT = "reader_font"
 private const val READER_SIZE = "reader_size"
 private const val MENU_STYLE = "menu_style"
+private const val AUTO_ARCHIVE = "auto_archive"
+private const val SWITCHER_VIEW = "switcher_view"
 private const val MENU_SIDE = "menu_side"
 private const val ADDRESS_BAR = "address_bar"
 private const val SWIPE_TABS = "swipe_tabs"
@@ -149,6 +153,8 @@ private val KEYS = setOf(
     READER_SIZE,
     MENU_STYLE,
     MENU_SIDE,
+    AUTO_ARCHIVE,
+    SWITCHER_VIEW,
     ADDRESS_BAR,
     SWIPE_TABS,
     SHAKE_TO_REPORT,
@@ -188,6 +194,10 @@ class Settings(private val preferences: SharedPreferences) {
     var theme: ThemeMode by stored({ enumValue(THEME, ThemeMode.System) }) { putString(THEME, it.name) }
 
     var menuStyle: MenuStyle by stored({ enumValue(MENU_STYLE, MenuStyle.Sheet) }) { putString(MENU_STYLE, it.name) }
+
+    var autoArchive: AutoArchive by stored({ enumValue(AUTO_ARCHIVE, AutoArchive.Never) }) { putString(AUTO_ARCHIVE, it.name) }
+
+    var switcherView: SwitcherView by stored({ enumValue(SWITCHER_VIEW, SwitcherView.Grid) }) { putString(SWITCHER_VIEW, it.name) }
 
     var menuSide: MenuSide by stored({ enumValue(MENU_SIDE, MenuSide.Right) }) { putString(MENU_SIDE, it.name) }
 

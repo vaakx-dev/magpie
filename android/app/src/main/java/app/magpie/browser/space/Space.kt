@@ -15,3 +15,5 @@ data class Space(val id: String, val name: String, val profile: Profile) {
         val PRIVATE = Space("private", "Private", Profile.Private)
     }
 }
+
+val Space.ordinary: Boolean get() = profile is Profile.Named && id != Space.PRIVATE.id
