@@ -83,7 +83,7 @@ class Controller(
     }
 
     fun run(action: Command) {
-        if (!enabled(action)) return
+        if (!browser.lock.allows(action) || !enabled(action)) return
         val current = tab
         when (action) {
             Address -> open(Panel.Typing)

@@ -79,6 +79,7 @@ class Hero(private val browser: Browser, private val scope: CoroutineScope, dens
     fun flight(tab: Tab): Rect = lerp(page, cards[tab.id] ?: page, progress)
 
     fun open() {
+        if (browser.locked) return
         if (transition?.isActive == true && !hidden) return
         hidden = false
         val capture = browser.captureActive()
@@ -111,6 +112,7 @@ class Hero(private val browser: Browser, private val scope: CoroutineScope, dens
     }
 
     fun pull(total: Offset) {
+        if (browser.locked) return
         if (pulled == null) {
             hidden = false
             browser.captureActive()

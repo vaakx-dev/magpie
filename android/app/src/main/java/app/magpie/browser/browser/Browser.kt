@@ -48,6 +48,7 @@ import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.WebExtension
 
 private const val PREFERENCES = "magpie"
+private const val TAB_LOCK = "tabLock"
 private const val TABS_FILE = "tabs.json"
 private const val ZOOMS_FILE = "text-zoom.json"
 private const val PAGE_ZOOMS_FILE = "zoom.json"
@@ -90,10 +91,12 @@ class Browser(private val context: Context) {
     val engine = Engine(context, settings, scope)
     val updates = Updates(context, scope, settings, beforeInstall = ::flush)
 
-    val tabs = mutableStateListOf<Tab>()
-    var space by mutableStateOf(spaces.saved.first())
+    private val allTabs = mutableStateListOf<Tab>()
+    val tabs: List<Tab> get() = allTabs
+    internal var lock by mutableStateOf(TabLock.restore(preferences.getString(TAB_LOCK, null)))
         private set
-    var linked by mutableStateOf<Long?>(null)
+    val locked get() = lock.active
+    var space by mutableStateOf(spaces.saved.first())
         private set
     private val selected = mutableStateMapOf<String, Tab>()
     val closed = ClosedTabs()
@@ -107,15 +110,17 @@ class Browser(private val context: Context) {
         private set
     private var nextTabId = 0L
 
-    val tab: Tab? get() = selected[space.id]
+    val tab: Tab? get() = selected[space.id]?.takeIf { lock.visible(it.id) }
 
     val spaceTabs: List<Tab> get() = tabs.inSpace(space)
 
-    var searchTab by mutableStateOf<Long?>(null)
+    internal data class TabRequest(val id: Long, val typing: Boolean)
+
+    internal var request by mutableStateOf<TabRequest?>(null)
         private set
 
-    fun consumeSearch() {
-        searchTab = null
+    internal fun consumeRequest() {
+        request = null
     }
 
     val playing: Tab? get() = tabs.find { it.media?.playing == true } ?: tabs.find { it.media != null }
@@ -132,22 +137,55 @@ class Browser(private val context: Context) {
         updates.checkIfDue()
     }
 
+    internal fun lockTab(target: Tab, pin: String?) {
+        if (target !== tab || target.blank || locked) return
+        val next = lock.lock(target.id, pin)
+        if (!next.active || !preferences.edit().putString(TAB_LOCK, next.token).commit()) {
+            toast.show("Could not lock this tab")
+            return
+        }
+        request = null
+        lock = next
+    }
+
+    internal fun deviceResult(expected: TabLock, confirmed: Boolean) {
+        if (expected === lock) authenticate(lock.deviceResult(confirmed))
+    }
+
+    internal fun enterPin(pin: String, now: Long) = authenticate(lock.enter(pin, now))
+
+    private fun authenticate(next: TabLock) {
+        if (lock === next || !locked) return
+        if (!next.active && !preferences.edit().remove(TAB_LOCK).commit()) return
+        lock = next
+        if (!locked) wakeSelected()
+    }
+
     fun load(input: String) {
         if (input.isBlank()) return
         navigate(resolve(input, settings.search))
     }
 
-    fun navigate(url: String) = (tab ?: open()).load(clean(url))
+    fun navigate(url: String) {
+        if (locked) return
+        (tab ?: open())?.load(clean(url))
+    }
 
-    fun openInNewTab(input: String) = open().load(address(input))
+    fun openInNewTab(input: String) {
+        open()?.load(address(input))
+    }
 
-    fun open(space: Space = this.space): Tab = place(create(space)).also { it.session.open(engine.runtime) }
+    fun open(space: Space = this.space): Tab? {
+        if (locked) return null
+        return place(create(space)).also { it.session.open(engine.runtime) }
+    }
 
-    fun openPrivate(): Tab = open(Space.PRIVATE)
+    fun openPrivate(): Tab? = open(Space.PRIVATE)
 
-    fun openInBackground(space: Space, url: String): Tab {
+    fun openInBackground(space: Space, url: String): Tab? {
+        if (locked) return null
         val tab = create(space)
-        tabs.insertAfter(selected[space.id], tab)
+        allTabs.insertAfter(selected[space.id], tab)
         if (selected[space.id] == null) selected[space.id] = tab
         tab.session.open(engine.runtime)
         tab.load(clean(url))
@@ -155,35 +193,44 @@ class Browser(private val context: Context) {
         return tab
     }
 
-    fun adopt(space: Space, uri: String = "", openerTabId: Long? = null): Tab {
+    fun adopt(space: Space, uri: String = "", openerTabId: Long? = null): Tab? {
+        if (locked) return null
         val origin = openerTabId?.let(TabOrigin::Opener) ?: TabOrigin.User
         return place(create(space, origin).also { it.prepareAdopt(uri) })
     }
 
-    fun openLink(address: String) {
-        val target = space.takeIf { it.profile is Profile.Named } ?: spaces.saved.first()
+    private fun normalSpace() = space.takeIf { it.ordinary } ?: spaces.saved.first()
+
+    private fun openLink(address: String) {
+        val target = normalSpace()
         val tab = create(target, TabOrigin.External).also { it.restore(SavedTab(clean(address), "")) }
-        linked = place(tab).id
+        request = TabRequest(place(tab).id, typing = false)
         saveTabs()
     }
 
     internal fun openIncoming(incoming: Incoming): Peek? {
-        val targetUrl = when (incoming) {
-            is Incoming.QuickSheet -> return Peek(space, clean(incoming.url))
-            is Incoming.Url -> incoming.url
-            is Incoming.Query -> address(incoming.text)
+        when (val request = lock.accepts(incoming)) {
+            null -> return null
+            is Incoming.QuickSheet -> return Peek(space, clean(request.url))
+            is Incoming.Url -> openLink(request.url)
+            is Incoming.Query -> openLink(address(request.text))
+            is Incoming.Launch -> {
+                val target = if (request.privately) Space.PRIVATE else normalSpace()
+                val created = open(target) ?: return null
+                this.request = TabRequest(created.id, request.typing)
+            }
         }
-        openLink(targetUrl)
         return null
     }
 
     fun promote(space: Space, url: String) {
-        val tab = open(space)
+        val tab = open(space) ?: return
         tab.load(url)
-        linked = tab.id
+        request = TabRequest(tab.id, typing = false)
     }
 
     fun select(tab: Tab) {
+        if (locked) return
         val previous = this.tab
         if (previous != null && previous != tab) {
             previous.touch()
@@ -197,10 +244,12 @@ class Browser(private val context: Context) {
     fun close(tab: Tab) = close(listOf(tab))
 
     fun togglePin(tab: Tab) {
+        if (locked) return
         tab.pinned = !tab.pinned
     }
 
     fun moveToSpace(tab: Tab, target: Space) {
+        if (locked) return
         if (tab.space == target || tab.space == Space.PRIVATE || target == Space.PRIVATE) return
         val source = tab.space
         val before = tabs.toList()
@@ -213,12 +262,13 @@ class Browser(private val context: Context) {
         }
         val moved = restore(target, tab.saved, tabs.size).also { it.copyPreviewFrom(tab) }
         selected[target.id] = moved
-        tabs -= tab
+        allTabs -= tab
         settle(listOf(tab), before)
         saveTabs()
     }
 
     fun close(closing: List<Tab>) {
+        if (locked) return
         val active = closing.distinct().filter { it in tabs }
         if (active.isEmpty()) return
         val before = tabs.toList()
@@ -230,10 +280,10 @@ class Browser(private val context: Context) {
                 ?: saveable.last()
             keepForUndo(ClosedBatch(closedEntries, activeTab.key, activeTab.space.id))
         }
-        tabs -= active.toSet()
+        allTabs -= active.toSet()
         settle(active, before)
         if (space.profile is Profile.Named && tab == null && active.any { it.space == space }) {
-            searchTab = open().id
+            request = open()?.let { TabRequest(it.id, typing = true) }
         }
         saveTabs()
         if (closedEntries.isNotEmpty()) {
@@ -243,6 +293,7 @@ class Browser(private val context: Context) {
     }
 
     fun closeToOpener(tab: Tab, openerTabId: Long) {
+        if (locked) return
         if (tab !in tabs) return
         val opener = tabs.find { it.id == openerTabId && it != tab }
         discard(listOf(tab))
@@ -253,11 +304,13 @@ class Browser(private val context: Context) {
     }
 
     fun closeQuietly(tab: Tab) {
+        if (locked) return
         if (tab !in tabs) return
         discard(listOf(tab))
     }
 
     fun restoreArchived(entry: ArchivedTab) {
+        if (locked) return
         val target = spaces.saved.find { it.id == entry.space } ?: return
         val saved = archive.take(entry, System.currentTimeMillis()) ?: return
         select(restore(target, saved, tabs.size))
@@ -265,6 +318,7 @@ class Browser(private val context: Context) {
     }
 
     fun undo() {
+        if (locked) return
         val batch = closed.pop() ?: return
         val restored = mutableListOf<Pair<ClosedTab, Tab>>()
         batch.tabs.sortedBy(ClosedTab::index).forEach { entry ->
@@ -285,20 +339,23 @@ class Browser(private val context: Context) {
     }
 
     fun closePrivateTabs() {
+        if (locked) return
         val privateTabs = tabs.filter { it.space.profile == Profile.Private }
         if (privateTabs.isNotEmpty()) discard(privateTabs)
         if (space.profile == Profile.Private) switch(spaces.saved.first())
     }
 
     fun openFromStrip() {
+        if (locked) return
         when (val blank = spaceTabs.reusableBlank(tab)) {
             null -> open()
-            tab -> searchTab = blank.id
+            tab -> request = TabRequest(blank.id, typing = true)
             else -> select(blank)
         }
     }
 
     fun exit() {
+        if (locked) return
         val plan = exitPlan(settings.privacy.clearOnExit)
         if (plan.closePrivateTabs) closePrivateTabs()
         if (plan.clearBrowsingData) clearBrowsingData()
@@ -327,21 +384,26 @@ class Browser(private val context: Context) {
     }
 
     fun switch(space: Space) {
+        if (locked) return
         if (this.space != space) tab?.touch()
         this.space = space
         tab?.touch()
         wakeSelected()
     }
 
-    fun addSpace(name: String, profile: Profile.Named?) = switch(spaces.add(name, profile))
+    fun addSpace(name: String, profile: Profile.Named?) {
+        if (!locked) switch(spaces.add(name, profile))
+    }
 
     fun renameSpace(space: Space, name: String) {
+        if (locked) return
         val renamed = spaces.rename(space, name)
         tabs.filter { it.space == space }.forEach { it.space = renamed }
         if (this.space == space) switch(renamed)
     }
 
     fun removeSpace(space: Space) {
+        if (locked) return
         discard(tabs.filter { it.space == space })
         closed.forget(space.id).forEach { deleteThumbnail(it.tab.key) }
         archive.forget(space.id)
@@ -353,6 +415,7 @@ class Browser(private val context: Context) {
     fun backup(): Backup = Backup(settings.saved(), spaces.saved.toList(), favorites.list.toList())
 
     fun restore(backup: Backup) {
+        if (locked) return
         settings.restore(backup.settings)
         favorites.restore(backup.favorites)
         backup.spaces.forEach(::merge)
@@ -383,6 +446,7 @@ class Browser(private val context: Context) {
             .put("readerSize", settings.readerSize.px)
 
     private fun archiveInactive() {
+        if (locked) return
         val interval = settings.autoArchive
         if (interval == AutoArchive.Never || settings.privacy.clearOnExit) return
         val now = System.currentTimeMillis()
@@ -456,14 +520,14 @@ class Browser(private val context: Context) {
         }
 
     private fun place(tab: Tab): Tab {
-        tabs.insertAfter(selected[tab.space.id], tab)
+        allTabs.insertAfter(selected[tab.space.id], tab)
         select(tab)
         return tab
     }
 
     private fun restore(space: Space, saved: SavedTab, index: Int): Tab = create(space).also {
         it.restore(saved)
-        tabs.add(index, it)
+        allTabs.add(index, it)
     }
 
     private fun wakeSelected() = engine.ready.then { tab?.wake() }
@@ -474,7 +538,7 @@ class Browser(private val context: Context) {
 
     private fun discard(discarded: List<Tab>) {
         val before = tabs.toList()
-        tabs -= discarded.toSet()
+        allTabs -= discarded.toSet()
         settle(discarded, before)
         saveTabs()
     }

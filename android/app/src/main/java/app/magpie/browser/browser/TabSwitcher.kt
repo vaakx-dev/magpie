@@ -532,7 +532,7 @@ private fun SwitcherMenu(switcher: Switcher, onSettings: () -> Unit, onDismiss: 
         switcher.menu = false
         action()
     }
-    val openTab = { open: () -> Tab ->
+    val openTab = { open: () -> Tab? ->
         choose { open() }
         onDismiss()
     }
@@ -652,7 +652,7 @@ private fun Grid(switcher: Switcher, hero: Hero, modifier: Modifier) {
                 if (entries.isEmpty()) item { Note(if (query.isEmpty()) "No saved pages" else "No matching pages") }
                 items(entries) { entry ->
                     LibraryRow(entry.title, entry.url) {
-                        browser.open(switcher.space).load(entry.url)
+                        browser.open(switcher.space)?.load(entry.url)
                         hero.hide()
                     }
                 }

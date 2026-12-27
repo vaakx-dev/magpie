@@ -31,6 +31,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.magpie.browser.MainActivity
+import app.magpie.browser.browser.LockItem
 import app.magpie.browser.browser.Panel
 import app.magpie.browser.browser.Step
 import app.magpie.browser.browser.Tab
@@ -161,6 +162,7 @@ private fun MenuBand(controller: Controller, band: Band, columns: Int, capacity:
                 }
             }
             val page = controller.page
+            if (page != null) LockItem(controller, page)
             val apps = controller.browser.apps
             val app = remember(page?.url) { page?.url?.let(apps::resolveWebApp) }
             if (page != null && app != null) {

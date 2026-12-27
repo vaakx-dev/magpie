@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -130,37 +131,36 @@ fun BrowserScreen(
         LaunchedEffect(Unit) { onPageVisible(false) }
         return Onboarding(browser)
     }
-    var panel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Panel?>(null) }
+    val locked = browser.locked
+    var requestedPanel by androidx.compose.runtime.saveable.rememberSaveable(locked) { mutableStateOf<Panel?>(null) }
+    val panel = requestedPanel.takeUnless { locked }
+    val open = { target: Panel -> if (!browser.locked) requestedPanel = target }
     var findQuery by remember { mutableStateOf("") }
     var passwords by remember { mutableStateOf(Opening.Browse) }
     val close = {
-        panel = null
+        requestedPanel = null
         findQuery = ""
         passwords = Opening.Browse
     }
     val openPasswords = { opening: Opening ->
         passwords = opening
-        panel = Panel.Passwords
+        open(Panel.Passwords)
     }
     val tab = browser.tab
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val hero = remember(browser) { Hero(browser, scope, density) }
-    LaunchedEffect(browser.searchTab) {
-        val requested = browser.searchTab ?: return@LaunchedEffect
-        browser.consumeSearch()
-        if (tab?.id != requested) return@LaunchedEffect
+    val hero = remember(browser, locked) { Hero(browser, scope, density) }
+    LaunchedEffect(browser.request) {
+        val request = browser.request ?: return@LaunchedEffect
+        browser.consumeRequest()
+        if (tab?.id != request.id) return@LaunchedEffect
         hero.hide()
-        if (shouldOpenTyping(tab.blank, tab.adopted, hero.shown)) panel = Panel.Typing
+        close()
+        if (request.typing && shouldOpenTyping(tab.blank, tab.adopted, hero.shown)) open(Panel.Typing)
     }
-    LaunchedEffect(browser.linked) {
-        if (browser.linked == null) return@LaunchedEffect
-        panel = null
-        hero.hide()
-    }
-    val controller = Controller(browser, LocalActivity.current, { panel = it }, close, hero::open)
+    val controller = Controller(browser, LocalActivity.current, open, close, hero::open)
     val width = with(density) { LocalWindowInfo.current.containerSize.width.toDp().value.toInt() }
-    val swipe = remember { Swipe() }
+    val swipe = remember(locked) { Swipe() }
     val pageVisible = pageUncovered(
         onboardingDone = true,
         tabBlank = tab?.blank != false || tab.failure != null,
@@ -173,7 +173,7 @@ fun BrowserScreen(
     val toolbar = remember(scope) { ToolbarScroll(scope) }
     val imeVisible = WindowInsets.isImeVisible
     val barCoveredByIme = imeVisible && edge == Edge.Bottom && panel != Panel.Find
-    val canHideToolbar = !fullScreen && !imeVisible && panel == null && !hero.shown &&
+    val canHideToolbar = !locked && !fullScreen && !imeVisible && panel == null && !hero.shown &&
         tab?.blank == false && !tab.inReaderMode && !tab.selecting && tab.failure == null
     LaunchedEffect(canHideToolbar, tab?.id, edge) {
         if (!canHideToolbar) toolbar.reveal()
@@ -190,7 +190,7 @@ fun BrowserScreen(
         Modifier.background(LocalUiTokens.current.page).statusBarsPadding().aboveNavigationBar().clipToBounds()
     }
     val keyboard = if (fullScreen || panel in COVERS_PAGE) Modifier else Modifier.aboveKeyboard()
-    val split = browser.settings.layout.placement == Placement.Split && !fullScreen && panel != Panel.Find
+    val split = !locked && browser.settings.layout.placement == Placement.Split && !fullScreen && panel != Panel.Find
     val lowerHeight = if (split && !imeVisible) BAR_HEIGHT + HAIRLINE else 0.dp
     val bar = @Composable { lower: Boolean -> Chrome(controller, panel, passwords, swipe, hero, toolbar, width, lower, findQuery, close) }
     BrowserBack(browser, tab, onLeaveApp)
@@ -213,7 +213,7 @@ fun BrowserScreen(
                 )
             }
             if (!fullScreen) {
-                PageOverlay(browser, topChrome, bottomChrome, panel, openPasswords) { panel = it }
+                PageOverlay(browser, topChrome, bottomChrome, panel, openPasswords, open)
             }
         }
         if (!fullScreen) {
@@ -227,20 +227,25 @@ fun BrowserScreen(
             if (split) Box(Modifier.align(Alignment.BottomCenter)) { bar(true) }
         }
     }
+    if (locked) return tab?.let { PagePrompts(browser, it) } ?: Unit
     if (hero.shown) {
         val chrome = PaddingValues(top = topChrome, bottom = bottomChrome + lowerHeight)
         TabSwitcher(browser, hero, chrome, notices = { Notices(browser, swipe, Modifier.matchParentSize()) }) {
             hero.hide()
-            panel = Panel.Settings
+            open(Panel.Settings)
         }
     }
     if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().aboveNavigationBar().padding(bottom = bottomChrome + lowerHeight))
-    BrowserPanels(controller, panel, passwords, width, close) { findQuery = it; panel = Panel.Find }
+    BrowserPanels(controller, panel, passwords, width, close) { findQuery = it; open(Panel.Find) }
     ToastHost()
 }
 
 @Composable
 private fun BrowserBack(browser: Browser, tab: Tab?, onLeaveApp: () -> Unit) {
+    if (browser.locked) {
+        BackHandler { if (tab?.canGoBack == true) tab.session.goBack() }
+        return
+    }
     val action = tab?.let { backAction(it.canGoBack, it.origin) } ?: BackAction.PassThrough
     val exitOnRootBack = action == BackAction.PassThrough &&
         shouldExitOnRootBack(browser.hasPrivateTabs, browser.settings.privacy.clearOnExit)
@@ -280,7 +285,7 @@ private fun BrowserPanels(
         MenuPanels(panel, controller, passwords, width, close)
     }
     when (panel) {
-        Panel.Typing -> Typing(browser, onDismiss = close, onFind = onFind)
+        Panel.Typing -> key(tab?.id) { Typing(browser, onDismiss = close, onFind = onFind) }
         Panel.Site -> tab?.let { SiteSheet(browser, it, onDismiss = close) }
         Panel.Reader -> tab?.let { ReaderSheet(browser, it, onDismiss = close) }
         Panel.Settings -> SettingsPanel(browser, onBack = close)
@@ -301,6 +306,7 @@ private fun BoxScope.PageOverlay(
 ) {
     val tab = browser.tab
     tab?.failure?.let { ErrorPage(tab, it); return }
+    if (browser.locked) return
     if (tab?.blank != false) Home(browser, Modifier.padding(top = top, bottom = bottom), onOpen)
     Progress(tab?.progress ?: PROGRESS_DONE, Modifier.align(Alignment.TopCenter).padding(top = top))
     if (panel != null || tab == null) return
@@ -334,7 +340,9 @@ private fun Chrome(
     val measured = if (lower) Modifier else Modifier.onSizeChanged { toolbar.maxHeightPx = it.height }
     Column(measured.background(LocalUiTokens.current.page)) {
         if (edge == Edge.Bottom) HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
-        if (panel == Panel.Find && tab != null) {
+        if (browser.locked) {
+            LockedBar(controller)
+        } else if (panel == Panel.Find && tab != null) {
             Box(if (edge == Edge.Bottom) Modifier.windowInsetsPadding(WindowInsets.ime) else Modifier) {
                 FindBar(tab, findQuery, onClose = close)
             }
@@ -397,8 +405,13 @@ private fun Notices(browser: Browser, swipe: Swipe, modifier: Modifier) {
 }
 
 @Composable
-private fun Asks(browser: Browser, tab: Tab) {
+private fun PagePrompts(browser: Browser, tab: Tab) {
     tab.prompts.current?.let { PromptView(it, site = Uri.parse(tab.url).host ?: "This page", upload = { picked -> browser.uploads.copy(tab.id, picked) }) }
+}
+
+@Composable
+private fun Asks(browser: Browser, tab: Tab) {
+    PagePrompts(browser, tab)
     tab.permissions.site?.let { SitePrompt(it) }
     tab.permissions.system?.let { SystemPrompt(it) }
     var peek by remember(tab) { mutableStateOf<Peek?>(null) }

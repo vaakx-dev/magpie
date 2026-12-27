@@ -233,6 +233,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openLink(intent: Intent) {
+        if (browser.locked) return
         val received = incoming(
             action = intent.action,
             data = intent.dataString,
