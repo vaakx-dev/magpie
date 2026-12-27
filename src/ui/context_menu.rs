@@ -126,6 +126,7 @@ enum Action {
     ReturnToPin(TabId),
     SaveLater(session::Link),
     SleepTab(TabId),
+    ToggleKeepLoaded(TabId),
     Move(TabId, Section),
     ToggleFavorite(TabId),
     OpenFavorite(usize),
@@ -273,6 +274,7 @@ impl Browser {
         match action {
             Action::ReloadTab(id) => self.reload_tab(id, cx),
             Action::SleepTab(id) => self.sleep_tab(id, cx),
+            Action::ToggleKeepLoaded(id) => self.toggle_keep_loaded(id, cx),
             Action::Move(id, section) => self.move_tab(id, section, cx),
             Action::ToggleFavorite(id) => self.toggle_favorite_of(id, cx),
             Action::OpenFavorite(index) => self.open_favorite(index, command::Target::NewTab, cx),

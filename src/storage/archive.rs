@@ -27,10 +27,9 @@ pub struct Archive {
 
 fn idle_tabs(space: &mut Space, now: Epoch, idle: Duration) -> Vec<Tab> {
     let active = space.active;
-    let (stale, fresh) = space
-        .today
-        .drain(..)
-        .partition(|tab| Some(tab.id) != active && now.since(tab.last_active) >= idle);
+    let (stale, fresh) = space.today.drain(..).partition(|tab| {
+        !tab.keep_loaded && Some(tab.id) != active && now.since(tab.last_active) >= idle
+    });
     space.today = fresh;
     stale
 }

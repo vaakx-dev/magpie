@@ -214,6 +214,7 @@ impl Settings {
             "custom_search" => general.search.custom = value.to_owned(),
             "startup" => choose(&mut general.startup, value),
             "home_page" => general.home_page = value.to_owned(),
+            "auto_pip" => choose(&mut general.auto_pip, value),
             "auto_archive" => choose(&mut general.archive_after, value),
             "tab_hibernation" => choose(&mut general.hibernation.enabled, value),
             "sleep_after" => choose(&mut general.hibernation.after, value),
@@ -304,6 +305,7 @@ impl Settings {
             ("custom_search", general.search.custom.clone()),
             ("startup", general.startup.label().into_owned()),
             ("home_page", general.home_page.clone()),
+            ("auto_pip", general.auto_pip.label().into_owned()),
             ("auto_archive", general.archive_after.label().into_owned()),
             (
                 "tab_hibernation",

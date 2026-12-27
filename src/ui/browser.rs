@@ -110,6 +110,9 @@ pub struct Browser {
     pub(super) runtime: Rc<Runtime>,
     pub(super) store: Store,
     pub(super) live: HashMap<TabId, Vec<Pane>>,
+    presented_tab: Option<TabId>,
+    pub(super) split_drop: bool,
+    hovered_pane: Option<usize>,
     config: Config,
     system_scheme: Scheme,
     pub(super) reveal: Option<Reveal>,
@@ -208,6 +211,9 @@ impl Browser {
             runtime,
             store,
             live: HashMap::new(),
+            presented_tab: None,
+            split_drop: false,
+            hovered_pane: None,
             config,
             system_scheme,
             reveal: None,
@@ -415,11 +421,27 @@ impl Browser {
         }
     }
 
-    fn show_views(&self, cx: &mut Context<Self>) {
+    fn show_views(&mut self, cx: &mut Context<Self>) {
+        let current = self.current().active;
+        let enabled = self.settings().general.auto_pip.on();
+        let previous = std::mem::replace(&mut self.presented_tab, current);
+        if enabled
+            && previous != current
+            && let Some(panes) = previous.and_then(|id| self.live.get(&id))
+        {
+            for pane in panes {
+                pane.view.update(cx, |view, _| view.float_video());
+            }
+        }
         for (tab, panes) in &self.live {
             for (index, pane) in panes.iter().enumerate() {
                 let visibility = self.visibility(*tab, index, pane.view.entity_id());
-                pane.view.update(cx, |view, cx| view.show(visibility, cx));
+                pane.view.update(cx, |view, cx| {
+                    if !enabled || (Some(*tab) == current && visibility != Visibility::Hidden) {
+                        view.dock_video();
+                    }
+                    view.show(visibility, cx);
+                });
             }
         }
     }
@@ -847,9 +869,14 @@ impl Browser {
             self.dismiss_preview(cx);
             return;
         }
-        if let Some(id) = self.current().active {
-            self.close(id, cx);
+        let Some(tab) = self.current().active_tab() else {
+            return;
+        };
+        if self.split_active() {
+            self.close_pane(tab.focused_index(), cx);
+            return;
         }
+        self.close(tab.id, cx);
     }
 
     fn split_view(&mut self, _: &SplitView, window: &mut Window, cx: &mut Context<Self>) {

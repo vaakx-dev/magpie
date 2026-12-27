@@ -1,13 +1,77 @@
 use super::*;
+use crate::{
+    config::desktop::Chrome,
+    ui::{frame, session::host, surface},
+};
 
 const PEEK_ZONE_PX: f32 = 10.0;
 const COMMAND_BAR_TOP_PX: f32 = 96.0;
 const POPOVER_SPACING_PX: f32 = 8.0;
 const POPOVER_OFFSET_PX: f32 = TOP_BAR_HEIGHT_PX + POPOVER_SPACING_PX;
 
-use crate::ui::{frame, surface};
+impl Browser {
+    fn pane_bar(&self, index: usize, url: &str, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = self.colors();
+        let expanded = self.hovered_pane == Some(index);
+        let bar = div()
+            .id(("pane-bar", index))
+            .flex()
+            .items_center()
+            .gap_1()
+            .h(px(if expanded { 30.0 } else { 5.0 }))
+            .bg(rgba(colors.surface))
+            .overflow_hidden()
+            .on_hover(cx.listener(move |browser, hovered: &bool, _, cx| {
+                if *hovered {
+                    browser.hovered_pane = Some(index);
+                } else if browser.hovered_pane == Some(index) {
+                    browser.hovered_pane = None;
+                }
+                cx.notify();
+            }));
+        let bar =
+            bar.when(expanded, |bar| {
+                let action = |label: &'static str| {
+                    div()
+                        .id(label)
+                        .text_xs()
+                        .px_1()
+                        .py_1()
+                        .rounded_sm()
+                        .hover(move |button| button.bg(rgba(colors.overlay)))
+                        .child(label)
+                };
+                bar.px_2()
+                    .text_xs()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(rgba(colors.muted))
+                            .child(host(url).unwrap_or_else(|| "Magpie".to_owned())),
+                    )
+                    .child(
+                        action("Swap Panes")
+                            .on_click(cx.listener(|browser, _, _, cx| browser.swap_panes(cx))),
+                    )
+                    .child(action("Detach to Tab").on_click(
+                        cx.listener(move |browser, _, _, cx| browser.detach_pane(index, cx)),
+                    ))
+                    .child(action("Close Pane").on_click(
+                        cx.listener(move |browser, _, _, cx| browser.close_pane(index, cx)),
+                    ))
+            });
+        self.cutouts
+            .see_through(0.0)
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .child(bar)
+    }
+}
 
-use crate::config::desktop::Chrome;
 impl Browser {
     fn frame_inset(&self) -> f32 {
         if self.layout().chrome() == Chrome::Zen {
@@ -16,6 +80,7 @@ impl Browser {
             self.desktop().inset() as f32
         }
     }
+
     fn page_radius(&self) -> f32 {
         if self.layout().chrome() == Chrome::Zen {
             0.0
@@ -23,6 +88,7 @@ impl Browser {
             self.desktop().radius() as f32
         }
     }
+
     fn panes(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let colors = self.colors();
         if let Some(card) = self.preview_card(cx) {
@@ -82,6 +148,10 @@ impl Browser {
                     self.cutouts.clone(),
                     corner_px,
                 ))
+                .when(two_up, |pane| {
+                    let url = tab.pane(index).map_or("", |pane| pane.url.as_str());
+                    pane.child(self.pane_bar(index, url, cx))
+                })
                 .child(self.top_overlays(banners.take(), Some(&pane.view), cx))
                 .children(self.login_dropdown(&pane.view, cx));
             let sized = match (two_up, slot) {
@@ -132,6 +202,8 @@ impl Browser {
                 anchor.justify_end()
             })
             .child(row)
+            .on_drag_move(cx.listener(Self::track_split_drag))
+            .children(self.split_zones(cx))
             .children(self.bottom_overlays(cx).into_iter().flatten())
     }
 
@@ -186,6 +258,7 @@ impl Browser {
         if window.is_window_hovered() {
             return;
         }
+        self.hovered_pane = None;
         self.peek = Peek::default();
         self.resize.leave();
         self.tiles.leave();
@@ -380,6 +453,12 @@ impl Render for Browser {
         window.set_window_title(&title);
         self.drop_stale_find(window, cx);
         self.cutouts.clear();
+        if !cx.has_active_drag() {
+            self.split_drop = false;
+        }
+        if self.current().active != self.presented_tab || !self.split_active() {
+            self.hovered_pane = None;
+        }
         self.sync_fullscreen(window, cx);
         self.follow_sidebar(window);
         self.drop_stale_hover(window);

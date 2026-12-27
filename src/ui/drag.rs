@@ -12,7 +12,7 @@ use crate::{
     storage::{
         arrange::{Item, Spot},
         clock::Epoch,
-        session::SpaceId,
+        session::{PaneSide, SpaceId},
     },
 };
 
@@ -354,5 +354,68 @@ impl Browser {
         )
         .on_drop(cx.listener(|browser, dragged, _, cx| browser.drop_into_favorites(dragged, cx)))
         .on_drop(cx.listener(|browser, dragged, _, cx| browser.drop_favorite(dragged, cx)))
+    }
+}
+
+impl Browser {
+    pub(super) fn track_split_drag(
+        &mut self,
+        event: &DragMoveEvent<Dragged<Item>>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let active = self.current().active;
+        let allowed = matches!(event.drag(cx).payload, Item::Tab(id) if active.is_some() && active != Some(id));
+        if allowed != self.split_drop {
+            self.split_drop = allowed;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn split_zones(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        if !self.split_drop || self.fullscreen.active() {
+            return None;
+        }
+        let colors = *self.colors();
+        let ratio = if self.split_active() {
+            self.split_divider.ratio
+        } else {
+            0.5
+        };
+        let zones = [PaneSide::Left, PaneSide::Right].map(|side| {
+            let label = match side {
+                PaneSide::Left => "Split left",
+                PaneSide::Right => "Split right",
+            };
+            div()
+                .id(label)
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(side == PaneSide::Left, |zone| zone.w(gpui::relative(ratio)))
+                .when(side == PaneSide::Right, |zone| zone.flex_1())
+                .bg(rgba(colors.surface))
+                .drag_over::<Dragged<Item>>(move |style, _, _, _| style.bg(rgba(colors.row_active)))
+                .on_drop(cx.listener(move |browser, dragged: &Dragged<Item>, _, cx| {
+                    browser.split_drop = false;
+                    browser.drop_hint = None;
+                    if let Item::Tab(id) = dragged.payload
+                        && browser.current().active != Some(id)
+                        && let Some(partner) = browser.partner(id)
+                    {
+                        browser.place_partner(partner, side, cx);
+                    }
+                    cx.notify();
+                }))
+                .child(label)
+        });
+        Some(
+            self.cutouts
+                .see_through(0.0)
+                .absolute()
+                .inset_0()
+                .child(div().size_full().flex().children(zones)),
+        )
     }
 }

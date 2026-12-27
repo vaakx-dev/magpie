@@ -157,6 +157,19 @@ impl Browser {
             self.split_action(id)
                 .map(|action| MenuRow::Entry(self.split_entry(action))),
             Some(MenuRow::Volume(id)),
+            Some(MenuRow::Entry(entry(
+                if tab.keep_loaded {
+                    Icon::LockOpen
+                } else {
+                    Icon::Lock
+                },
+                if tab.keep_loaded {
+                    "Allow Tab to Sleep"
+                } else {
+                    "Keep Loaded"
+                },
+                Action::ToggleKeepLoaded(id),
+            ))),
             self.can_sleep(id, cx).then(|| {
                 MenuRow::Entry(entry(
                     Icon::Moon,

@@ -5,7 +5,9 @@ use magpie::storage::Store;
 use magpie::storage::clock::Epoch;
 use magpie::storage::history::History;
 use magpie::storage::search::{OpenTab, Source};
-use magpie::storage::session::{Folder, FolderId, Link, Pane, Pinned, Space, SpaceId, Tab, TabId};
+use magpie::storage::session::{
+    Folder, FolderId, Link, Pane, PaneSide, Pinned, Space, SpaceId, Tab, TabId,
+};
 use magpie_engine::file;
 
 const HOUR: Duration = Duration::from_secs(60 * 60);
@@ -54,7 +56,7 @@ fn work_space() -> Space {
     )));
     space.pinned.push(Pinned::Folder(docs));
     let mut split = tab(4, "https://left.example.com/", "Left", START);
-    split.split(pane("https://right.example.com/", "Right"));
+    split.place_pane(PaneSide::Right, pane("https://right.example.com/", "Right"));
     space.today.push(split);
     space.active = Some(TabId(4));
     space
@@ -539,4 +541,97 @@ fn restoring_a_batch_after_deleting_its_space_uses_the_active_space() {
     assert_eq!(restored_ids, vec![TabId(20), TabId(1), TabId(2)]);
     assert_eq!(personal.active, Some(TabId(2)));
     assert_eq!(store.archive.list().count(), 0);
+}
+
+#[test]
+fn pane_placement_replaces_only_the_requested_side_and_returns_the_displaced_page() {
+    for (side, expected, replaced) in [
+        (
+            PaneSide::Left,
+            ["Incoming", "Original"],
+            ["Replacement", "Original"],
+        ),
+        (
+            PaneSide::Right,
+            ["Original", "Incoming"],
+            ["Original", "Replacement"],
+        ),
+    ] {
+        let mut split = tab(9, "https://original.example", "Original", START);
+        let incoming = pane("https://incoming.example", "Incoming");
+        let titles = |tab: &Tab| {
+            tab.panes()
+                .iter()
+                .map(|page| page.title.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(split.place_pane(side, incoming.clone()), None);
+        assert_eq!(titles(&split), expected);
+        assert_eq!(split.focused(), &incoming);
+        assert_eq!(
+            split.place_pane(side, pane("https://new.example", "Replacement")),
+            Some(incoming)
+        );
+        assert_eq!(titles(&split), replaced);
+        assert_eq!(split.title(), "Replacement");
+    }
+}
+
+#[test]
+fn closing_or_detaching_either_pane_leaves_the_other_active() {
+    for (index, removed, remaining) in [(0, "Left", "Right"), (1, "Right", "Left")] {
+        let mut space = work_space();
+        let parent = &mut space.today[0];
+        parent.keep_loaded = true;
+        parent.set_volume(42);
+        parent.focus(1 - index);
+        let detached = space.remove_pane(index, TabId(5), START).unwrap();
+        assert_eq!(detached.title(), removed);
+        assert!(detached.keep_loaded);
+        assert_eq!(detached.volume(), 42);
+        assert_eq!(space.active_tab().unwrap().title(), remaining);
+        assert_eq!(space.today.len(), 1);
+        assert!(space.remove_pane(0, TabId(6), START).is_none());
+        space.open(detached);
+        assert_eq!(space.today[1].title(), removed);
+        assert_eq!(space.active, Some(TabId(4)));
+    }
+}
+
+#[test]
+fn swapping_preserves_the_focused_page_for_unsplit() {
+    for (index, title) in [(0, "Left"), (1, "Right")] {
+        let mut space = work_space();
+        let parent = &mut space.today[0];
+        parent.focus(index);
+        assert!(parent.swap_panes());
+        assert_eq!(parent.focused_index(), 1 - index);
+        let focused = parent.focused_index();
+        let detached = space.remove_pane(focused, TabId(5), START).unwrap();
+        assert_eq!(detached.title(), title);
+    }
+}
+
+#[test]
+fn keep_loaded_survives_restart_and_excludes_only_locked_tabs_from_idle_archive() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = Store::open(folder.path()).unwrap();
+    let mut space = work_space();
+    let mut protected = tab(5, "https://protected.example", "Playing", START);
+    protected.keep_loaded = true;
+    space
+        .today
+        .extend([protected, tab(6, "https://idle.example", "Idle", START)]);
+    store.session.spaces.push(space);
+    store.save().unwrap();
+    drop(store);
+    let mut store = Store::open(folder.path()).unwrap();
+    let now = Epoch(START.0 + IDLE.as_secs());
+    assert_eq!(store.sweep(now, IDLE), 1);
+    assert_eq!(store.archive.list().next().unwrap().tab.id, TabId(6));
+    let protected = store.session.spaces[0].tab_mut(TabId(5)).unwrap();
+    assert!(protected.keep_loaded);
+    protected.keep_loaded = false;
+    assert_eq!(store.sweep(now, IDLE), 1);
+    assert_eq!(store.archive.list().next().unwrap().tab.id, TabId(5));
 }

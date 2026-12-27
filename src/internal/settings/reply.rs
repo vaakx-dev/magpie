@@ -409,6 +409,7 @@ fn all_choices(locale: Locale) -> BTreeMap<&'static str, Vec<Choice>> {
         ("search_engine", choices::<Engine>(locale)),
         ("startup", choices::<Startup>(locale)),
         ("auto_archive", choices::<ArchiveAfter>(locale)),
+        ("auto_pip", choices::<Switch>(locale)),
         ("tab_hibernation", choices::<Switch>(locale)),
         ("sleep_after", choices::<SleepAfter>(locale)),
         ("tracking_prevention", choices::<TrackingPrevention>(locale)),

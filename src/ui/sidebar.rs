@@ -313,11 +313,18 @@ impl Browser {
                 self.context_menu_opener(Target::Tab(id), cx),
             );
         let row = self.peekable(row, id, cx);
+        let lock = tab
+            .keep_loaded
+            .then(|| Icon::Lock.tinted(rgba(colors.muted)).size(px(11.0)));
         let row = match self.density() {
-            Density::Compact => compact_row(row).child(favicon),
+            Density::Compact => compact_row(row)
+                .relative()
+                .child(favicon)
+                .children(lock.map(|icon| div().absolute().right_0().bottom_0().child(icon))),
             Density::Roomy => roomy_row(row, depth)
                 .child(favicon)
                 .child(div().flex_1().min_w_0().truncate().child(title))
+                .children(lock)
                 .children(self.sound_badge(id, cx))
                 .child(
                     row_button(

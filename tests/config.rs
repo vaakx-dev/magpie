@@ -42,6 +42,7 @@ fn custom_settings() -> Settings {
     };
     settings.general.startup = Startup::HomePage;
     settings.general.home_page = "https://home.example/start?from=magpie".to_owned();
+    settings.general.auto_pip = Switch::On;
     settings.general.archive_after = ArchiveAfter::OneWeek;
     settings.general.downloads.folder = Some(PathBuf::from(r"D:\Saved Files"));
     settings.general.downloads.ask = Switch::On;

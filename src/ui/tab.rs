@@ -28,7 +28,15 @@ pub fn row_button(id: impl Into<ElementId>, icon: Svg, colors: &Colors) -> State
 impl Browser {
     pub(super) fn rest(&mut self, cx: &mut Context<Self>) {
         let hibernation = self.settings().general.hibernation.clone();
-        for pane in self.live.values().flatten() {
+        let eligible = self
+            .store
+            .session
+            .spaces
+            .iter()
+            .flat_map(|space| space.tabs())
+            .filter(|tab| !tab.keep_loaded)
+            .filter_map(|tab| self.live.get(&tab.id));
+        for pane in eligible.flatten() {
             let host = pane
                 .view
                 .read(cx)
@@ -41,7 +49,9 @@ impl Browser {
     }
 
     pub(super) fn can_sleep(&self, id: TabId, cx: &App) -> bool {
-        if self.current().active == Some(id) {
+        if self.current().active == Some(id)
+            || self.current().tab(id).is_none_or(|tab| tab.keep_loaded)
+        {
             return false;
         }
         let Some(panes) = self.live.get(&id) else {
@@ -53,7 +63,22 @@ impl Browser {
         })
     }
 
+    pub(super) fn toggle_keep_loaded(&mut self, id: TabId, cx: &mut Context<Self>) {
+        let Some(tab) = self.current_mut().tab_mut(id) else {
+            return;
+        };
+        tab.keep_loaded = !tab.keep_loaded;
+        if tab.keep_loaded {
+            self.wake(id, cx);
+        }
+        self.save_session();
+        cx.notify();
+    }
+
     pub(super) fn sleep_tab(&mut self, id: TabId, cx: &mut Context<Self>) {
+        if !self.can_sleep(id, cx) {
+            return;
+        }
         let Some(panes) = self.live.get(&id) else {
             return;
         };
