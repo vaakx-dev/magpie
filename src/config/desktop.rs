@@ -90,6 +90,17 @@ impl<T: Copy + Eq> Order<T> {
         self.0.iter().copied()
     }
 
+    pub(super) fn replace_subset(&mut self, entries: &[(T, bool)]) {
+        let mut replacements = entries.iter();
+        for entry in &mut self.0 {
+            if entries.iter().any(|(item, _)| *item == entry.0)
+                && let Some(replacement) = replacements.next()
+            {
+                *entry = *replacement;
+            }
+        }
+    }
+
     pub fn toggle(&mut self, item: T) {
         if let Some((_, flag)) = self.0.iter_mut().find(|(id, _)| *id == item) {
             *flag = !*flag;

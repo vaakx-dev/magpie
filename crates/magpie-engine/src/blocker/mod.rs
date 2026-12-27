@@ -7,7 +7,7 @@ mod protection;
 pub mod snapshot;
 
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     sync::{
         Arc, RwLock, RwLockReadGuard, RwLockWriteGuard,
         atomic::{AtomicBool, Ordering},
@@ -129,12 +129,7 @@ impl Shield {
         Self {
             blocker: Arc::clone(&self.blocker),
             paused: RwLock::new(self.paused_sites()),
-            policy: RwLock::new(
-                self.policy
-                    .read()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .clone(),
-            ),
+            policy: RwLock::new(self.policy().clone()),
             activity: RwLock::default(),
             boosts: SiteBoosts::default(),
             enabled: AtomicBool::new(self.enabled()),
@@ -193,22 +188,52 @@ impl Shield {
         }
     }
 
+    fn policy(&self) -> RwLockReadGuard<'_, protection::Policy> {
+        self.policy
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    pub fn overrides(&self) -> BTreeMap<String, Protection> {
+        self.policy().overrides.clone()
+    }
+
+    pub fn has_override(&self, page: &Url) -> bool {
+        origin(page).is_some_and(|key| self.policy().overrides.contains_key(&key))
+    }
+
+    fn reports(&self) -> RwLockReadGuard<'_, counts::Activity> {
+        self.activity
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    fn reports_mut(&self) -> RwLockWriteGuard<'_, counts::Activity> {
+        self.activity
+            .write()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    pub fn clear_activity(&self) {
+        *self.reports_mut() = counts::Activity::default();
+    }
+
+    pub fn activity(&self) -> BTreeMap<String, BTreeMap<BlockCategory, u64>> {
+        self.reports()
+            .summaries()
+            .map(|(origin, report)| (origin.clone(), report.by_category.clone()))
+            .collect()
+    }
+
     pub fn protection(&self, page: &Url) -> Protection {
         if !self.enabled() || self.paused_on(page) {
             return Protection::default();
         }
-        self.policy
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
-            .for_page(page)
+        self.policy().for_page(page)
     }
 
     pub fn breakdown(&self, page: &Url) -> Breakdown {
-        self.activity
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
-            .for_page(page)
-            .unwrap_or_default()
+        self.reports().for_page(page).unwrap_or_default()
     }
 
     pub fn paused_on(&self, page: &Url) -> bool {
@@ -283,10 +308,7 @@ impl Shield {
         if !enabled {
             return allowed;
         }
-        self.activity
-            .write()
-            .unwrap_or_else(|error| error.into_inner())
-            .record(page, url, category, matched.rule);
+        self.reports_mut().record(page, url, category, matched.rule);
         BlockOutcome {
             decision: matched.decision,
             category: Some(category),

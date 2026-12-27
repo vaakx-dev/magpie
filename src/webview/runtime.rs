@@ -376,7 +376,7 @@ impl Runtime {
             permissions: setup.permissions,
             backdrops: setup.backdrops,
         };
-        runtime.configure_shield();
+        settings.privacy.apply_shield(&runtime.shield);
         Ok(Rc::new(runtime))
     }
 
@@ -388,20 +388,13 @@ impl Runtime {
         self.settings.borrow().general.search.clone()
     }
 
-    fn configure_shield(&self) {
-        match self.settings.borrow().privacy.shield {
-            Switch::On => self.shield.enable(),
-            Switch::Off => self.shield.disable(),
-        }
-    }
-
     pub fn shortcuts(&self, bindings: Vec<KeyBinding>) {
         self.shortcuts.replace(bindings);
     }
 
     pub fn configure(&self, settings: &Settings) {
         *self.settings.borrow_mut() = settings.clone();
-        self.configure_shield();
+        settings.privacy.apply_shield(&self.shield);
         let profiles = self.profiles.borrow();
         let ready = profiles
             .anchors
@@ -473,7 +466,7 @@ impl Runtime {
         self.environment.restart(dead);
     }
 
-    pub(super) fn privacy(&self) -> Privacy {
+    pub(crate) fn privacy(&self) -> Privacy {
         self.settings.borrow().privacy
     }
 

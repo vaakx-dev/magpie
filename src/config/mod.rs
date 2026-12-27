@@ -1,8 +1,10 @@
+pub mod blueprint;
 pub mod desktop;
 mod general;
 mod language;
 mod layout;
 mod privacy;
+pub mod shield;
 mod theme;
 mod update;
 
@@ -228,6 +230,7 @@ impl Settings {
                 general.downloads.folder = (!value.is_empty()).then(|| PathBuf::from(value))
             }
             "ask_where_to_save" => choose(&mut general.downloads.ask, value),
+            "shield" if value.eq_ignore_ascii_case("on") => privacy.shield = Default::default(),
             "shield" => choose(&mut privacy.shield, value),
             "tracking_prevention" => choose(&mut privacy.tracking, value),
             "do_not_track" => choose(&mut privacy.do_not_track, value),

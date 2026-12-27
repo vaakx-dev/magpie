@@ -73,7 +73,11 @@ fn sync(
 pub fn wire(native: &Native, runtime: Rc<Runtime>) -> Result<()> {
     let webview = &native.webview;
     let injection = SharedInjection::default();
-    if let Some(registration) = sync(webview, &injection, runtime.shield().enabled())? {
+    if let Some(registration) = sync(
+        webview,
+        &injection,
+        runtime.privacy().shield.protection().ads,
+    )? {
         native.registrations.track(registration);
     }
     let handler = NavigationStartingEventHandler::create(Box::new(move |sender, args| {
@@ -81,7 +85,9 @@ pub fn wire(native: &Native, runtime: Rc<Runtime>) -> Result<()> {
             return Ok(());
         };
         match address(|value| unsafe { args.Uri(value) })? {
-            Some(page) => sync(&sender, &injection, runtime.shield().active_on(&page)).map(drop),
+            Some(page) => {
+                sync(&sender, &injection, runtime.shield().protection(&page).ads).map(drop)
+            }
             None => Ok(()),
         }
     }));

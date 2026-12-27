@@ -46,7 +46,7 @@ fn custom_settings() -> Settings {
     settings.general.archive_after = ArchiveAfter::OneWeek;
     settings.general.downloads.folder = Some(PathBuf::from(r"D:\Saved Files"));
     settings.general.downloads.ask = Switch::On;
-    settings.privacy.shield = Switch::Off;
+    settings.privacy.shield = magpie_engine::blocker::Preset::Off;
     settings.privacy.tracking = TrackingPrevention::Strict;
     settings.privacy.do_not_track = Switch::Off;
     settings.privacy.https_only = Switch::On;
@@ -123,7 +123,10 @@ fn fresh_settings_use_the_defaults() {
     assert_eq!(settings.general.startup, Startup::Restore);
     assert_eq!(settings.general.archive_after, ArchiveAfter::TwelveHours);
     assert_eq!(settings.general.downloads.folder, None);
-    assert_eq!(settings.privacy.shield, Switch::On);
+    assert_eq!(
+        settings.privacy.shield,
+        magpie_engine::blocker::Preset::Strong
+    );
     assert_eq!(settings.privacy.tracking, TrackingPrevention::Balanced);
     assert_eq!(settings.privacy.https_only, Switch::Off);
     assert_eq!(settings.dark_mode.enabled, Switch::Off);

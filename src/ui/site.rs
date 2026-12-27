@@ -1,9 +1,11 @@
 use std::{cell::Cell, collections::BTreeSet, mem, rc::Rc};
 
+use crate::config::{Choosable, shield};
 use gpui::{
     AnyElement, Bounds, ClickEvent, Context, Div, ElementId, Entity, FontWeight, Pixels, Point,
     SharedString, Stateful, Window, anchored, div, point, prelude::*, px, rgba,
 };
+use magpie_engine::blocker::Preset;
 use url::Url;
 
 use super::{
@@ -332,29 +334,9 @@ impl Browser {
 
     fn shield_row(&self, url: &Url, blocked: usize, cx: &mut Context<Self>) -> Div {
         let colors = self.colors();
-        let paused = self.runtime.shield().paused_on(url);
-        let subtitle = match paused {
-            true => "Paused on this site".to_owned(),
-            false => match blocked {
-                0 => "Active · 0 blocked on this page".to_owned(),
-                1 => "1 item blocked on this page".to_owned(),
-                count => format!("{count} items blocked on this page"),
-            },
-        };
-        let label = match paused {
-            true => "Resume",
-            false => "Pause",
-        };
-        let target = url.clone();
-        let toggle = text_button("site-shield-toggle", label, colors).on_click(cx.listener(
-            move |browser, _: &ClickEvent, window, cx| {
-                browser.toggle_shield(&target, cx);
-                browser.dismiss_popover(window, cx);
-            },
-        ));
-        div()
-            .px_2()
-            .py_1()
+        let shield = self.runtime.shield();
+        let report = shield.breakdown(url);
+        let mut header = div()
             .flex()
             .items_center()
             .gap_2()
@@ -362,22 +344,67 @@ impl Browser {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Magpie Shield"),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba(colors.muted))
-                            .child(subtitle),
-                    ),
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Magpie Shield"),
+            );
+        let mut body = div().flex().flex_col().px_2().py_1().gap_1().text_xs();
+        if shield.paused_on(url) {
+            let target = url.clone();
+            return body
+                .child(
+                    header.child(text_button("resume-site", "Resume", colors).on_click(
+                        cx.listener(move |browser, _, _, cx| browser.toggle_shield(&target, cx)),
+                    )),
+                )
+                .child("Paused for this domain");
+        }
+        let current = shield.protection(url);
+        let target = url.clone();
+        if shield.has_override(url) {
+            header = header.child(text_button("reset-shield", "Use default", colors).on_click(
+                cx.listener(move |browser, _, _, cx| browser.set_site_shield(&target, None, cx)),
+            ));
+        }
+        let mut choices = div()
+            .flex()
+            .justify_between()
+            .rounded_md()
+            .bg(rgba(colors.overlay));
+        for (index, &level) in Preset::ALL.iter().enumerate() {
+            let target = url.clone();
+            let hover = colors.row_hover;
+            choices = choices.child(
+                div()
+                    .id(("shield", index))
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .when(level.protection() == current, |button| {
+                        button.bg(rgba(colors.surface)).shadow_sm()
+                    })
+                    .hover(move |button| button.bg(rgba(hover)))
+                    .child(level.label().into_owned())
+                    .on_click(cx.listener(move |browser, _, _, cx| {
+                        browser.set_site_shield(&target, Some(level), cx)
+                    })),
+            );
+        }
+        body = body.child(header).child(choices);
+        if current.cookie_banners {
+            body = body.child("Hides banners without choosing consent");
+        }
+        body.child(format!(
+            "{blocked} blocked here · {} for this origin this session",
+            report.total
+        ))
+        .when(report.total > 0, |row| {
+            row.child(
+                div()
+                    .text_color(rgba(colors.muted))
+                    .child(shield::breakdown(&report.by_category)),
             )
-            .child(toggle)
+        })
     }
 
     pub(super) fn apply_selectors(&self, view: &Entity<WebView>, start: bool, cx: &Context<Self>) {
@@ -484,7 +511,6 @@ impl Browser {
             )
         };
         let colors = self.colors();
-        let shield_on = self.settings().privacy.shield.on();
         let rows: Vec<Div> = self
             .permission_settings(&origin, &asked)
             .iter()
@@ -502,10 +528,8 @@ impl Browser {
             )
             .child(self.security_row(security))
             .child(self.zapper_controls(&view, &origin, cx))
-            .when(shield_on, |card| {
-                card.child(divider(colors))
-                    .child(self.shield_row(&url, blocked, cx))
-            })
+            .child(divider(colors))
+            .child(self.shield_row(&url, blocked, cx))
             .when(!rows.is_empty(), |card| {
                 card.child(divider(colors))
                     .child(heading(self.text(Text::Permissions), colors))

@@ -117,6 +117,7 @@ impl Browser {
         Reply::state(Snapshot {
             settings: self.settings(),
             scheme: self.scheme(),
+            shield_sites: crate::config::shield::sites(self.runtime.shield()),
             paused_sites: self.runtime.shield().paused_sites(),
             zooms: self.runtime.site_zooms(),
             permissions: self.runtime.permissions().sites(),
@@ -321,6 +322,12 @@ impl Browser {
             }
             settings::Message::UnpauseChannel { channel } => {
                 self.change_settings(|settings| settings.sponsorblock.resume(&channel), cx)
+            }
+            settings::Message::RefreshShield => self.refresh_page(Page::Settings, cx),
+            settings::Message::SiteShield { origin, preset } => {
+                if let Ok(page) = url::Url::parse(&origin) {
+                    self.set_site_shield(&page, preset, cx);
+                }
             }
             settings::Message::UnpauseSite { site } => self.resume_site(&site, cx),
             settings::Message::AddNeverSleepSite { site } => self.change_settings(

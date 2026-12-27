@@ -93,10 +93,10 @@ fn page_reply(cosmetics: PageCosmetics) -> Reply {
 fn document_start(shield: &Shield, page: &Url) -> String {
     let mut cosmetics = shield.page_cosmetics(Frame::top(page));
     let scriptlets = mem::take(&mut cosmetics.script);
-    let host = json(page.host_str().unwrap_or_default());
+    let origin = json(&page.origin().ascii_serialization());
     let reply = json(&page_reply(cosmetics));
     format!(
-        "if (window === window.top && location.hostname === {host}) {{\n\
+        "if (window === window.top && location.origin === {origin}) {{\n\
          window[Symbol.for(\"{PAGE_HOOK}\")]?.({reply});\n{scriptlets}\n}}"
     )
 }
@@ -232,6 +232,16 @@ fn answer_frames(webview: &ICoreWebView2, frames: Frames) -> Result<()> {
     }
 }
 
+pub fn refresh(native: &Native, shield: &Shield) {
+    let Some(page) = native
+        .source()
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
+    else {
+        return;
+    };
+    native.post(&json(&page_reply(shield.page_cosmetics(Frame::top(&page)))));
+}
+
 pub fn collapse(webview: &ICoreWebView2, blocked: &Url) -> Result<()> {
     Target::Page(webview.clone()).post(&Reply::Collapse {
         url: blocked.to_string(),
@@ -248,4 +258,44 @@ pub fn wire(native: &Native, shield: Arc<Shield>, page: CurrentPage) -> Result<(
     prepare_each_page(&native.webview, Arc::clone(&shield))?;
     answer_requests(&native.webview, Arc::clone(&shield))?;
     answer_frames(&native.webview, Frames { shield, page })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use magpie_engine::blocker::Preset;
+
+    #[test]
+    fn aggressive_document_start_adds_only_css_to_the_origin_reply() {
+        let page = Url::parse("https://news.example:8443/article").unwrap();
+        let shield = Shield::new(Vec::<String>::new());
+        let baseline = document_start(&shield, &page);
+        shield.set_override(&page, Some(Preset::Aggressive.protection()));
+        let injection = document_start(&shield, &page);
+        let (prefix, rest) = injection.split_once("?.(").unwrap();
+        let (reply, suffix) = rest
+            .split_once(
+                ");
+",
+            )
+            .unwrap();
+        let mut message: serde_json::Value = serde_json::from_str(reply).unwrap();
+        let css = message["css"].as_str().unwrap();
+        assert!(css.contains("#onetrust-banner-sdk{display:none !important}"));
+        assert!(css.contains(".newsletter-popup{display:none !important}"));
+        assert!(
+            css.lines()
+                .all(|rule| rule.ends_with("{display:none !important}"))
+        );
+        message["css"] = serde_json::json!("");
+        assert_eq!(
+            format!(
+                "{prefix}?.({message});
+{suffix}"
+            ),
+            baseline
+        );
+        shield.set_override(&page, None);
+        assert_eq!(document_start(&shield, &page), baseline);
+    }
 }

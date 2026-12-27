@@ -282,6 +282,9 @@ fn updater(config_folder: &Path, cx: &mut App) -> Entity<Updater> {
 
 fn shield(store: &Store) -> Shield {
     let shield = Shield::default();
+    if let Err(error) = store.load_shield_overrides(&shield) {
+        eprintln!("magpie: could not read Shield overrides: {error}");
+    }
     match store.paused_sites() {
         Ok(sites) => sites.iter().for_each(|site| shield.pause(site)),
         Err(error) => eprintln!("magpie: could not read paused sites: {error}"),

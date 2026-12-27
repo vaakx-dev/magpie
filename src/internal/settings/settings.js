@@ -200,6 +200,12 @@ function renderControl(control) {
 }
 
 function renderDescriptions() {
+  byId("shield-description").textContent = {
+    Off: "No blocking unless enabled for a site.",
+    Light: "Blocks trackers.",
+    Strong: "Blocks ads and trackers.",
+    Aggressive: "Blocks ads and trackers. Hides cookie banners and other annoyances without choosing consent.",
+  }[state.settings.shield]
   say(byId("tracking-description"), TRACKING_DESCRIPTIONS[state.settings.tracking_prevention])
   const hint = byId("custom-search-hint")
   say(hint, state.custom_search_valid ? "SearchAddressHint" : "SearchAddressInvalid")
@@ -227,8 +233,19 @@ function zoomRows(zooms) {
   })
 }
 
+function shieldRows(sites) {
+  return Object.entries(sites).map(([origin, { preset, blocked }]) => {
+    const level = dropdown([{ value: "", name: "Default" }, ...state.choices.shield])
+    level.value = preset || ""
+    level.ariaLabel = `Protection for ${origin}`
+    level.onchange = () => post({ type: "site_shield", origin, preset: level.value || null })
+    const controls = [level]
+    return row({ title: plain(origin, "title"), description: plain(blocked || "No blocks this session", "description"), controls })
+  })
+}
+
 function pausedSiteRows(sites) {
-  if (sites.length === 0) return [emptyRow(phrase("NoPausedSites", "title"), phrase("NoPausedSitesHint", "description"))]
+  if (sites.length === 0) return []
   return sites.map(site => {
     const resume = button({ variant: "ResumeBlocking", onclick: () => post({ type: "unpause_site", site }) })
     return row({ title: plain(site, "title"), description: phrase("BlockingPaused", "description"), controls: [resume] })
@@ -670,6 +687,8 @@ function applyState(next) {
   renderDescriptions()
   renderDownloads()
   renderList(byId("zooms"), state.zooms, zoomRows)
+  byId("shield-activity").hidden = !Object.keys(state.shield_sites).length
+  renderList(byId("shield-sites"), state.shield_sites, shieldRows)
   renderList(byId("paused-sites"), state.paused_sites, pausedSiteRows)
   renderList(byId("never-sleep-sites"), state.never_sleep_sites, neverSleepRows)
   renderList(byId("dark-sites"), state.dark_sites, darkSiteRows)
@@ -825,6 +844,9 @@ function listen() {
   document.addEventListener("change", changed)
   document.addEventListener("input", typed)
   window.addEventListener("hashchange", showView)
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) post({ type: "refresh_shield" })
+  })
   byId("rail").addEventListener("click", navigate)
   byId("find").addEventListener("input", showView)
   byId("find").addEventListener("keydown", clearFindOnEscape)
