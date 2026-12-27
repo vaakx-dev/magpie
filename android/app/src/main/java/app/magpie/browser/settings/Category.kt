@@ -20,7 +20,7 @@ enum class Category(val label: String, val icon: ImageVector, private val terms:
     Appearance(
         "Appearance",
         Icons.Outlined.Palette,
-        listOf("Theme", "Menu style", "Menu side", "Address bar") + MenuStyle.entries.map(MenuStyle::label) + MenuSide.entries.map(MenuSide::placement),
+        listOf("Theme", "Menu style", "Menu side", "Address bar", "Floating address bar", "Separate toolbar", "Show full URL", "Customize toolbar") + MenuStyle.entries.map(MenuStyle::label) + MenuSide.entries.map(MenuSide::placement),
     ),
     Search("Search", Icons.Outlined.Search, listOf("Default search engine", "Custom search engine", "Search suggestions") + SearchEngine.entries.map(SearchEngine::label)),
     Privacy(

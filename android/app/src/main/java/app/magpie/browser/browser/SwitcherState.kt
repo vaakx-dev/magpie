@@ -11,10 +11,16 @@ enum class SwitcherView(val label: String) { Grid("Grid"), Compact("Compact list
 
 internal enum class Mode(val search: String) {
     Tabs("Search your tabs"), Spaces("Search your spaces"), Private("Search private tabs"),
-    Archive("Search archive"), Saved("Search saved pages");
+    RecentlyClosed("Search recently closed tabs"), Archive("Search archive"), Saved("Search saved pages");
 
+    val label get() = if (this == RecentlyClosed) "Recently closed" else name
     val showsTabs: Boolean get() = this == Tabs || this == Private
 }
+
+internal fun sidebarWidth(width: Int) = minOf(390, width * 82 / 100, width - 56).coerceAtLeast(0)
+
+internal fun switcherColumns(view: SwitcherView, mode: Mode, width: Int) =
+    if (width >= 314 && (mode == Mode.Spaces || view == SwitcherView.Grid && mode.showsTabs)) 2 else 1
 
 interface SwitcherTab {
     val space: Space
@@ -38,7 +44,15 @@ internal class SwitcherState(initial: Space) {
     var selection by mutableStateOf<Set<Long>?>(null)
     var grouped by mutableStateOf(false)
 
+    var later by mutableStateOf(false)
+    var detail by mutableStateOf<ClosedBatch?>(null)
+
+    fun allows(next: Mode) = mode != Mode.Private || next.showsTabs
+
     fun pick(next: Mode) {
+        if (!allows(next)) return
+        detail = null
+        later = false
         mode = next
         query = ""
         selection = null
@@ -65,11 +79,11 @@ internal class SwitcherState(initial: Space) {
         val (pins, today) = tabs.filter { matches(search, it.title, it.url) }.partition { it.pinned }
         if (pins.isNotEmpty()) add(Band("Pinned", pins))
         if (today.isEmpty()) return@buildList
-        if (!grouped) {
+        if (!grouped || mode == Mode.Private) {
             add(Band("Today", today))
             return@buildList
         }
-        today.groupBy { Site.of(it.url)?.name ?: "Other" }.forEach { (site, group) ->
+        today.groupBy { Site.of(it.url)?.name ?: "Other" }.entries.sortedBy { it.key == "Other" }.forEach { (site, group) ->
             add(Band("$site (${group.size})", group, site = true))
         }
     }
@@ -82,23 +96,35 @@ internal class Switcher(val browser: Browser) {
     var menu by mutableStateOf(false)
     var creating by mutableStateOf(false)
     var clearing by mutableStateOf(false)
-    var closingAll by mutableStateOf(false)
+    var pendingClose by mutableStateOf<List<Tab>?>(null)
     var moving by mutableStateOf<Tab?>(null)
 
     val spaces get() = ordinarySpaces(browser.spaces.saved)
-    val space: Space get() = browser.space.takeIf(Space::ordinary) ?: spaces.first()
+    val space: Space get() = browser.ordinarySpace
     val tabs: List<Tab> get() = state.visible(browser.tabs, space)
+
+    val bands get() = state.bands(tabs)
+    val closable get() = bands.flatMap { it.closable }
 
     fun tabsIn(space: Space): List<Tab> = state.tabsIn(browser.tabs, space)
 
     fun pick(mode: Mode) {
+        if (!state.allows(mode)) return
+        menu = false
+        pendingClose = null
+        moving = null
+        if ((mode == Mode.Private) != (state.mode == Mode.Private)) browser.toast.message?.let(browser.toast::expire)
         state.pick(mode)
         if (mode == Mode.Tabs && !browser.space.ordinary) browser.switch(space)
     }
 
+    fun close(targets: List<Tab>) {
+        if (mode == Mode.Private && targets.size > 1) pendingClose = targets else browser.close(targets)
+    }
+
     fun closeSelected() {
         val chosen = state.selection ?: return
-        browser.close(tabs.filter { it.id in chosen })
+        close(tabs.filter { it.id in chosen })
         state.selection = null
     }
 

@@ -19,7 +19,6 @@ private val DEFAULT_SPACES = listOf(
 class Spaces(private val preferences: SharedPreferences) {
     val saved = mutableStateListOf<Space>().apply { addAll(load()) }
 
-    val all: List<Space> get() = saved + Space.PRIVATE
 
     val profiles: List<Profile.Named> get() = saved.map { it.profile }.filterIsInstance<Profile.Named>().distinct()
 

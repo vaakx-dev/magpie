@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.magpie.browser.storage.Retention
@@ -40,37 +41,42 @@ private fun monogram(url: String): String = host(url).firstOrNull()?.uppercase()
 
 @Composable
 fun Favicon(url: String, size: Dp, retention: Retention = Retention.Disk) {
+    val shape = if (size >= TILE_THRESHOLD) CONTROL_SHAPE else INNER_SHAPE
+    Box(
+        Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        val fontSize = with(LocalDensity.current) { (size * MONOGRAM_FRACTION).toSp() }
+        SiteMark(url, size * ICON_FRACTION, fontSize, retention)
+    }
+}
+
+@Composable
+internal fun SiteMark(url: String, size: Dp = 32.dp, fontSize: TextUnit = 20.sp, retention: Retention = Retention.Disk) {
     val favicons = LocalFavicons.current
     val origin = remember(url) { Origin.of(url) }
     val icon by produceState(origin?.let(favicons::cached), origin, favicons.revision) {
         value = origin?.let(favicons::cached)
         value = origin?.let { favicons.icon(it, retention) }
     }
-    val shape = if (size >= TILE_THRESHOLD) CONTROL_SHAPE else INNER_SHAPE
-    Box(
-        Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center,
-    ) {
-        when (val loaded = icon) {
-            null -> {
-                val fontSize = with(LocalDensity.current) { (size * MONOGRAM_FRACTION).toSp() }
-                Text(
-                    monogram(url),
-                    style = TextStyle(
-                        fontSize = fontSize,
-                        lineHeight = fontSize,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.sp,
-                        textAlign = TextAlign.Center,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        lineHeightStyle = LineHeightStyle(
-                            alignment = LineHeightStyle.Alignment.Center,
-                            trim = LineHeightStyle.Trim.Both,
-                        ),
+    when (val loaded = icon) {
+        null -> {
+            Text(
+                monogram(url),
+                style = TextStyle(
+                    fontSize = fontSize,
+                    lineHeight = fontSize,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.sp,
+                    textAlign = TextAlign.Center,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    lineHeightStyle = LineHeightStyle(
+                        alignment = LineHeightStyle.Alignment.Center,
+                        trim = LineHeightStyle.Trim.Both,
                     ),
-                )
-            }
-            else -> Image(loaded, null, Modifier.size(size * ICON_FRACTION), filterQuality = FilterQuality.Medium)
+                ),
+            )
         }
+        else -> Image(loaded, null, Modifier.size(size), filterQuality = FilterQuality.Medium)
     }
 }

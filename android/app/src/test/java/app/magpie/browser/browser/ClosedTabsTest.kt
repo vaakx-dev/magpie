@@ -7,6 +7,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClosedTabsTest {
+    @Test
+    fun restoringAnOlderBatchKeepsTheLatestUndoAndRejectsPrivateAndBlankMembers() {
+        val stack = ClosedTabs()
+        val first = closed("personal", 1)
+        val second = closed("personal", 2, pinned = true)
+        val blank = first.copy(tab = first.tab.copy(url = "about:blank"))
+        val private = closed(app.magpie.browser.space.Space.PRIVATE.id, 3)
+        stack.push(ClosedBatch(listOf(first, blank, private, second), second.tab.key, "personal"))
+        val latest = single("work", 4)
+        stack.push(latest)
+        val older = stack.recent[1]
+        assertEquals(listOf(first, second), stack.take(older)?.tabs)
+        assertEquals(second.tab.key, older.selectedKey)
+        assertNull(stack.take(older))
+        assertEquals(latest, stack.pop())
+    }
+
     private fun closed(space: String, number: Int, pinned: Boolean = false) =
         ClosedTab(space, SavedTab("https://example.com/$number", "Page $number", pinned = pinned, key = "key-$number"), number)
 
@@ -95,5 +112,22 @@ class ClosedTabsTest {
         assertEquals(listOf("key-1"), remaining?.tabs?.map { it.tab.key })
         assertNull(remaining?.selectedKey)
         assertEquals("personal", remaining?.activeSpace)
+    }
+
+    @Test
+    fun reopenFocusesRestoredBackgroundTabWhileUndoKeepsActiveTab() {
+        val active = closed("personal", 1)
+        val background = closed("personal", 2)
+        val batch = ClosedBatch(listOf(background), selectedKey = active.tab.key, activeSpace = "personal")
+        val restored = listOf(background to background)
+        val open = listOf(active, background)
+
+        assertEquals(background, batch.primaryTab(restored, open, RestoreFocus.Restored, ClosedTab::space) { it.tab.key })
+        assertEquals(active, batch.primaryTab(restored, open, RestoreFocus.Previous, ClosedTab::space) { it.tab.key })
+
+        val other = closed("personal", 3)
+        val multi = ClosedBatch(listOf(active, background, other), selectedKey = background.tab.key, activeSpace = "personal")
+        val multiRestored = multi.tabs.map { it to it }
+        assertEquals(background, multi.primaryTab(multiRestored, multi.tabs, RestoreFocus.Restored, ClosedTab::space) { it.tab.key })
     }
 }

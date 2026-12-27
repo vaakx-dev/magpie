@@ -31,7 +31,6 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import app.magpie.browser.address.BAR_HEIGHT
 import app.magpie.browser.menu.Command
 import app.magpie.browser.menu.Controller
-import app.magpie.browser.menu.Item
 import app.magpie.browser.privacy.Secret
 
 @Composable
@@ -86,14 +85,15 @@ private fun PinDialog(setup: Boolean, dismiss: () -> Unit, submit: (String) -> S
 }
 
 @Composable
-internal fun LockItem(controller: Controller, tab: Tab) {
+internal fun LockRequest(browser: Browser, tab: Tab, finish: () -> Unit) {
     val context = LocalContext.current
-    var setup by remember(tab) { mutableStateOf(false) }
-    val lock = { pin: String? -> controller.leave { controller.browser.lockTab(tab, pin) } }
-    Item(Icons.Outlined.Lock, "Show only this tab", onClick = {
-        if (context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true) lock(null) else setup = true
-    })
-    if (setup) PinDialog(true, { setup = false }) { pin -> lock(pin); null }
+    val secure = context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+    fun lock(pin: String?) {
+        finish()
+        browser.lockTab(tab, pin)
+    }
+    if (secure) LaunchedEffect(tab) { lock(null) }
+    else PinDialog(true, finish) { pin -> lock(pin); null }
 }
 
 @RequiresApi(30)

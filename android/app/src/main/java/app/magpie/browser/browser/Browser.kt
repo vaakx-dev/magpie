@@ -98,6 +98,8 @@ class Browser(private val context: Context) {
     val locked get() = lock.active
     var space by mutableStateOf(spaces.saved.first())
         private set
+    private var lastOrdinaryId by mutableStateOf(space.id)
+    val ordinarySpace: Space get() = spaces.saved.firstOrNull { it.id == lastOrdinaryId } ?: spaces.saved.first()
     private val selected = mutableStateMapOf<String, Tab>()
     val closed = ClosedTabs()
     val archive = ArchivedTabs()
@@ -199,10 +201,8 @@ class Browser(private val context: Context) {
         return place(create(space, origin).also { it.prepareAdopt(uri) })
     }
 
-    private fun normalSpace() = space.takeIf { it.ordinary } ?: spaces.saved.first()
-
     private fun openLink(address: String) {
-        val target = normalSpace()
+        val target = ordinarySpace
         val tab = create(target, TabOrigin.External).also { it.restore(SavedTab(clean(address), "")) }
         request = TabRequest(place(tab).id, typing = false)
         saveTabs()
@@ -215,7 +215,7 @@ class Browser(private val context: Context) {
             is Incoming.Url -> openLink(request.url)
             is Incoming.Query -> openLink(address(request.text))
             is Incoming.Launch -> {
-                val target = if (request.privately) Space.PRIVATE else normalSpace()
+                val target = if (request.privately) Space.PRIVATE else ordinarySpace
                 val created = open(target) ?: return null
                 this.request = TabRequest(created.id, request.typing)
             }
@@ -275,7 +275,7 @@ class Browser(private val context: Context) {
         val saveable = active.filter { it.saveable }.sortedBy(before::indexOf)
         val closedEntries = saveable.map { ClosedTab(it.space.id, it.saved, before.indexOf(it)) }
         if (closedEntries.isNotEmpty()) {
-            val activeTab = this.tab?.takeIf { it in saveable }
+            val activeTab = this.tab?.takeIf { it.space.ordinary }
                 ?: saveable.firstOrNull { selected[it.space.id] == it }
                 ?: saveable.last()
             keepForUndo(ClosedBatch(closedEntries, activeTab.key, activeTab.space.id))
@@ -319,7 +319,15 @@ class Browser(private val context: Context) {
 
     fun undo() {
         if (locked) return
-        val batch = closed.pop() ?: return
+        closed.recent.firstOrNull()?.let { restoreClosed(it, RestoreFocus.Previous) }
+    }
+
+    fun reopen(batch: ClosedBatch) {
+        restoreClosed(batch, RestoreFocus.Restored)
+    }
+
+    private fun restoreClosed(batch: ClosedBatch, focus: RestoreFocus) {
+        if (locked || closed.take(batch) == null) return
         val restored = mutableListOf<Pair<ClosedTab, Tab>>()
         batch.tabs.sortedBy(ClosedTab::index).forEach { entry ->
             val targetSpace = spaces.saved.find { it.id == entry.space } ?: return@forEach
@@ -331,9 +339,7 @@ class Browser(private val context: Context) {
         restored.forEach { (entry, tab) ->
             if (selected[entry.space] == null) selected[entry.space] = tab
         }
-        val primary = restored.find { it.first.tab.key == batch.selectedKey }?.second
-            ?: restored.lastOrNull { it.first.space == batch.activeSpace }?.second
-            ?: restored.last().second
+        val primary = batch.primaryTab(restored, tabs, focus, { it.space.id }, { it.key }) ?: return
         select(primary)
         saveTabs()
     }
@@ -342,7 +348,7 @@ class Browser(private val context: Context) {
         if (locked) return
         val privateTabs = tabs.filter { it.space.profile == Profile.Private }
         if (privateTabs.isNotEmpty()) discard(privateTabs)
-        if (space.profile == Profile.Private) switch(spaces.saved.first())
+        if (space.profile == Profile.Private) switch(ordinarySpace)
     }
 
     fun openFromStrip() {
@@ -387,6 +393,7 @@ class Browser(private val context: Context) {
     fun switch(space: Space) {
         if (locked) return
         if (this.space != space) tab?.touch()
+        if (space.ordinary) lastOrdinaryId = space.id
         this.space = space
         tab?.touch()
         wakeSelected()

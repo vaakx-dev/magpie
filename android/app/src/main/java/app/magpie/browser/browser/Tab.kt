@@ -245,9 +245,19 @@ class Tab(
 
     internal fun hasHidden(origin: Origin) = hidden.at(origin).isNotEmpty()
 
+    internal val hiding get() = selecting || (canHide && pageOrigin?.let(hidden::active) == true)
+
+    internal fun toggleHiding() {
+        val origin = pageOrigin ?: return
+        if (!canHide) return
+        if (selecting || !hasHidden(origin)) return selectItems(!selecting)
+        hidden.pause(origin, hidden.active(origin))
+        refreshOrigin(origin)
+    }
+
     internal fun refreshHidden() {
         val origin = pageOrigin ?: return
-        val rules = hidden.at(origin)
+        val rules = if (hidden.active(origin)) hidden.at(origin) else emptyList()
         selections = selections.filter { it in rules }
         send(JSONObject().put("kind", "hidden").put("rules", JSONArray(rules)).put("selecting", selecting))
     }
@@ -259,7 +269,9 @@ class Tab(
     internal fun selectItems(enabled: Boolean) {
         selecting = enabled && canHide
         selections = emptyList()
-        refreshHidden()
+        val origin = pageOrigin ?: return
+        if (selecting) hidden.pause(origin, false)
+        refreshOrigin(origin)
     }
 
     private fun hideItem(selector: String) {

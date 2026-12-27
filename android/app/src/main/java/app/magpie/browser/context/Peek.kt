@@ -25,6 +25,7 @@ import app.magpie.browser.clipboard.copy
 import app.magpie.browser.favicon.Origin
 import app.magpie.browser.space.Profile
 import app.magpie.browser.space.Space
+import app.magpie.browser.space.ordinary
 import app.magpie.browser.theme.Sheet
 import app.magpie.browser.theme.SolidButton
 import app.magpie.browser.theme.TextAction
@@ -61,6 +62,7 @@ internal class Peek(val space: Space, address: String) {
     }
 
     fun promote(destination: Space = space, open: (Space, String) -> Unit) {
+        if (space.ordinary != destination.ordinary) return
         val target = url ?: return
         dismiss()
         open(destination, target)

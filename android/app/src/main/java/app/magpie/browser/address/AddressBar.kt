@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -68,7 +70,8 @@ import app.magpie.browser.external.shareUrl
 import app.magpie.browser.browser.Panel
 import app.magpie.browser.menu.*
 import androidx.compose.ui.semantics.*
-import app.magpie.browser.space.Profile
+import app.magpie.browser.settings.Edge
+import app.magpie.browser.space.ordinary
 import app.magpie.browser.theme.CARD_SHAPE
 import app.magpie.browser.theme.CONTROL_CORNER
 import app.magpie.browser.theme.CONTROL_SHAPE
@@ -78,7 +81,7 @@ import app.magpie.browser.theme.INNER_SHAPE
 import app.magpie.browser.theme.Outline
 import app.magpie.browser.theme.host
 
-const val PLACEHOLDER = "Search or type URL"
+const val PLACEHOLDER = "Search the web…"
 internal const val MAX_SWIPE_DOTS = 7
 
 private const val TEXT_FOLLOW = 0.4f
@@ -89,7 +92,7 @@ private const val EDGE_DOT_ALPHA = 0.45f
 private const val PRIVATE_BORDER_ALPHA = 0.45f
 private val FIELD_DASH = floatArrayOf(10f, 6f)
 val BAR_HEIGHT = 58.dp
-private val FIELD_HEIGHT = TARGET.dp
+val FLOATING_GAP = 8.dp
 private val HINT_MAX_WIDTH = 250.dp
 
 internal data class DotWindow(val indices: IntRange, val fadeStart: Boolean, val fadeEnd: Boolean)
@@ -105,7 +108,7 @@ internal fun dotWindow(total: Int, current: Int, maxVisible: Int = MAX_SWIPE_DOT
 
 private fun page(tab: Tab?): Tab? = tab?.takeUnless { it.blank }
 
-private fun security(tab: Tab?): Pair<ImageVector, String> {
+internal fun security(tab: Tab?): Pair<ImageVector, String> {
     val current = page(tab) ?: return Icons.Outlined.Search to "Search"
     if (current.secure) return Icons.Outlined.Lock to "Secure connection"
     if (current.url.startsWith("http:")) return Icons.Outlined.NoEncryption to "Not secure"
@@ -212,7 +215,7 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, controller: Con
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val tab = page(browser.tab)
-    val privateMode = browser.space.profile == Profile.Private
+    val privateMode = !browser.space.ordinary
     val (icon, description) = if (privateMode) Icons.Outlined.VisibilityOff to "Private" else security(browser.tab)
     val tabs = browser.spaceTabs
     val origin = browser.tab
@@ -220,8 +223,8 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, controller: Con
     val index = tabs.indexOf(origin)
     val tabThresholdPx = with(LocalDensity.current) { SWIPE_TAB_DISTANCE.toPx() }
     var crossedThreshold by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
-    var clipboard by remember { mutableStateOf<String?>(null) }
+    var menuOpen by remember(space) { mutableStateOf(false) }
+    var clipboard by remember(space) { mutableStateOf<String?>(null) }
     val gesture = rememberUpdatedState(
         Gesture(
             onTap = { controller.open(Panel.Typing) },
@@ -249,7 +252,7 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, controller: Con
                 swipe.reset()
             },
             onLongPress = {
-                val clipped = paste(context)
+                val clipped = if (privateMode) null else paste(context)
                 if (tab != null || clipped != null) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     clipboard = clipped
@@ -262,10 +265,10 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, controller: Con
     val shift = follow(if (browser.across(swipe)) swipe.offset.x * follows else 0f, swipe)
     val borderColor = if (privateMode) colors.onSurface.copy(alpha = PRIVATE_BORDER_ALPHA) else colors.outlineVariant
     val notify: (String) -> Unit = { browser.toast.show(it) }
-    Box(modifier) {
+    Box(modifier.height(TARGET.dp), contentAlignment = Alignment.Center) {
         Row(
             Modifier.fillMaxWidth()
-                .height(FIELD_HEIGHT)
+                .height(if (browser.settings.floatingBar) 44.dp else TARGET.dp)
                 .clip(CONTROL_SHAPE)
                 .background(colors.surfaceVariant)
                 .fieldBorder(borderColor, dashed = privateMode)
@@ -288,7 +291,7 @@ private fun UrlField(browser: Browser, swipe: Swipe, hero: Hero, controller: Con
             tab?.let { current ->
                 ShortcutItem(Icons.Outlined.ContentCopy, "Copy URL") {
                     menuOpen = false
-                    copy(context, "Link", current.url, Content.Plain)
+                    copy(context, "Link", current.url, if (privateMode) Content.Secret else Content.Plain)
                     notify("Link copied")
                 }
                 ShortcutItem(Icons.Outlined.Share, "Share") {
@@ -338,37 +341,66 @@ private fun Tool(controller: Controller, button: Button, menu: @Composable () ->
         },
         contentAlignment = Alignment.Center,
     ) {
-        if (tap == Command.Tabs) {
-            Count(browser.spaceTabs.size, if (browser.space.profile == Profile.Private) Outline.Dashed else Outline.Solid)
-        } else Icon(controller.icon(tap), null, Modifier.size(22.dp), tint)
+        ToolbarIcon(browser, tap, controller.icon(tap), tint)
         if (tap == Command.Menu) menu()
     }
 }
 
 @Composable
-fun ToolbarRow(
+internal fun ToolbarIcon(browser: Browser, tap: Command, icon: ImageVector = tap.icon, tint: Color = MaterialTheme.colorScheme.onSurface) {
+    if (tap == Command.Tabs) {
+        Count(browser.spaceTabs.size, if (browser.space.ordinary) Outline.Solid else Outline.Dashed)
+    } else Icon(icon, null, Modifier.size(22.dp), tint)
+}
+
+@Composable
+internal fun ToolbarFrame(
+    layout: Layout,
     buttons: List<Button>,
-    address: @Composable (Modifier) -> Unit,
-    tool: @Composable (Button) -> Unit,
+    lower: Boolean,
+    gap: (@Composable () -> Unit)? = null,
+    slot: @Composable (Button, Modifier) -> Unit,
 ) {
+    val floating = layout.floatingBar
+    val top = !lower && layout.placement.edge == Edge.Top
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(20.dp)
+    val frame = if (!floating) Modifier.fillMaxWidth() else Modifier
+        .padding(horizontal = 12.dp).padding(top = if (top) FLOATING_GAP else 0.dp, bottom = if (top) 0.dp else FLOATING_GAP)
+        .widthIn(max = 720.dp).fillMaxWidth().clip(shape).background(colors.surface)
+        .border(HAIRLINE, colors.outlineVariant, shape).padding(vertical = 5.dp)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(frame, verticalArrangement = Arrangement.spacedBy(if (floating) 4.dp else 0.dp)) {
+            if (!lower) {
+                val row = if (layout.placement.separate) buttons.filter { it.tap == Command.Address } else buttons
+                ToolbarRow(row, floating, if (layout.placement.separate) null else gap, slot)
+            }
+            if (lower || layout.placement == Placement.TwoRow) ToolbarRow(buttons.filterNot { it.tap == Command.Address }, floating, gap, slot)
+        }
+    }
+}
+
+@Composable
+private fun ToolbarRow(buttons: List<Button>, floating: Boolean, gap: (@Composable () -> Unit)?, slot: @Composable (Button, Modifier) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(BAR_HEIGHT).padding(horizontal = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = if (floating) TARGET.dp else BAR_HEIGHT).padding(horizontal = if (floating) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        buttons.forEach { if (it.tap == Command.Address) address(Modifier.weight(1f)) else tool(it) }
+        buttons.forEach {
+            if (it == buttons.last() && it.tap == Command.Menu) gap?.invoke()
+            slot(it, if (it.tap == Command.Address) Modifier.weight(1f) else Modifier.size(TARGET.dp))
+        }
+        if (buttons.lastOrNull()?.tap != Command.Menu) gap?.invoke()
     }
 }
 
 @Composable
 fun AddressBar(controller: Controller, swipe: Swipe, hero: Hero, width: Int, lower: Boolean, menu: @Composable () -> Unit) {
-    val layout = controller.browser.settings.layout
-    val buttons = layout.visible(width)
-    val address = @Composable { modifier: Modifier -> UrlField(controller.browser, swipe, hero, controller, modifier) }
-    val tool = @Composable { button: Button -> Tool(controller, button, menu) }
-    Column {
-        if (!lower) ToolbarRow(if (layout.placement.separate) buttons.filter { it.tap == Command.Address } else buttons, address, tool)
-        if (lower || layout.placement == Placement.TwoRow) ToolbarRow(buttons.filterNot { it.tap == Command.Address }, address, tool)
+    val browser = controller.browser
+    val layout = browser.settings.layout
+    ToolbarFrame(layout, layout.visible(width, !browser.space.ordinary), lower) { button, modifier ->
+        if (button.tap == Command.Address) UrlField(browser, swipe, hero, controller, modifier) else Tool(controller, button, menu)
     }
 }
 

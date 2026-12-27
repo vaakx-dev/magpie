@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.magpie.browser.browser.Browser
+import app.magpie.browser.space.ordinary
 import app.magpie.browser.theme.CARD_SHAPE
 import app.magpie.browser.theme.Dialog
 import app.magpie.browser.theme.Entry
@@ -127,7 +128,7 @@ private fun LibraryTitle(savedOnly: Boolean, folder: String, back: () -> Unit) {
 @Composable
 private fun BookmarkActions(browser: Browser, currentFolder: String, newFolder: () -> Unit) {
     val favorites = browser.favorites
-    val page = browser.tab?.takeUnless { it.blank }
+    val page = browser.tab?.takeIf { it.space.ordinary && !it.blank }
     page?.let {
         val saved = favorites.contains(it.url)
         val label = when {
