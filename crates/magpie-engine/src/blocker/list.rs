@@ -16,6 +16,9 @@ pub(super) struct Source {
     pub trust: Trust,
 }
 
+const EASY_PRIVACY: &str = "easyprivacy.txt";
+const UBLOCK_PRIVACY: &str = "ublock-privacy.min.txt";
+
 pub(super) const SUBSCRIPTIONS: [Source; 9] = [
     Source {
         file: "easylist.txt",
@@ -23,7 +26,7 @@ pub(super) const SUBSCRIPTIONS: [Source; 9] = [
         trust: Trust::Untrusted,
     },
     Source {
-        file: "easyprivacy.txt",
+        file: EASY_PRIVACY,
         address: "https://easylist.to/easylist/easyprivacy.txt",
         trust: Trust::Untrusted,
     },
@@ -38,7 +41,7 @@ pub(super) const SUBSCRIPTIONS: [Source; 9] = [
         trust: Trust::Trusted,
     },
     Source {
-        file: "ublock-privacy.min.txt",
+        file: UBLOCK_PRIVACY,
         address: "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt",
         trust: Trust::Trusted,
     },
@@ -71,6 +74,7 @@ const MARKUP_START: char = '<';
 
 pub(super) struct Subscriptions {
     pub lists: Vec<List>,
+    pub trackers: Vec<List>,
     pub complete: bool,
 }
 
@@ -132,20 +136,25 @@ pub(super) fn subscriptions_for(
             .map(|load| load.join().unwrap_or(Fetched::Missing))
             .collect()
     });
-    Subscriptions {
+    let mut loaded = Subscriptions {
         complete: fetched.iter().all(Fetched::current),
-        lists: fetched
-            .into_iter()
-            .zip(sources)
-            .filter_map(|(fetched, (_, _, trust))| {
-                let text = fetched.text()?;
-                Some(List {
-                    text,
-                    trust: *trust,
-                })
-            })
-            .collect(),
+        lists: Vec::new(),
+        trackers: Vec::new(),
+    };
+    for (fetched, (file, _, trust)) in fetched.into_iter().zip(sources) {
+        let Some(text) = fetched.text() else {
+            continue;
+        };
+        let list = List {
+            text,
+            trust: *trust,
+        };
+        match file.as_str() {
+            EASY_PRIVACY | UBLOCK_PRIVACY => loaded.trackers.push(list),
+            _ => loaded.lists.push(list),
+        }
     }
+    loaded
 }
 
 fn agent() -> Agent {

@@ -1,16 +1,25 @@
 use std::{fs, io, path::Path};
 
-use magpie_shield::{BASELINE, Blocker, List, Trust};
+use magpie_shield::{BASELINE, Blocker, List, TRACKERS, Trust};
 
 use super::{
     custom::{CustomFilters, subscription_cache_file},
-    list::{SUBSCRIPTIONS, Source, fresh, save, subscriptions, subscriptions_for},
+    list::{SUBSCRIPTIONS, Source, Subscriptions, fresh, save, subscriptions, subscriptions_for},
 };
 
-const FILE: &str = "engine-v4.dat";
+const FILE: &str = "engine-v5.dat";
 
-fn serialized(lists: impl IntoIterator<Item = impl Into<List>>) -> Vec<u8> {
-    Blocker::new(lists).serialize()
+fn serialized(mut loaded: Subscriptions, rules: String) -> Vec<u8> {
+    if loaded.lists.is_empty() {
+        loaded.lists.push(List::from(BASELINE.to_owned()));
+    }
+    if loaded.trackers.is_empty() {
+        loaded.trackers.push(List::from(TRACKERS.to_owned()));
+    }
+    if !rules.is_empty() {
+        loaded.lists.push(List::from(rules));
+    }
+    Blocker::with_trackers(loaded.lists, loaded.trackers).serialize()
 }
 
 pub fn cached(folder: &Path) -> Option<Vec<u8>> {
@@ -48,18 +57,9 @@ fn combined_sources(sources: &[Source], custom: &CustomFilters) -> Vec<(String, 
 
 fn build_with_custom(folder: &Path, sources: &[Source], custom: &CustomFilters) -> (Vec<u8>, bool) {
     let combined = combined_sources(sources, custom);
-    let mut loaded = subscriptions_for(folder, &combined);
-    let rules = custom.rules_text();
-    if loaded.lists.is_empty() {
-        loaded.lists.push(List::from(BASELINE.to_owned()));
-    }
-    if !rules.is_empty() {
-        loaded.lists.push(List {
-            text: rules,
-            trust: Trust::Untrusted,
-        });
-    }
-    (serialized(loaded.lists), loaded.complete)
+    let loaded = subscriptions_for(folder, &combined);
+    let complete = loaded.complete;
+    (serialized(loaded, custom.rules_text()), complete)
 }
 
 pub fn refreshed_with_custom(folder: &Path, custom: &CustomFilters) -> Option<Vec<u8>> {
@@ -89,11 +89,9 @@ fn refreshed_from(folder: &Path, sources: &[Source]) -> Option<Vec<u8>> {
         return None;
     }
     let subscriptions = subscriptions(folder, sources);
-    if subscriptions.lists.is_empty() {
-        return Some(serialized([BASELINE.to_owned()]));
-    }
-    let snapshot = serialized(subscriptions.lists);
-    if subscriptions.complete {
+    let complete = subscriptions.complete;
+    let snapshot = serialized(subscriptions, String::new());
+    if complete {
         save(&path, &snapshot);
     }
     Some(snapshot)

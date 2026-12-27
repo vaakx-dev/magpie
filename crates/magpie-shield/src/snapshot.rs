@@ -8,7 +8,7 @@ pub enum SnapshotError {
     Engine(DeserializationError),
 }
 
-const LENGTH_BYTES: usize = size_of::<u32>();
+const LENGTH_BYTES: usize = size_of::<u64>();
 
 impl fmt::Display for SnapshotError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -21,20 +21,33 @@ impl fmt::Display for SnapshotError {
 
 impl std::error::Error for SnapshotError {}
 
-pub(crate) fn join(popups: &str, engine: &[u8]) -> Vec<u8> {
-    let length = u32::try_from(popups.len()).expect("popup rules fit in a snapshot");
-    [&length.to_le_bytes()[..], popups.as_bytes(), engine].concat()
+pub(crate) fn join(popups: &str, engine: &[u8], trackers: &[u8]) -> Vec<u8> {
+    [
+        &(popups.len() as u64).to_le_bytes()[..],
+        popups.as_bytes(),
+        &(engine.len() as u64).to_le_bytes()[..],
+        engine,
+        trackers,
+    ]
+    .concat()
 }
 
-pub(crate) fn split(snapshot: &[u8]) -> Result<(&str, &[u8]), SnapshotError> {
+fn section(snapshot: &[u8]) -> Result<(&[u8], &[u8]), SnapshotError> {
     let (length, rest) = snapshot
         .split_first_chunk::<LENGTH_BYTES>()
         .ok_or(SnapshotError::Malformed)?;
     let length =
-        usize::try_from(u32::from_le_bytes(*length)).map_err(|_| SnapshotError::Malformed)?;
-    let (popups, engine) = rest
-        .split_at_checked(length)
-        .ok_or(SnapshotError::Malformed)?;
-    let popups = str::from_utf8(popups).map_err(|_| SnapshotError::Malformed)?;
-    Ok((popups, engine))
+        usize::try_from(u64::from_le_bytes(*length)).map_err(|_| SnapshotError::Malformed)?;
+    rest.split_at_checked(length)
+        .ok_or(SnapshotError::Malformed)
+}
+
+pub(crate) fn split(snapshot: &[u8]) -> Result<(&str, &[u8], &[u8]), SnapshotError> {
+    let (popups, rest) = section(snapshot)?;
+    let (engine, trackers) = section(rest)?;
+    Ok((
+        str::from_utf8(popups).map_err(|_| SnapshotError::Malformed)?,
+        engine,
+        trackers,
+    ))
 }

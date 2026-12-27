@@ -80,7 +80,7 @@ impl Popups {
     }
 
     pub fn from_snapshot(snapshot: &[u8]) -> Result<Self, SnapshotError> {
-        let (source, _) = snapshot::split(snapshot)?;
+        let (source, ..) = snapshot::split(snapshot)?;
         Ok(Self::parse(source))
     }
 
