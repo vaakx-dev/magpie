@@ -72,15 +72,20 @@ private fun Search(settings: Settings) {
     if (settings.search.engine == SearchEngine.Custom) CustomSearch(settings)
     Section("Suggestions")
     Card(
-        listOf {
-            SwitchItem(
-                null,
-                "Search suggestions",
-                checked = settings.searchSuggestions,
-                onChange = { settings.searchSuggestions = it },
-                detail = "Show live suggestions as you type (off in Private)",
-            )
-        },
+        listOf(
+            {
+                SwitchItem(
+                    null,
+                    "Search suggestions",
+                    checked = settings.searchSuggestions,
+                    onChange = { settings.searchSuggestions = it },
+                    detail = "Show live suggestions as you type (off in Private)",
+                )
+            },
+            {
+                SwitchItem(null, "Bookmarks and history first", settings.localFirst, { settings.localFirst = it })
+            },
+        ),
     )
 }
 

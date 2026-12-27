@@ -15,6 +15,25 @@ class SuggestionsTest {
     )
 
     @Test
+    fun findPreservesTheTrimmedTermOnlyForWebPagesAndDoesNotDisplaceTheTypedAction() {
+        fun results(query: String, page: String?) = suggestions(query, bookmarks, visits, pageUrl = page)
+        val find = results("  NEWS ", "https://example.org")[1]
+        assertEquals(Suggestion(Source.Find, "Find on page: \"NEWS\"", "", "NEWS"), find)
+        assertEquals(Source.Search, results("news", "http://example.org").first().source)
+        assertEquals(emptyList<Suggestion>(), results(" ", "https://example.org").filter { it.source == Source.Find })
+        listOf(null, "about:blank", "file:///local").forEach { page ->
+            assertEquals(listOf(Source.Search, Source.Bookmark), results("news", page).map { it.source })
+        }
+    }
+
+    @Test
+    fun localPreferenceOrdersTheSameSetOfSuggestions() {
+        fun targets(local: Boolean) = suggestions("news", bookmarks, visits, listOf("news today"), localFirst = local).map { it.target }
+        assertEquals(listOf("news", "https://news.example.org/", "news today"), targets(true))
+        assertEquals(listOf("news", "news today", "https://news.example.org/"), targets(false))
+    }
+
+    @Test
     fun anEmptyQueryShowsRecentHistory() {
         val recent = suggestions("  ", bookmarks, visits)
 

@@ -19,6 +19,18 @@ import kotlin.math.abs
 enum class Axis { Across, Vertical }
 
 val SWIPE_TAB_DISTANCE = 60.dp
+private const val NEW_TAB_PULL = 1.5f
+
+internal enum class PullTarget { Previous, Next, New }
+
+internal data class TabPull(val target: PullTarget, val ready: Boolean)
+
+internal fun tabPull(index: Int, count: Int, distance: Float): TabPull? {
+    if (distance == 0f || index !in -1 until count || (index == -1 && count != 0)) return null
+    if (distance > 0f) return if (index > 0) TabPull(PullTarget.Previous, distance >= 1f) else null
+    if (index < count - 1) return TabPull(PullTarget.Next, distance <= -1f)
+    return TabPull(PullTarget.New, distance <= -NEW_TAB_PULL)
+}
 
 class Swipe {
     var axis by mutableStateOf<Axis?>(null)
@@ -46,8 +58,8 @@ class Gesture(
 
 fun Modifier.gesture(current: State<Gesture>): Modifier = pointerInput(Unit) {
     awaitEachGesture {
-        val gesture by current
         val down = awaitFirstDown()
+        val gesture = current.value
         val tracker = VelocityTracker().apply { addPointerInputChange(down) }
         val longPressAt = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
         var lastTime = down.uptimeMillis
@@ -67,7 +79,7 @@ fun Modifier.gesture(current: State<Gesture>): Modifier = pointerInput(Unit) {
                 continue
             }
             val change = event.changes.find { it.id == down.id }
-            if (change == null) {
+            if (change == null || change.isConsumed || event.changes.size > 1) {
                 if (!longPressed) gesture.onRelease(Offset.Zero, Velocity.Zero)
                 break
             }
@@ -77,7 +89,7 @@ fun Modifier.gesture(current: State<Gesture>): Modifier = pointerInput(Unit) {
                 if (longPressed) {
                     change.consume()
                 } else if (dragging) {
-                    gesture.onRelease(total, tracker.calculateVelocity())
+                    gesture.onRelease(total + change.positionChange(), tracker.calculateVelocity())
                 } else {
                     gesture.onTap()
                 }
