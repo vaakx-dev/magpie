@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Preview
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tab
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -25,6 +26,7 @@ import app.magpie.browser.browser.Browser
 import app.magpie.browser.browser.Tab
 import app.magpie.browser.clipboard.Content
 import app.magpie.browser.clipboard.copy
+import app.magpie.browser.favicon.Origin
 import app.magpie.browser.menu.Divider
 import app.magpie.browser.menu.Item
 import app.magpie.browser.space.Space
@@ -85,7 +87,8 @@ private fun Header(text: String) {
 }
 
 @Composable
-private fun LinkActions(actions: Actions, url: String) {
+private fun LinkActions(actions: Actions, url: String, onPeek: (String) -> Unit) {
+    if (Origin.of(url) != null) Item(Icons.Outlined.Preview, "Peek", onClick = { onPeek(url) })
     Item(Icons.Outlined.Tab, "Open in new tab", onClick = { actions.openInNewTab(url) })
     if (!actions.privately) Item(Icons.Outlined.VisibilityOff, "Open in Private tab", onClick = { actions.openInPrivateTab(url) })
     Item(Icons.Outlined.ContentCopy, "Copy link", onClick = { actions.copyLink(url) })
@@ -100,7 +103,7 @@ private fun ImageActions(actions: Actions, url: String) {
 }
 
 @Composable
-fun ContextMenu(browser: Browser, tab: Tab, element: ContextElement) {
+fun ContextMenu(browser: Browser, tab: Tab, element: ContextElement, onPeek: (String) -> Unit) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(element) {
@@ -112,7 +115,7 @@ fun ContextMenu(browser: Browser, tab: Tab, element: ContextElement) {
     Sheet(onDismiss = tab::clearHeld) {
         Column(Modifier.padding(horizontal = LIST_PADDING)) {
             Header(bare(link ?: image.orEmpty()))
-            link?.let { LinkActions(actions, it) }
+            link?.let { LinkActions(actions, it, onPeek) }
             if (link != null && image != null) Divider()
             image?.let { ImageActions(actions, it) }
         }

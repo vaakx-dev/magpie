@@ -5,6 +5,7 @@ const val BLANK_URL = "about:blank"
 fun isBlankUrl(url: String?): Boolean = url.isNullOrBlank() || url.equals(BLANK_URL, ignoreCase = true)
 
 class TabLocation(initial: String = "") {
+    private var committed = initial
     var current: String = initial
         private set
 
@@ -33,9 +34,16 @@ class TabLocation(initial: String = "") {
     fun onLocationChange(incoming: String?): Boolean {
         val next = incoming.orEmpty()
         if (isBlankUrl(next) && pending != null) return false
+        committed = next
         current = next
         pending = null
         return true
+    }
+
+    fun cancelLoad(): Boolean {
+        current = committed
+        pending = null
+        return !blank
     }
 
     fun reloadTarget(): String? = pending?.takeUnless(::isBlankUrl)

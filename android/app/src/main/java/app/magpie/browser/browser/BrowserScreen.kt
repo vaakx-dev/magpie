@@ -8,22 +8,23 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +58,8 @@ import app.magpie.browser.address.Swipe
 import app.magpie.browser.address.SwipeHint
 import app.magpie.browser.address.Typing
 import app.magpie.browser.context.ContextMenu
+import app.magpie.browser.context.Peek
+import app.magpie.browser.context.PeekSheet
 import app.magpie.browser.download.DownloadBanner
 import app.magpie.browser.download.DownloadsSheet
 import app.magpie.browser.external.AppLinkPrompt
@@ -77,6 +80,7 @@ import app.magpie.browser.reader.ReaderSheet
 import app.magpie.browser.settings.Edge
 import app.magpie.browser.settings.MenuStyle
 import app.magpie.browser.settings.SettingsScreen
+import app.magpie.browser.site.HideBar
 import app.magpie.browser.site.SiteSheet
 import app.magpie.browser.theme.HAIRLINE
 import app.magpie.browser.theme.LocalUiTokens
@@ -149,7 +153,7 @@ fun BrowserScreen(
     val swipe = remember { Swipe() }
     val pageVisible = pageUncovered(
         onboardingDone = true,
-        tabBlank = tab?.blank != false,
+        tabBlank = tab?.blank != false || tab.failure != null,
         tabSwitcherOpen = hero.shown,
         panel = panel,
     )
@@ -159,7 +163,8 @@ fun BrowserScreen(
     val toolbar = remember(scope) { ToolbarScroll(scope) }
     val imeVisible = WindowInsets.isImeVisible
     val barCoveredByIme = imeVisible && edge == Edge.Bottom && panel != Panel.Find
-    val canHideToolbar = !fullScreen && !imeVisible && panel == null && !hero.shown && tab?.blank == false && !tab.inReaderMode
+    val canHideToolbar = !fullScreen && !imeVisible && panel == null && !hero.shown &&
+        tab?.blank == false && !tab.inReaderMode && !tab.selecting && tab.failure == null
     LaunchedEffect(canHideToolbar, tab?.id, edge) {
         if (!canHideToolbar) toolbar.reveal()
     }
@@ -174,35 +179,66 @@ fun BrowserScreen(
         Modifier.background(LocalUiTokens.current.page).statusBarsPadding().aboveNavigationBar().clipToBounds()
     }
     val keyboard = if (fullScreen || panel in COVERS_PAGE) Modifier else Modifier.aboveKeyboard()
-    val bar = @Composable {
-        val divider = @Composable {
-            HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
-        }
-        val chromeColor = LocalUiTokens.current.page
-        Column(Modifier.onSizeChanged { toolbar.maxHeightPx = it.height }) {
-            if (edge == Edge.Bottom) divider()
-            when {
-                panel == Panel.Find && tab != null -> {
-                    val findModifier = if (edge == Edge.Bottom) Modifier.windowInsetsPadding(WindowInsets.ime) else Modifier
-                    Box(Modifier.background(chromeColor).then(findModifier)) {
-                        FindBar(tab, onClose = close)
-                    }
-                }
-                else -> Box(
-                    Modifier.graphicsLayer { alpha = hero.barAlpha; translationY = hero.barShift }
-                        .background(chromeColor),
-                ) {
-                    val actions = Actions(onType = { panel = Panel.Typing }, onSite = { panel = Panel.Site }, onMenu = { panel = Panel.Menu })
-                    AddressBar(browser, swipe, hero, actions) {
-                        if (browser.settings.menuStyle == MenuStyle.Popup) {
-                            MenuPanels(panel, browser, passwords, onOpen = { panel = it }, onDismiss = close)
-                        }
+    BrowserBack(browser, tab, onLeaveApp)
+    BackHandler(enabled = fullScreen) { tab?.session?.exitFullScreen() }
+    Box(Modifier.fillMaxSize().then(frame)) {
+        Box(Modifier.fillMaxSize().then(keyboard).onGloballyPositioned { hero.page = it.bounds() }) {
+            val pullable = panel == null && !hero.shown && !fullScreen && tab?.blank == false
+            tab?.let {
+                Page(
+                    it,
+                    pullable,
+                    toolbar,
+                    edge,
+                    toolbarOverlaps = !fullScreen && !barCoveredByIme,
+                    canHideToolbar,
+                    onView = { created ->
+                        browser.attachView(created)
+                        onPageView(created)
+                    },
+                )
+            }
+            if (!fullScreen) PageStatus(tab, edge, toolbar)
+            if (!fullScreen && panel == null) {
+                tab?.let { current ->
+                    val bottom = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomChrome)
+                    if (current.selecting) HideBar(current, bottom)
+                    else if (current.failure == null) LoginStrip(browser, current, openPasswords, bottom)
+                    if (current.inReaderMode && !current.blank) {
+                        ReaderBar(
+                            onStyle = { panel = Panel.Reader },
+                            onExit = { current.exitReader() },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = bottomChrome + 12.dp),
+                        )
                     }
                 }
             }
-            if (edge == Edge.Top) divider()
+        }
+        if (!fullScreen) {
+            Box(
+                Modifier
+                    .align(if (edge == Edge.Top) Alignment.TopCenter else Alignment.BottomCenter)
+                    .graphicsLayer { translationY = toolbar.barTranslationY(edge) },
+            ) {
+                BrowserBar(browser, toolbar, swipe, hero, panel, passwords, { panel = it }, close)
+            }
         }
     }
+    if (hero.shown) {
+        TabSwitcher(browser, hero, notices = { Notices(browser, swipe, Modifier.matchParentSize()) }) {
+            hero.hide()
+            panel = Panel.Settings
+        }
+    }
+    if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().aboveNavigationBar().padding(bottom = bottomChrome))
+    BrowserPanels(browser, panel, passwords, { panel = it }, close)
+    ToastHost()
+}
+
+@Composable
+private fun BrowserBack(browser: Browser, tab: Tab?, onLeaveApp: () -> Unit) {
     val action = tab?.let { backAction(it.canGoBack, it.origin) } ?: BackAction.PassThrough
     val exitOnRootBack = action == BackAction.PassThrough &&
         shouldExitOnRootBack(browser.hasPrivateTabs, browser.settings.privacy.clearOnExit)
@@ -223,67 +259,69 @@ fun BrowserScreen(
             BackAction.PassThrough -> Unit
         }
     }
-    BackHandler(enabled = fullScreen) { tab?.session?.exitFullScreen() }
-    Box(Modifier.fillMaxSize().then(frame)) {
-        Box(Modifier.fillMaxSize().then(keyboard).onGloballyPositioned { hero.page = it.bounds() }) {
-            val pullable = panel == null && !hero.shown && !fullScreen && tab?.blank == false
-            tab?.let {
-                Page(
-                    it,
-                    pullable,
-                    toolbar,
-                    edge,
-                    toolbarOverlaps = !fullScreen && !barCoveredByIme,
-                    canHideToolbar,
-                    onView = { created ->
-                        browser.attachView(created)
-                        onPageView(created)
-                    },
-                )
+    BackHandler(enabled = tab?.failure != null) { tab?.leaveError() }
+    BackHandler(enabled = tab?.selecting == true) { tab?.selectItems(false) }
+}
+
+@Composable
+private fun BoxScope.PageStatus(tab: Tab?, edge: Edge, toolbar: ToolbarScroll) {
+    tab?.failure?.let { ErrorPage(tab, it) }
+    if (tab?.blank != false) Welcome()
+    Progress(
+        tab?.progress ?: PROGRESS_DONE,
+        Modifier
+            .align(Alignment.TopCenter)
+            .graphicsLayer { translationY = if (edge == Edge.Top) toolbar.visiblePx else 0f },
+    )
+}
+
+@Composable
+private fun BrowserBar(
+    browser: Browser,
+    toolbar: ToolbarScroll,
+    swipe: Swipe,
+    hero: Hero,
+    panel: Panel?,
+    passwords: Opening,
+    onOpen: (Panel) -> Unit,
+    close: () -> Unit,
+) {
+    val edge = browser.settings.addressBar
+    val tab = browser.tab
+    val divider = @Composable {
+        HorizontalDivider(thickness = HAIRLINE, color = LocalUiTokens.current.hairline)
+    }
+    val chromeColor = LocalUiTokens.current.page
+    Column(Modifier.onSizeChanged { toolbar.maxHeightPx = it.height }) {
+        if (edge == Edge.Bottom) divider()
+        when {
+            panel == Panel.Find && tab != null -> {
+                val findModifier = if (edge == Edge.Bottom) Modifier.windowInsetsPadding(WindowInsets.ime) else Modifier
+                Box(Modifier.background(chromeColor).then(findModifier)) {
+                    FindBar(tab, onClose = close)
+                }
             }
-            if (!fullScreen) {
-                if (tab?.blank != false) Welcome()
-                Progress(
-                    tab?.progress ?: PROGRESS_DONE,
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .graphicsLayer { translationY = if (edge == Edge.Top) toolbar.visiblePx else 0f },
-                )
-            }
-            if (!fullScreen && panel == null) {
-                tab?.let { current ->
-                    LoginStrip(browser, current, openPasswords, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomChrome))
-                    if (current.inReaderMode && !current.blank) {
-                        ReaderBar(
-                            onStyle = { panel = Panel.Reader },
-                            onExit = { current.exitReader() },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = bottomChrome + 12.dp),
-                        )
+            else -> Box(
+                Modifier.graphicsLayer { alpha = hero.barAlpha; translationY = hero.barShift }
+                    .background(chromeColor),
+            ) {
+                val actions = Actions(onType = { onOpen(Panel.Typing) }, onSite = { onOpen(Panel.Site) }, onMenu = { onOpen(Panel.Menu) })
+                AddressBar(browser, swipe, hero, actions) {
+                    if (browser.settings.menuStyle == MenuStyle.Popup) {
+                        MenuPanels(panel, browser, passwords, onOpen = onOpen, onDismiss = close)
                     }
                 }
             }
         }
-        if (!fullScreen) {
-            Box(
-                Modifier
-                    .align(if (edge == Edge.Top) Alignment.TopCenter else Alignment.BottomCenter)
-                    .graphicsLayer { translationY = toolbar.barTranslationY(edge) },
-            ) {
-                bar()
-            }
-        }
+        if (edge == Edge.Top) divider()
     }
-    if (hero.shown) {
-        TabSwitcher(browser, hero, notices = { Notices(browser, swipe, Modifier.matchParentSize()) }) {
-            hero.hide()
-            panel = Panel.Settings
-        }
-    }
-    if (!fullScreen && !hero.shown) Notices(browser, swipe, Modifier.fillMaxSize().aboveNavigationBar().padding(bottom = bottomChrome))
+}
+
+@Composable
+private fun BrowserPanels(browser: Browser, panel: Panel?, passwords: Opening, onOpen: (Panel) -> Unit, close: () -> Unit) {
+    val tab = browser.tab
     if (browser.settings.menuStyle == MenuStyle.Sheet) {
-        MenuPanels(panel, browser, passwords, onOpen = { panel = it }, onDismiss = close)
+        MenuPanels(panel, browser, passwords, onOpen = onOpen, onDismiss = close)
     }
     when (panel) {
         Panel.Typing -> Typing(browser, onDismiss = close)
@@ -293,7 +331,6 @@ fun BrowserScreen(
         Panel.Menu, Panel.History, Panel.Bookmarks, Panel.Downloads, Panel.Passwords, Panel.Find, null -> Unit
     }
     tab?.let { Asks(browser, it) }
-    ToastHost()
 }
 
 @Composable
@@ -341,7 +378,14 @@ private fun Asks(browser: Browser, tab: Tab) {
     tab.prompts.current?.let { PromptView(it, site = Uri.parse(tab.url).host ?: "This page", upload = { picked -> browser.uploads.copy(tab.id, picked) }) }
     tab.permissions.site?.let { SitePrompt(it) }
     tab.permissions.system?.let { SystemPrompt(it) }
-    tab.held?.let { ContextMenu(browser, tab, it) }
+    var peek by remember(tab) { mutableStateOf<Peek?>(null) }
+    tab.held?.let { element ->
+        ContextMenu(browser, tab, element) { link ->
+            tab.clearHeld()
+            peek = Peek(tab.space, browser.clean(link))
+        }
+    }
+    peek?.let { PeekSheet(browser, it) }
     tab.appLink?.let { pending ->
         AppLinkPrompt(appName = pending.app.label, onOpen = tab::openAppLink, onDismiss = tab::dismissAppLink)
     }

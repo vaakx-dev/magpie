@@ -10,7 +10,9 @@ import androidx.compose.material.icons.outlined.NoEncryption
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,14 +50,16 @@ private fun Connection(tab: Tab, origin: Origin) {
 @Composable
 private fun Shield(browser: Browser, tab: Tab, site: Site) {
     val privacy = browser.settings.privacy
-    if (!privacy.adBlock) return Entry(Icons.Outlined.Shield, "Magpie Shield", detail = "Turned off for every site in Settings", enabled = false)
+    val preset = privacy.preset?.name ?: "Custom"
+    if (!privacy.adBlock) return Entry(Icons.Outlined.Shield, "Magpie Shield · $preset", detail = "Ad blocking is off in Settings", enabled = false)
     val blocking = privacy.blocksAdsOn(site, tab.retention)
+    LaunchedEffect(tab, blocking, tab.canHide) { if (blocking) tab.requestBreakdown() }
     ToggleEntry(
         Icons.Outlined.Shield,
-        "Magpie Shield",
+        "Magpie Shield · $preset",
         checked = blocking,
         onChange = { browser.toggleShield(tab, site) },
-        detail = if (blocking) "Blocking ads on this site" else "Paused on this site",
+        detail = if (blocking) tab.blocked.ifEmpty { "Blocking ads on this site" } else "Ad blocking paused on this site",
     )
 }
 
@@ -127,6 +131,14 @@ fun SiteSheet(browser: Browser, tab: Tab, onDismiss: () -> Unit) {
         Connection(tab, origin)
         Section("This site")
         Shield(browser, tab, site)
+        Entry(Icons.Outlined.VisibilityOff, "Hide distractions", enabled = tab.canHide, onClick = {
+            tab.selectItems(true)
+            onDismiss()
+        })
+        if (tab.hasHidden(origin)) Entry(Icons.Outlined.RestartAlt, "Reset hidden items", onClick = {
+            tab.resetHidden(origin)
+            onDismiss()
+        })
         ForceDark(browser, tab, site)
         if (tab.space.profile == Profile.Private) return@Sheet PrivateData()
         Permissions(browser, origin)

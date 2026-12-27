@@ -22,6 +22,7 @@ import app.magpie.browser.permission.Permissions
 import app.magpie.browser.privacy.Filter
 import app.magpie.browser.prompt.Uploads
 import app.magpie.browser.settings.Settings
+import app.magpie.browser.site.HiddenItems
 import app.magpie.browser.site.Site
 import app.magpie.browser.space.Profile
 import app.magpie.browser.space.Space
@@ -69,6 +70,8 @@ class Browser(private val context: Context) {
     val zooms = Zooms(JsonFile(context, ZOOMS_FILE, scope)).also { context.deleteFile(PAGE_ZOOMS_FILE) }
     var privateZooms = zooms.inMemory()
         private set
+    internal val hidden = HiddenItems(JsonFile(context, "hidden-items.json", scope))
+    internal val privateHidden = HiddenItems()
     val permissions = Permissions(preferences)
     val apps = Apps(context, toast)
     val engine = Engine(context, settings, scope)
@@ -262,6 +265,9 @@ class Browser(private val context: Context) {
         downloads.clear()
         closed.clear()
         permissions.clear()
+        hidden.clear()
+        privateHidden.clear()
+        tabs.forEach(Tab::refreshHidden)
         forgetPreviews()
         scope.launch(Dispatchers.IO) { thumbnails.clear() }
         spaces.profiles.forEach(engine::clear)
@@ -375,6 +381,7 @@ class Browser(private val context: Context) {
         withContext(Dispatchers.IO) {
             tabStore.flush(saved)
             zooms.flush()
+            hidden.flush()
             history.flush()
             downloads.flush()
         }
@@ -421,6 +428,7 @@ class Browser(private val context: Context) {
 
     private fun end(tab: Tab) {
         detachSession(tab)
+        tab.clearFailure()
         tab.session.close()
         scope.launch { uploads.clear(tab.id) }
         if (tab.retention == Retention.Disk && !closed.containsKey(tab.key)) {
@@ -442,6 +450,7 @@ class Browser(private val context: Context) {
 
     private fun endPrivateSession() {
         privateZooms = zooms.inMemory()
+        privateHidden.clear()
         settings.forgetPrivateChoices()
     }
 

@@ -20,6 +20,7 @@ import app.magpie.browser.core.MagpieCore
 import app.magpie.browser.permission.Permissions
 import app.magpie.browser.permission.summary
 import app.magpie.browser.privacy.ReferrerPolicy
+import app.magpie.browser.privacy.ShieldPreset
 import app.magpie.browser.privacy.TrackingProtection
 import app.magpie.browser.site.Site
 import app.magpie.browser.storage.Retention
@@ -28,6 +29,7 @@ import app.magpie.browser.theme.Confirmation
 import app.magpie.browser.theme.Entry
 import app.magpie.browser.theme.Field
 import app.magpie.browser.theme.Note
+import app.magpie.browser.theme.RadioEntry
 import app.magpie.browser.theme.Section
 import app.magpie.browser.theme.Sheet
 import app.magpie.browser.theme.SolidButton
@@ -73,7 +75,11 @@ private fun CustomRulesSheet(settings: Settings, onDismiss: () -> Unit) {
 private fun Shield(settings: Settings) {
     val privacy = settings.privacy
     var rulesOpen by remember { mutableStateOf(false) }
-    Section("Magpie Shield")
+    Section("Magpie Shield", privacy.preset?.name ?: "Custom")
+    ShieldPreset.entries.forEach { preset ->
+        RadioEntry(preset.name, preset == privacy.preset, { settings.privacy = privacy.withPreset(preset) }, preset.detail)
+    }
+    Section("Advanced")
     Card(
         listOf(
             {

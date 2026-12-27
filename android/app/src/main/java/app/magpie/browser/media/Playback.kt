@@ -30,8 +30,6 @@ private const val CHANNEL = "playback"
 private const val CHANNEL_NAME = "Background play"
 private const val NOTIFICATION_ID = 1
 private const val SESSION_TAG = "Magpie"
-private const val ACTION_PLAY = "app.magpie.browser.media.PLAY"
-private const val ACTION_PAUSE = "app.magpie.browser.media.PAUSE"
 private const val CONTROLS = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
     PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP
 private const val UNKNOWN_POSITION = PlaybackState.PLAYBACK_POSITION_UNKNOWN
@@ -69,10 +67,7 @@ class Playback : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_PLAY -> media?.controller?.play()
-            ACTION_PAUSE -> media?.controller?.pause()
-        }
+        media?.command(intent?.action)
         show(browser.playing?.takeIf { browser.settings.backgroundPlay })
         return START_NOT_STICKY
     }
@@ -118,11 +113,7 @@ class Playback : Service() {
         PendingIntent.getService(this, action.hashCode(), Intent(this, Playback::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)
 
     private fun toggle(media: Media): Notification.Action {
-        val (icon, label, action) = if (media.playing) {
-            Triple(android.R.drawable.ic_media_pause, "Pause", ACTION_PAUSE)
-        } else {
-            Triple(android.R.drawable.ic_media_play, "Play", ACTION_PLAY)
-        }
+        val (icon, label, action) = media.toggle()
         return Notification.Action.Builder(Icon.createWithResource(this, icon), label, command(action)).build()
     }
 
