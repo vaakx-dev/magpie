@@ -9,6 +9,36 @@ import org.junit.Test
 
 class PeekTest {
     @Test
+    fun quickSheetBackNavigatesBeforeReturningToCallerOnce() {
+        val peek = Peek(Space.PRIVATE, "https://example.org")
+        val actions = mutableListOf<String>()
+        fun back() = peek.back({ actions.add("back") }, { actions.add("leave") })
+        peek.navigate("https://example.org/story")
+        peek.canGoBack = true
+        back()
+        assertEquals("https://example.org/story", peek.url)
+        peek.navigate("https://example.org")
+        peek.canGoBack = false
+        back()
+        back()
+        assertNull(peek.url)
+        assertEquals(listOf("back", "leave"), actions)
+        peek.promote { _, _ -> error("Dismissed preview opened a tab") }
+    }
+
+    @Test
+    fun quickSheetPromotesOnlyTheCurrentUrlToTheChosenSpace() {
+        val peek = Peek(Space.PRIVATE, "https://example.org")
+        val work = Space("work", "Work", Profile.Named("profile", "Work"))
+        peek.navigate("https://example.org/story")
+        val opened = mutableListOf<Pair<Space, String>>()
+        peek.promote(work) { target, url -> opened.add(target to url) }
+        peek.back({ error("Navigated after promotion") }, { error("Left after promotion") })
+        assertNull(peek.url)
+        assertEquals(listOf(work to "https://example.org/story"), opened)
+    }
+
+    @Test
     fun promotionUsesLatestWebLocationOnceInOriginalSpace() {
         val space = Space("work", "Work", Profile.Named("profile", "Work"))
         val peek = Peek(space, "https://example.org")

@@ -1,6 +1,7 @@
 package app.magpie.browser.address
 
 import android.content.Intent
+import app.magpie.browser.favicon.Origin
 
 private val WEB = Regex("^https?://", RegexOption.IGNORE_CASE)
 private val SHARED_URL = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
@@ -8,6 +9,8 @@ private const val TRAILING_PUNCTUATION = ".,;:!?)]}>\"'"
 
 sealed interface Incoming {
     data class Url(val url: String) : Incoming
+
+    data class QuickSheet(val url: String) : Incoming
 
     data class Query(val text: String) : Incoming
 }
@@ -32,8 +35,14 @@ private fun processTextIncoming(text: String?): Incoming? {
     }
 }
 
-fun incoming(action: String?, data: String?, sharedText: String?, processText: String?): Incoming? = when (action) {
-    Intent.ACTION_VIEW -> link(action, data)?.let(Incoming::Url)
+fun incoming(action: String?, data: String?, sharedText: String?, processText: String?, quickSheet: Boolean = false): Incoming? = when (action) {
+    Intent.ACTION_VIEW -> link(action, data)?.let { url ->
+        when {
+            !quickSheet -> Incoming.Url(url)
+            Origin.of(url) != null -> Incoming.QuickSheet(url)
+            else -> null
+        }
+    }
     Intent.ACTION_SEND -> sharedIncoming(sharedText)
     Intent.ACTION_PROCESS_TEXT -> processTextIncoming(processText)
     else -> null

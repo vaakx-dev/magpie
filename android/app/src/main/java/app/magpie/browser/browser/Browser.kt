@@ -11,6 +11,7 @@ import app.magpie.browser.address.Incoming
 import app.magpie.browser.address.resolve
 import app.magpie.browser.backup.Backup
 import app.magpie.browser.download.Downloads
+import app.magpie.browser.context.Peek
 import app.magpie.browser.external.Apps
 import app.magpie.browser.favicon.Favicons
 import app.magpie.browser.favorite.Favorites
@@ -166,12 +167,20 @@ class Browser(private val context: Context) {
         saveTabs()
     }
 
-    fun openIncoming(incoming: Incoming) {
+    internal fun openIncoming(incoming: Incoming): Peek? {
         val targetUrl = when (incoming) {
+            is Incoming.QuickSheet -> return Peek(space, clean(incoming.url))
             is Incoming.Url -> incoming.url
             is Incoming.Query -> address(incoming.text)
         }
         openLink(targetUrl)
+        return null
+    }
+
+    fun promote(space: Space, url: String) {
+        val tab = open(space)
+        tab.load(url)
+        linked = tab.id
     }
 
     fun select(tab: Tab) {

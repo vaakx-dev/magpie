@@ -17,12 +17,17 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.magpie.browser.address.incoming
 import app.magpie.browser.browser.BrowserScreen
+import app.magpie.browser.context.Peek
+import app.magpie.browser.context.QuickSheet
 import app.magpie.browser.favicon.LocalFavicons
 import app.magpie.browser.media.pictureParams
 import app.magpie.browser.privacy.LocalSecrecy
@@ -55,6 +60,7 @@ class MainActivity : ComponentActivity() {
     private val secrecy by lazy { Secrecy(window) }
     private val reporter = Reporter()
     private val shakeListener by lazy { ShakeListener(this, ::onDeviceShake) }
+    private var quickSheet by mutableStateOf<Peek?>(null)
     private var activePageView: GeckoView? = null
     private var pageVisible = false
     private var capturingReport = false
@@ -77,6 +83,14 @@ class MainActivity : ComponentActivity() {
                         onPageVisible = { pageVisible = it },
                         onLeaveApp = { moveTaskToBack(true) },
                     )
+                    quickSheet?.let { preview ->
+                        QuickSheet(browser, preview) { leave ->
+                            if (quickSheet === preview) {
+                                quickSheet = null
+                                if (leave) moveTaskToBack(true)
+                            }
+                        }
+                    }
                     ReportOverlay(reporter, browser.settings)
                 }
             }
@@ -224,7 +238,8 @@ class MainActivity : ComponentActivity() {
             data = intent.dataString,
             sharedText = intent.getStringExtra(Intent.EXTRA_TEXT),
             processText = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString(),
+            quickSheet = browser.settings.quickSheet,
         ) ?: return
-        browser.openIncoming(received)
+        quickSheet = browser.openIncoming(received)
     }
 }

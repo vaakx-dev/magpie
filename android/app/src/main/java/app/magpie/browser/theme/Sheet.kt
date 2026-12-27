@@ -1,5 +1,6 @@
 package app.magpie.browser.theme
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -20,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -115,9 +117,10 @@ private fun Handle() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun Sheet(onDismiss: () -> Unit, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = onBack == null),
         sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = STOPS),
         shape = SHAPE,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -125,6 +128,7 @@ fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
         scrimColor = MaterialTheme.colorScheme.scrim,
         dragHandle = { Handle() },
     ) {
+        if (onBack != null) BackHandler(onBack = onBack)
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp), content = content)
         ToastHost()
     }
@@ -186,7 +190,7 @@ fun MenuPanel(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     when (style) {
-        MenuStyle.Sheet -> Sheet(onDismiss, content)
+        MenuStyle.Sheet -> Sheet(onDismiss, content = content)
         MenuStyle.Popup -> FloatingPanel(side, edge, popupWidth, onDismiss) {
             Column(Modifier.padding(vertical = 8.dp), content = content)
         }
