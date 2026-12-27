@@ -111,6 +111,14 @@ fun shouldOpenTyping(
     tabSwitcherOpen: Boolean,
 ): Boolean = tabBlank && !adopted && !tabSwitcherOpen
 
+fun pageOverlayBottom(
+    floating: Boolean,
+    bottomChrome: Dp,
+    navBottom: Dp,
+    imeVisible: Boolean,
+    lowerHeight: Dp,
+): Dp = if (floating && !imeVisible && lowerHeight == 0.dp) maxOf(bottomChrome, navBottom) else bottomChrome
+
 private val COVERS_PAGE = setOf(Panel.Typing, Panel.Settings)
 private const val PROGRESS_DURATION_MS = 140
 private const val PROGRESS_FADE_MS = 220
@@ -240,7 +248,7 @@ fun BrowserScreen(
                 )
             }
             if (!fullScreen) {
-                val overlayBottom = if (floating) maxOf(bottomChrome, navBottom) else bottomChrome
+                val overlayBottom = pageOverlayBottom(floating, bottomChrome, navBottom, imeVisible, lowerHeight)
                 PageOverlay(browser, topChrome, overlayBottom, panel, openPasswords, open)
             }
         }

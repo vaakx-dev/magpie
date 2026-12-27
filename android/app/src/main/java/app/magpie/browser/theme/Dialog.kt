@@ -65,6 +65,7 @@ fun Dialog(
 ) {
     val colors = MaterialTheme.colorScheme
     BasicAlertDialog(onDismissRequest = onDismiss) {
+        SyncDialogSystemBars()
         Surface(shape = CARD_SHAPE, color = colors.surface, contentColor = colors.onSurface, border = BorderStroke(HAIRLINE, colors.outlineVariant)) {
             Column(Modifier.padding(vertical = GUTTER), verticalArrangement = Arrangement.spacedBy(SPACING)) {
                 Text(title, Modifier.padding(horizontal = GUTTER), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
