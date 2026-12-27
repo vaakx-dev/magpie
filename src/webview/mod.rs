@@ -61,14 +61,16 @@ use gpui::{
 use url::Url;
 use windows::{Win32::Foundation::RECT, core::Result};
 
+pub use crate::config::desktop::Click as Disposition;
 pub use audio::Audio;
 pub use cutout::Cutouts;
 pub use download::Transfer;
+pub use link::web;
 pub use memory::{FrameId, Memory};
 pub use permission::Access;
 pub use permission::Prompt as PermissionPrompt;
 pub use profile::default_downloads;
-pub use runtime::{Environment, Escape, Runtime, Setup, window_handle};
+pub use runtime::{Browsing, Environment, Escape, Runtime, Setup, window_handle};
 pub use snapshot::{HEIGHT_PX as SNAPSHOT_HEIGHT_PX, WIDTH_PX as SNAPSHOT_WIDTH_PX};
 pub use volume::{DEFAULT_PERCENT as DEFAULT_VOLUME_PERCENT, Volume};
 
@@ -113,13 +115,6 @@ const MAX_QUEUED_POPUPS: usize = 3;
 pub struct Visit {
     pub url: Url,
     pub title: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Disposition {
-    Foreground,
-    Background,
-    Split,
 }
 
 pub struct Opening {

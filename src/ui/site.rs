@@ -66,6 +66,10 @@ fn security(url: &Url) -> Option<Security> {
     }
 }
 
+pub(super) fn connection_icon(url: &Url) -> Option<Icon> {
+    security(url).map(security_icon)
+}
+
 fn security_icon(security: Security) -> Icon {
     match security {
         Security::Secure => Icon::Lock,

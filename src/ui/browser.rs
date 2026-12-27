@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod tests;
 mod view;
 
 use std::{
@@ -411,6 +413,14 @@ impl Browser {
             || self.palette.is_some()
     }
 
+    fn page_visibility(&self) -> Visibility {
+        if self.floating() {
+            Visibility::Shown
+        } else {
+            Visibility::Focused
+        }
+    }
+
     fn visibility(&self, tab: TabId, index: usize, view: EntityId) -> Visibility {
         let shown =
             self.preview.is_none() && self.onboarding.is_none() && self.fullscreen.shows(view);
@@ -419,13 +429,18 @@ impl Browser {
         };
         match (tab == active.id, index == active.focused_index()) {
             (false, _) => Visibility::Hidden,
-            (true, true) if self.floating() => Visibility::Shown,
-            (true, true) => Visibility::Focused,
+            (true, true) => self.page_visibility(),
             (true, false) => Visibility::Shown,
         }
     }
 
     fn show_views(&mut self, cx: &mut Context<Self>) {
+        if let Some(preview) = &self.preview {
+            let visibility = self.page_visibility();
+            preview
+                .view
+                .update(cx, |view, cx| view.show(visibility, cx));
+        }
         let current = self.current().active;
         let enabled = self.settings().general.auto_pip.on();
         let previous = std::mem::replace(&mut self.presented_tab, current);

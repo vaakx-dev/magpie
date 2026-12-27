@@ -20,7 +20,7 @@ use crate::{
     placement::{self, Placement, Rect, State},
     role::Role,
     storage::{Store, permissions::Permissions},
-    webview::{Environment, Runtime, Setup},
+    webview::{Browsing, Environment, Runtime, Setup},
     zoom::Zooms,
 };
 use magpie_engine::blocker::Shield;
@@ -143,43 +143,36 @@ fn options(role: Role, folder: &Path, cx: &App) -> WindowOptions {
     }
 }
 
-fn zooms(store: &Store, shared: &Shared) -> Rc<RefCell<Zooms>> {
-    match store.role() {
-        Role::Private => Rc::new(RefCell::new(shared.zooms.borrow().in_memory())),
-        Role::Primary | Role::Secondary => Rc::clone(&shared.zooms),
-    }
-}
-
-fn permissions(store: &Store, shared: &Shared) -> Rc<RefCell<Permissions>> {
-    match store.role() {
-        Role::Private => Rc::new(RefCell::new(shared.permissions.borrow().in_memory())),
-        Role::Primary | Role::Secondary => Rc::clone(&shared.permissions),
-    }
-}
-
-fn backdrops(store: &Store, shared: &Shared) -> Rc<RefCell<Backdrops>> {
-    match store.role() {
-        Role::Private => Rc::new(RefCell::new(shared.backdrops.borrow().clone())),
-        Role::Primary | Role::Secondary => Rc::clone(&shared.backdrops),
-    }
-}
-
-fn shield(store: &Store, shared: &Shared) -> Arc<Shield> {
-    match store.role() {
-        Role::Private => Arc::new(shared.shield.private()),
-        Role::Primary | Role::Secondary => Arc::clone(&shared.shield),
-    }
-}
-
-fn setup(store: &Store, shared: &Shared, settings: &Settings) -> Setup {
+pub(super) fn setup(browsing: Browsing, shared: &Shared, settings: &Settings) -> Setup {
+    let isolated = browsing != Browsing::Shared;
     Setup {
         environment: shared.environment.clone(),
-        shield: shield(store, shared),
-        shortcuts: page_bindings(&settings.desktop.input),
-        zooms: zooms(store, shared),
-        permissions: permissions(store, shared),
-        backdrops: backdrops(store, shared),
-        role: store.role(),
+        shield: if isolated {
+            Arc::new(shared.shield.private())
+        } else {
+            Arc::clone(&shared.shield)
+        },
+        shortcuts: if browsing == Browsing::Quick {
+            Vec::new()
+        } else {
+            page_bindings(&settings.desktop.input)
+        },
+        zooms: if isolated {
+            Rc::new(RefCell::new(shared.zooms.borrow().in_memory()))
+        } else {
+            Rc::clone(&shared.zooms)
+        },
+        permissions: if isolated {
+            Rc::new(RefCell::new(shared.permissions.borrow().in_memory()))
+        } else {
+            Rc::clone(&shared.permissions)
+        },
+        backdrops: if isolated {
+            Rc::new(RefCell::new(shared.backdrops.borrow().clone()))
+        } else {
+            Rc::clone(&shared.backdrops)
+        },
+        browsing,
     }
 }
 
@@ -191,8 +184,13 @@ pub fn open(
     let shared = cx.global::<Shared>();
     let config_folder = shared.config_folder.clone();
     let config = Config::load(&config_folder);
-    let setup = setup(&store, shared, &config.settings);
     let role = store.role();
+    let browsing = if role.private() {
+        Browsing::Private
+    } else {
+        Browsing::Shared
+    };
+    let setup = setup(browsing, shared, &config.settings);
     let closing_folder = config_folder.clone();
     let handle = cx.open_window(options(role, &config_folder, cx), move |window, cx| {
         let runtime = Runtime::new(window, setup, &config.settings)

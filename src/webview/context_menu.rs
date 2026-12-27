@@ -87,6 +87,10 @@ const LINK: Section = Section {
             choice: Choice::Open(Disposition::Background),
         },
         Entry {
+            label: "Peek",
+            choice: Choice::Open(Disposition::Peek),
+        },
+        Entry {
             label: "Open Link in Split View",
             choice: Choice::Open(Disposition::Split),
         },
