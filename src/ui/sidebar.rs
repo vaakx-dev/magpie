@@ -243,6 +243,8 @@ impl Browser {
         let id = tab.id;
         let active = self.current().active == Some(id);
         let title = tab_title(tab);
+        let returning = tab.return_url().is_some();
+        let action = if returning { Icon::Home } else { Icon::X };
         let colors = self.colors();
         let favicon = match self.tab_loading(id, cx) {
             true => loading_spinner(id, rgba(colors.muted)),
@@ -278,10 +280,10 @@ impl Browser {
                 .child(
                     row_button(
                         ("close", id.0),
-                        Icon::X.tinted(rgba(colors.muted)).size(px(CLOSE_ICON_PX)),
+                        action.tinted(rgba(colors.muted)).size(px(CLOSE_ICON_PX)),
                         colors,
                     )
-                    .when(!active, |button| {
+                    .when(!active && !returning, |button| {
                         button
                             .invisible()
                             .group_hover(TAB_ROW_GROUP, |button| button.visible())
@@ -538,7 +540,7 @@ impl Browser {
     }
 
     fn spaces_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let switcher = div().flex().gap_1().pt_2();
+        let switcher = div().flex().gap_1().pt_2().child(self.library_button(cx));
         let switcher = match self.density() {
             Density::Compact => switcher.flex_col().items_center(),
             Density::Roomy => switcher.child(self.space_name(cx)),

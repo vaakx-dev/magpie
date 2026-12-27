@@ -26,6 +26,7 @@ use crate::{
     locale::Text,
     storage::{
         arrange::Item,
+        library::QueueEdit,
         profile::ProfileId,
         session::{self, Direction, FolderId, Section, Space, SpaceId, TabId},
     },
@@ -119,6 +120,8 @@ pub(crate) fn clean_url(url: &str) -> String {
 #[derive(Clone)]
 enum Action {
     ReloadTab(TabId),
+    ReturnToPin(TabId),
+    SaveLater(session::Link),
     SleepTab(TabId),
     Move(TabId, Section),
     ToggleFavorite(TabId),
@@ -290,6 +293,8 @@ impl Browser {
                 self.new_tab(&NewTab, window, cx);
             }
             Action::NewSpace => self.new_space(cx),
+            Action::SaveLater(link) => self.edit_queue(QueueEdit::Save(link), cx),
+            Action::ReturnToPin(id) => self.return_to_pin(id, cx),
             Action::ArchiveToday => self.clear_today(cx),
             Action::Copy(url) => {
                 let current = self

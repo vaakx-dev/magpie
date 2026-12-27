@@ -28,7 +28,7 @@ impl Pinner {
         let id = TabId(self.next_tab);
         self.next_tab += 1;
         self.bookmarks += 1;
-        Pinned::Tab(Tab::new(id, Pane { url, title }, self.now))
+        Pinned::tab(Tab::new(id, Pane { url, title }, self.now))
     }
 
     fn folder(&mut self, name: String, children: Vec<Node>) -> Folder {

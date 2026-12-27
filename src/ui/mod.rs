@@ -17,6 +17,7 @@ pub mod fullscreen;
 mod handoff;
 mod icon;
 mod internal;
+mod library;
 mod marquee;
 mod menu;
 pub mod mini_player;

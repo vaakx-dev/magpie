@@ -125,7 +125,7 @@ fn pinned_tab(id: u64, url: &str, title: &str) -> Pinned {
         url: url.to_owned(),
         title: title.to_owned(),
     };
-    Pinned::Tab(Tab::new(TabId(id), pane, Epoch(0)))
+    Pinned::tab(Tab::new(TabId(id), pane, Epoch(0)))
 }
 
 fn work_space() -> Space {

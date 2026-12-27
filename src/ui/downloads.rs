@@ -226,6 +226,10 @@ impl Downloads {
         cx.notify();
     }
 
+    pub(super) fn files(&self) -> impl Iterator<Item = &Download> {
+        self.entries.iter().map(|entry| &entry.download)
+    }
+
     pub fn shelf(&self, query: &str) -> Vec<(DownloadId, Download)> {
         shelf(&self.entries, query)
             .into_iter()
