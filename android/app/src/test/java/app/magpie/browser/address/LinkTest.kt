@@ -7,6 +7,19 @@ import org.junit.Test
 
 class LinkTest {
     @Test
+    fun onlyOptedInWebViewsUseQuickSheet() {
+        for (url in listOf("HTTP://example.org", "https://example.org/path?q=2")) {
+            assertEquals(Incoming.Url(url), incoming(Intent.ACTION_VIEW, url, null, null))
+            assertEquals(Incoming.QuickSheet(url), incoming(Intent.ACTION_VIEW, url, null, null, quickSheet = true))
+            assertEquals(Incoming.Url(url), incoming(Intent.ACTION_SEND, null, url, null, quickSheet = true))
+            assertEquals(Incoming.Url(url), incoming(Intent.ACTION_PROCESS_TEXT, null, null, url, quickSheet = true))
+        }
+        for (url in listOf(null, "https://", "https:///path", "file:///path", "javascript:alert(1)")) {
+            assertNull(incoming(Intent.ACTION_VIEW, url, null, null, quickSheet = true))
+        }
+    }
+
+    @Test
     fun opensWebLinksFromViewIntents() {
         assertEquals("https://en.wikipedia.org/wiki/Magpie", link(Intent.ACTION_VIEW, "https://en.wikipedia.org/wiki/Magpie"))
         assertEquals("HTTP://example.com", link(Intent.ACTION_VIEW, "HTTP://example.com"))

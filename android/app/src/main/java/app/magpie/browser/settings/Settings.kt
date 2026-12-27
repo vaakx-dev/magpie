@@ -113,6 +113,7 @@ private const val AUTO_ARCHIVE = "auto_archive"
 private const val SWITCHER_VIEW = "switcher_view"
 private const val MENU_SIDE = "menu_side"
 private const val ADDRESS_BAR = "address_bar"
+private const val QUICK_SHEET = "quick_sheet"
 private const val SWIPE_TABS = "swipe_tabs"
 private const val SHAKE_TO_REPORT = "shake_to_report"
 private const val REPORT_DIAGNOSTICS = "report_diagnostics"
@@ -158,6 +159,7 @@ private val KEYS = setOf(
     AUTO_ARCHIVE,
     SWITCHER_VIEW,
     ADDRESS_BAR,
+    QUICK_SHEET,
     SWIPE_TABS,
     SHAKE_TO_REPORT,
     REPORT_DIAGNOSTICS,
@@ -272,6 +274,8 @@ class Settings(private val preferences: SharedPreferences) {
     var readerFont: ReaderFont by stored({ enumValue(READER_FONT, ReaderFont.Serif) }) { putString(READER_FONT, it.name) }
 
     var readerSize: ReaderSize by stored({ enumValue(READER_SIZE, ReaderSize.Medium) }) { putString(READER_SIZE, it.name) }
+
+    var quickSheet: Boolean by stored({ preferences.getBoolean(QUICK_SHEET, false) }) { putBoolean(QUICK_SHEET, it) }
 
     var swipeTabs: Boolean by stored({ preferences.getBoolean(SWIPE_TABS, true) }) { putBoolean(SWIPE_TABS, it) }
 

@@ -9,6 +9,7 @@ import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SwipeLeft
 import androidx.compose.runtime.Composable
@@ -92,6 +93,14 @@ fun General(browser: Browser, onMessage: (String) -> Unit = { browser.toast.show
     Card(
         listOf(
             { Item(Icons.Outlined.Archive, "Auto-archive inactive tabs", onClick = { choosingArchive = true }, detail = settings.autoArchive.label) },
+            {
+                SwitchItem(
+                    Icons.Outlined.OpenInBrowser,
+                    "Open links from other apps in Quick Sheet",
+                    checked = settings.quickSheet,
+                    onChange = { settings.quickSheet = it },
+                )
+            },
             {
                 SwitchItem(
                     Icons.Outlined.SwipeLeft,

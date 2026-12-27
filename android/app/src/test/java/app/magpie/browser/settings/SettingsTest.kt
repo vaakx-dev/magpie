@@ -12,6 +12,18 @@ import org.junit.Test
 
 class SettingsTest {
     @Test
+    fun quickSheetRequiresOptInAndRemembersBothChoices() {
+        val preferences = MemoryPreferences()
+        val settings = Settings(preferences)
+        assertFalse(settings.quickSheet)
+        settings.quickSheet = true
+        val restarted = Settings(preferences)
+        assertTrue(restarted.quickSheet)
+        restarted.quickSheet = false
+        assertFalse(Settings(preferences).quickSheet)
+    }
+
+    @Test
     fun privacyChoicesSurviveARestart() {
         val preferences = MemoryPreferences()
         val chosen = Privacy(
